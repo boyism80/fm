@@ -1,11 +1,16 @@
 package game
 
-import "github.com/boyism80/fm/maple/constant"
+import (
+	"time"
+
+	"github.com/boyism80/fm/core/clock"
+	"github.com/boyism80/fm/maple/constant"
+)
 
 const chatLimit = 70
 
 func (ch *Character) Chat(message string, dontRecordHistory bool) {
-	if ch.GetMap() == nil || ch.Forbidden("chat") {
+	if ch.GetMap() == nil || ch.ChatForbidden() {
 		return
 	}
 	if !ch.HasRoleAtLeast(constant.RoleAdmin) && !ClientText(message).Valid(chatLimit) {
@@ -17,6 +22,21 @@ func (ch *Character) Chat(message string, dontRecordHistory bool) {
 // Forbidden is an event map rule; game masters running the event are not bound by it.
 func (ch *Character) Forbidden(action string) bool {
 	return !ch.HasRoleAtLeast(constant.RoleAdmin) && ch.GetMap().Forbids(action)
+}
+
+// ChatForbidden is true when the event map blocks chat or the account chat ban is still in force.
+func (ch *Character) ChatForbidden() bool {
+	if ch.HasRoleAtLeast(constant.RoleAdmin) {
+		return false
+	}
+	if ch.GetMap() != nil && ch.GetMap().Forbids("chat") {
+		return true
+	}
+	return !ch.chatBlockedUntil.IsZero() && clock.Now().Before(ch.chatBlockedUntil)
+}
+
+func (ch *Character) SetChatBlockedUntil(until time.Time) {
+	ch.chatBlockedUntil = until
 }
 
 func (ch *Character) CloseChalkboard() {

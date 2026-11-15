@@ -101,6 +101,11 @@ type ClearPartyByPartyID struct {
 	Revision    uint64
 }
 
+type SetChatBlockedUntil struct {
+	CharacterID uint32
+	Until       time.Time
+}
+
 type SyncCharacterPartyState struct {
 	CharacterID uint32
 	PartyID     uint32

@@ -42,7 +42,7 @@ func (h *Whisper) Handle(ctx *core.ClientContext, req *request.Whisper) error {
 		return nil
 	}
 	// Finding a character stays open during an event; only sending a whisper counts as chat.
-	if req.Mode == internal.WhisperMode_WHISPER_MODE_SEND && ch.Forbidden("chat") {
+	if req.Mode == internal.WhisperMode_WHISPER_MODE_SEND && ch.ChatForbidden() {
 		ch.Listener().OnMessage(ch, constant.MsgPinkText, "대화 금지 상태이므로 채팅이 불가능합니다.")
 		return nil
 	}

@@ -31,10 +31,10 @@ export class AccountRepository {
     async create(model: AccountModel): Promise<AccountModel> {
         const { rows } = await this.pool().query(
             `INSERT INTO accounts
-               (id, login_id, password_hash, gender, role, is_banned, ban_reason, is_chat_blocked, chat_blocked_until,
+               (id, login_id, password_hash, gender, role, is_banned, ban_reason, chat_blocked_until,
                 last_login_ip, mac_address, second_password_hash, second_password_failures, second_password_locked_until,
                 created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())
              RETURNING *`,
             [
                 model.accountId,
@@ -44,7 +44,6 @@ export class AccountRepository {
                 model.role ?? 0,
                 model.isBanned,
                 model.banReason ?? null,
-                model.isChatBlocked,
                 model.chatBlockedUntil ?? null,
                 model.lastLoginIp ?? null,
                 model.macAddress ?? null,
@@ -91,6 +90,10 @@ export class AccountRepository {
         await this.update(accountId, "is_banned = TRUE, ban_reason = $2", [reason]);
     }
 
+    async setChatBlockedUntil(accountId: number, until: Date | null): Promise<void> {
+        await this.update(accountId, "chat_blocked_until = $2", [until]);
+    }
+
     async bannedIds(): Promise<number[]> {
         const { rows } = await this.pool().query("SELECT id FROM accounts WHERE is_banned");
         return (rows as { id: string | number }[]).map((row) => Number(row.id));
@@ -130,7 +133,6 @@ export class AccountRepository {
             role: row.role,
             isBanned: row.is_banned,
             banReason: row.ban_reason ?? null,
-            isChatBlocked: row.is_chat_blocked,
             chatBlockedUntil: row.chat_blocked_until ?? null,
             lastLoginIp: row.last_login_ip ?? null,
             macAddress: row.mac_address ?? null,

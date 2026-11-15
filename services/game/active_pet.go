@@ -58,7 +58,7 @@ func (p *ActivePet) Move(start types.Vector2[int16], fragments []dto.MoveFragmen
 }
 
 func (p *ActivePet) Chat(typ uint8, action uint8, text string) {
-	if p.owner.GetMap() == nil || p.owner.Forbidden("chat") {
+	if p.owner.GetMap() == nil || p.owner.ChatForbidden() {
 		return
 	}
 	if !p.owner.HasRoleAtLeast(constant.RoleAdmin) && !ClientText(text).Valid(petChatLimit) {

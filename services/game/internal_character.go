@@ -125,6 +125,35 @@ func (s *InternalSystem) SetAccountRoleAsync(ctx actor.Context, ch *Character, r
 	)
 }
 
+func (s *InternalSystem) SetAccountChatBlockedAsync(ctx actor.Context, ch *Character, name string, days int32) *async.Promise[*internal.SetAccountChatBlockedReply] {
+	if ctx == nil {
+		p := async.NewDeferred[*internal.SetAccountChatBlockedReply](ctx)
+		p.SetError(fmt.Errorf("set account chat blocked unavailable"))
+		return p
+	}
+	worldID := s.gw.GetWorldID()
+	return async.NewTask(ctx, core.InternalRPCPerStepTimeout).ThenRPC(
+		func(c context.Context) (*internal.SetAccountChatBlockedReply, error) {
+			return s.client.SetAccountChatBlocked(c, &internal.SetAccountChatBlockedRequest{
+				WorldId:       worldID,
+				CharacterName: name,
+				Days:          days,
+			})
+		},
+		func(reply *internal.SetAccountChatBlockedReply) error {
+			if !reply.GetOk() {
+				return fmt.Errorf("set account chat blocked failed")
+			}
+			until := chatBlockedUntilFromUnixMs(reply.GetChatBlockedUntilUnixMs())
+			s.gw.Systems().Get[*DispatchSystem]().SendToCharacter(nil, reply.GetCharacterId(), &SetChatBlockedUntil{
+				CharacterID: reply.GetCharacterId(),
+				Until:       until,
+			})
+			return nil
+		},
+	)
+}
+
 func (s *InternalSystem) SetAccountBannedAsync(ctx actor.Context, ch *Character, reason string) *async.Promise[*internal.SetAccountBannedReply] {
 	accountID := ch.accountID
 	return async.NewTask(ctx, core.InternalRPCPerStepTimeout).ThenRPC(

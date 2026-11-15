@@ -83,6 +83,7 @@ func (gs *GameServer) mqQueues() []mq.Queue {
 			d.Bind[cashGiftMqArrived](gs)
 			d.Bind[marriageMqChanged](gs)
 			d.Bind[marriageMqSpouseMoved](gs)
+			d.Bind[chatBlockedMq](gs)
 		}),
 	}
 }

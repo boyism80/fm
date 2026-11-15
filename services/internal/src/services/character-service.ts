@@ -450,6 +450,13 @@ export class CharacterService {
                 fatigue: mount?.fatigue ?? 0,
             },
             unsettledRequests: unsettledRequests.map(({ id, type, target, detail }) => ({ id, type, target, detail })),
+            chatBlockedUntilUnixMs: await this.accountRepo.get(row.accountId).then((account) => {
+                if (!account?.chatBlockedUntil) {
+                    return 0;
+                }
+                const ms = new Date(account.chatBlockedUntil).getTime();
+                return ms > Date.now() ? ms : 0;
+            }),
         };
     }
 

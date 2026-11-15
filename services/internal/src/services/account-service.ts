@@ -6,7 +6,16 @@ import type { AccountWorldRepository } from "@fm/shared/repos/account-world-repo
 import type { AccountModel } from "@fm/shared/types/repository-models";
 import type { PgEndpoint } from "@fm/shared/types/internal-config";
 import type { UnifiedRepository } from "@fm/shared/repos/unified-repository";
+import type { SessionRepository } from "@fm/shared/repos/session-repository";
 import type { DistributedLockService } from "./distributed-lock-service";
+import type { RabbitMQService } from "./rabbitmq-service";
+
+function chatBlockedActive(until: string | null | undefined): boolean {
+    if (!until) {
+        return false;
+    }
+    return new Date(until).getTime() > Date.now();
+}
 
 const BCRYPT_ROUNDS = 10;
 const SECOND_PASSWORD_MAX_FAILURES = 5;
@@ -19,6 +28,8 @@ export class AccountService {
     private readonly accountRepo: AccountRepository;
     private readonly accountWorldRepo: AccountWorldRepository;
     private readonly unifiedRepo: UnifiedRepository;
+    private readonly sessionRepo: SessionRepository;
+    private readonly rabbitmqService: RabbitMQService;
     private readonly distributedLockService: DistributedLockService;
 
     constructor(
@@ -26,12 +37,16 @@ export class AccountService {
         accountRepository: AccountRepository,
         accountWorldRepository: AccountWorldRepository,
         unifiedRepository: UnifiedRepository,
+        sessionRepository: SessionRepository,
+        rabbitmqService: RabbitMQService,
         distributedLockService: DistributedLockService,
     ) {
         this.ctx = internalContext;
         this.accountRepo = accountRepository;
         this.accountWorldRepo = accountWorldRepository;
         this.unifiedRepo = unifiedRepository;
+        this.sessionRepo = sessionRepository;
+        this.rabbitmqService = rabbitmqService;
         this.distributedLockService = distributedLockService;
     }
 
@@ -61,7 +76,6 @@ export class AccountService {
                         role,
                         isBanned: false,
                         banReason: null,
-                        isChatBlocked: false,
                         chatBlockedUntil: null,
                         lastLoginIp: ipAddress ?? null,
                         macAddress: macAddress ?? null,
@@ -79,7 +93,7 @@ export class AccountService {
                     accountId: saved.accountId,
                     gender: saved.gender,
                     role: saved.role,
-                    isChatBlocked: saved.isChatBlocked,
+                    isChatBlocked: chatBlockedActive(saved.chatBlockedUntil),
                     chatBlockedUntil: saved.chatBlockedUntil,
                 };
             }
@@ -110,7 +124,7 @@ export class AccountService {
             accountId: account.accountId,
             gender: account.gender,
             role: account.role,
-            isChatBlocked: account.isChatBlocked,
+            isChatBlocked: chatBlockedActive(account.chatBlockedUntil),
             chatBlockedUntil: account.chatBlockedUntil,
         };
     }
@@ -122,6 +136,24 @@ export class AccountService {
         }
         await this.accountRepo.setRole(accountId, role);
         return true;
+    }
+
+    async setChatBlockedByName(worldId: number, characterName: string, days: number) {
+        const entry = await this.unifiedRepo.findCharacterNameEntry(characterName.trim());
+        if (!entry || entry.world_id !== worldId) {
+            return { ok: false as const, characterId: 0, chatBlockedUntilUnixMs: 0 };
+        }
+        const until = days > 0 ? new Date(Date.now() + days * 24 * 60 * 60 * 1000) : null;
+        await this.accountRepo.setChatBlockedUntil(entry.account_id, until);
+        const untilMs = until?.getTime() ?? 0;
+        const channelId = await this.sessionRepo.findChannel(worldId, entry.character_id);
+        if (channelId != null) {
+            await this.rabbitmqService.publish(`fm.${worldId}.${channelId}.parcel`, "chat_blocked", {
+                character_id: entry.character_id,
+                chat_blocked_until_unix_ms: untilMs,
+            });
+        }
+        return { ok: true as const, characterId: entry.character_id, chatBlockedUntilUnixMs: untilMs };
     }
 
     async setAccountBanned(accountId: number, reason: string) {

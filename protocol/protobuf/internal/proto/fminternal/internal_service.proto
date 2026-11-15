@@ -41,6 +41,7 @@ service Internal {
   rpc FindPopularShopSearches (FindPopularShopSearchesRequest) returns (FindPopularShopSearchesReply);
   rpc LoginAccount (LoginAccountRequest) returns (LoginAccountReply);
   rpc SetAccountRole (SetAccountRoleRequest) returns (SetAccountRoleReply);
+  rpc SetAccountChatBlocked (SetAccountChatBlockedRequest) returns (SetAccountChatBlockedReply);
   rpc SetAccountBanned (SetAccountBannedRequest) returns (SetAccountBannedReply);
   rpc SetSecondPassword (SetSecondPasswordRequest) returns (SecondPasswordReply);
   rpc RemoveSecondPassword (RemoveSecondPasswordRequest) returns (SecondPasswordReply);
@@ -776,6 +777,7 @@ message EnterGameReply {
   repeated UnsettledRequest unsettled_requests = 24;
   uint32 messenger_room_id = 25;
   CharacterPresentation presentation = 26;
+  int64 chat_blocked_until_unix_ms = 27;
 }
 
 // What other players see on a character that lives only while it is online: it follows a channel change or a cash shop visit.
@@ -1285,6 +1287,18 @@ message SetAccountRoleRequest {
 
 message SetAccountRoleReply {
   bool ok = 1;
+}
+
+message SetAccountChatBlockedRequest {
+  uint32 world_id = 1;
+  string character_name = 2;
+  int32 days = 3;
+}
+
+message SetAccountChatBlockedReply {
+  bool ok = 1;
+  uint32 character_id = 2;
+  int64 chat_blocked_until_unix_ms = 3;
 }
 
 message SetAccountBannedRequest {

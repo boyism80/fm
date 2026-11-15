@@ -351,6 +351,22 @@ func (ch *Character) luaStatFuncs() map[string]lua.LGFunction {
 				return []lua.LValue{lua.LTrue}
 			})
 		},
+		"chat_block": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			name := L.CheckString(2)
+			days := int32(L.CheckInt(3))
+			cfg, ok := luax.GetConfiguration(L)
+			if !ok || cfg.ActorContext == nil {
+				L.Push(lua.LFalse)
+				return 1
+			}
+			return LuaYieldPromise(L, ch.gameWorld, ch.gameWorld.Systems().Get[*InternalSystem]().SetAccountChatBlockedAsync(cfg.ActorContext, ch, name, days), func(_ *internal.SetAccountChatBlockedReply, err error) []lua.LValue {
+				if err != nil {
+					return []lua.LValue{lua.LFalse}
+				}
+				return []lua.LValue{lua.LTrue}
+			})
+		},
 		"class": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			argc := L.GetTop()

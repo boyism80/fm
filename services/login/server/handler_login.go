@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/boyism80/fm/core"
 	"github.com/boyism80/fm/core/async"
@@ -13,6 +14,7 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/services/login"
 	"github.com/boyism80/fm/types"
+	"github.com/boyism80/fm/util"
 )
 
 type Login struct {
@@ -70,13 +72,19 @@ func (h *Login) sendLoginAccountResult(ctx *core.ClientContext, loginClient *log
 
 	loginClient.SetAccountId(reply.AccountId)
 
+	blockedUntil := time.UnixMilli(reply.ChatBlockedUntilUnixMs)
+	chatBlocked := reply.ChatBlockedUntilUnixMs > 0 && blockedUntil.After(time.Now())
+	var chatBlockTime uint64
+	if chatBlocked {
+		chatBlockTime = util.ToFileTime(blockedUntil)
+	}
 	authResp := &response.Authenticate{
 		AccountId:     reply.AccountId,
 		Gender:        uint8(reply.Gender),
 		Role:          uint8(reply.Role),
 		AccountName:   req.ID,
-		IsChatBlocked: reply.IsChatBlocked,
-		ChatBlockTime: uint64(reply.ChatBlockedUntilUnixMs),
+		IsChatBlocked: chatBlocked,
+		ChatBlockTime: chatBlockTime,
 	}
 	if err := ctx.Client.Send(authResp, types.SEND_POLICY_ENCRYPT); err != nil {
 		return err

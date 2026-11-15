@@ -54,7 +54,7 @@ func (h *MultiChat) Handle(ctx *core.ClientContext, req *request.MultiChat) erro
 	if len(strings.TrimSpace(req.Message)) == 0 {
 		return nil
 	}
-	if ch.Forbidden("chat") {
+	if ch.ChatForbidden() {
 		ch.Listener().OnMessage(ch, constant.MsgPinkText, "대화 금지 상태이므로 채팅이 불가능합니다.")
 		return nil
 	}

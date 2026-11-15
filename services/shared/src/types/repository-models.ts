@@ -22,7 +22,6 @@ export interface AccountModel {
     role?: number;
     isBanned: boolean;
     banReason?: string | null;
-    isChatBlocked: boolean;
     chatBlockedUntil?: string | null;
     lastLoginIp?: string | null;
     macAddress?: string | null;
@@ -39,7 +38,6 @@ export type AccountRow = {
     role: number;
     is_banned: boolean;
     ban_reason?: string | null;
-    is_chat_blocked: boolean;
     chat_blocked_until?: string | null;
     last_login_ip?: string | null;
     mac_address?: string | null;

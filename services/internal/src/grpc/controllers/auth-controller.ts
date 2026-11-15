@@ -9,6 +9,8 @@ import type {
     LoginAccountRequest,
     SetAccountRoleReply,
     SetAccountRoleRequest,
+    SetAccountChatBlockedReply,
+    SetAccountChatBlockedRequest,
     SetAccountBannedReply,
     SetAccountBannedRequest,
     SecondPasswordReply,
@@ -68,7 +70,7 @@ export class AuthGrpcController {
             status: result.status,
             accountId: result.accountId ?? 0,
             gender: result.gender ?? 0,
-            isChatBlocked: result.isChatBlocked ?? false,
+            isChatBlocked: blockedUntil > Date.now(),
             chatBlockedUntilUnixMs: blockedUntil,
             role: result.role ?? 0,
         });
@@ -78,6 +80,23 @@ export class AuthGrpcController {
     async setAccountRole(call: GrpcCall<SetAccountRoleRequest>, callback: GrpcCallback<SetAccountRoleReply>) {
         const ok = await this.accountService.setAccountRole(call.request.accountId >>> 0, call.request.role >>> 0);
         callback(null, { ok });
+    }
+
+    @Method("setAccountChatBlocked")
+    async setAccountChatBlocked(
+        call: GrpcCall<SetAccountChatBlockedRequest>,
+        callback: GrpcCallback<SetAccountChatBlockedReply>,
+    ) {
+        const result = await this.accountService.setChatBlockedByName(
+            call.request.worldId >>> 0,
+            call.request.characterName,
+            call.request.days | 0,
+        );
+        callback(null, {
+            ok: result.ok,
+            characterId: result.characterId,
+            chatBlockedUntilUnixMs: result.chatBlockedUntilUnixMs,
+        });
     }
 
     @Method("setAccountBanned")

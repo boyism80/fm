@@ -1503,6 +1503,28 @@ local command_funcs = {
             return true
         end,
     },
+    ["채팅금지"] = {
+        privilege = ROLE.Admin,
+        usage = "[이름] [일] - 계정 채팅 금지 (0일이면 해제)",
+        command = function(me, args)
+            local name = args[1]
+            local days = tonumber(args[2] or "")
+            if name == nil or name == "" or days == nil then
+                me:message("사용법: /채팅금지 [이름] [일]")
+                return true
+            end
+            if me:chat_block(name, days) == false then
+                me:message("채팅 금지 설정 실패")
+                return true
+            end
+            if days <= 0 then
+                me:message(string.format("%s 채팅 금지를 해제했습니다.", name))
+            else
+                me:message(string.format("%s 채팅을 %d일 금지했습니다.", name, days))
+            end
+            return true
+        end,
+    },
     ["서버저장"] = {
         privilege = ROLE.Admin,
         usage = "- 온라인 유저 저장 요청",

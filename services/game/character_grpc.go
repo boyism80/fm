@@ -11,6 +11,17 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
+func chatBlockedUntilFromUnixMs(ms int64) time.Time {
+	if ms <= 0 {
+		return time.Time{}
+	}
+	until := time.UnixMilli(ms)
+	if !until.After(time.Now()) {
+		return time.Time{}
+	}
+	return until
+}
+
 func NewCharacterFromInternalProto(sender Sendable, listener CharacterListener, reply *internal.EnterGameReply, gw GameWorld) *Character {
 	if listener == nil {
 		panic("NewCharacterFromInternalProto: listener must not be nil")
@@ -46,12 +57,13 @@ func NewCharacterFromInternalProto(sender Sendable, listener CharacterListener, 
 			face:      p.GetFace(),
 			hair:      p.GetHair(),
 		},
-		level:        uint8(p.GetLevel()),
-		class:        constant.ClassType(p.GetClassId()),
-		role:         constant.CharacterRole(p.GetRole()),
-		gm:           GMMode{hidden: p.GetHidden()},
-		exp:          p.GetExp(),
-		expReachedAt: time.UnixMilli(p.GetExpReachedUnixMs()),
+		level:            uint8(p.GetLevel()),
+		class:            constant.ClassType(p.GetClassId()),
+		role:             constant.CharacterRole(p.GetRole()),
+		gm:               GMMode{hidden: p.GetHidden()},
+		chatBlockedUntil: chatBlockedUntilFromUnixMs(reply.GetChatBlockedUntilUnixMs()),
+		exp:              p.GetExp(),
+		expReachedAt:     time.UnixMilli(p.GetExpReachedUnixMs()),
 
 		random: [3]stream.RandomStream{stream.NewRandomStream(), stream.NewRandomStream(), stream.NewRandomStream()},
 	}

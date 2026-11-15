@@ -38,39 +38,40 @@ type Character struct {
 	lifeCore
 	sendable
 
-	id             uint32
-	name           string
-	look           Look
-	level          uint8
-	exp            uint32
-	expReachedAt   time.Time
-	stats          *Stats
-	points         *Points
-	mega           bool
-	random         [3]stream.RandomStream
-	quests         *Quests
-	wedding        *Wedding
-	cashWishlist   []uint32
-	teleportStones *TeleportStones
-	monsterBook    *MonsterBook
-	dialog         *Dialog
-	listener       CharacterListener
-	class          constant.ClassType
-	role           constant.CharacterRole
-	accountID      uint32
-	account        *Account
-	inventory      *Inventory
-	escrow         *Escrow
-	duey           *Duey
-	unsettled      *UnsettledRequests
-	storeBank      *StoreBank
-	miniRoom       MiniRoom
-	remoteShops    *RemoteShops
-	skills         *Skills
-	keyLayout      *KeyLayout
-	itemEffectID   uint32
-	chalkboard     string
-	chair          uint32
+	id               uint32
+	name             string
+	look             Look
+	level            uint8
+	exp              uint32
+	expReachedAt     time.Time
+	stats            *Stats
+	points           *Points
+	mega             bool
+	random           [3]stream.RandomStream
+	quests           *Quests
+	wedding          *Wedding
+	cashWishlist     []uint32
+	teleportStones   *TeleportStones
+	monsterBook      *MonsterBook
+	dialog           *Dialog
+	listener         CharacterListener
+	class            constant.ClassType
+	role             constant.CharacterRole
+	accountID        uint32
+	chatBlockedUntil time.Time
+	account          *Account
+	inventory        *Inventory
+	escrow           *Escrow
+	duey             *Duey
+	unsettled        *UnsettledRequests
+	storeBank        *StoreBank
+	miniRoom         MiniRoom
+	remoteShops      *RemoteShops
+	skills           *Skills
+	keyLayout        *KeyLayout
+	itemEffectID     uint32
+	chalkboard       string
+	chair            uint32
 	// berserk is the Berserk state others were last shown.
 	berserk bool
 	// fieldTeam is the coconut team the character plays for on its current map.

@@ -2576,6 +2576,7 @@ export interface EnterGameReply {
   unsettledRequests: UnsettledRequest[];
   messengerRoomId: number;
   presentation: CharacterPresentation | undefined;
+  chatBlockedUntilUnixMs: number;
 }
 
 /** What other players see on a character that lives only while it is online: it follows a channel change or a cash shop visit. */
@@ -3094,6 +3095,18 @@ export interface SetAccountRoleRequest {
 
 export interface SetAccountRoleReply {
   ok: boolean;
+}
+
+export interface SetAccountChatBlockedRequest {
+  worldId: number;
+  characterName: string;
+  days: number;
+}
+
+export interface SetAccountChatBlockedReply {
+  ok: boolean;
+  characterId: number;
+  chatBlockedUntilUnixMs: number;
 }
 
 export interface SetAccountBannedRequest {
@@ -13935,6 +13948,7 @@ function createBaseEnterGameReply(): EnterGameReply {
     unsettledRequests: [],
     messengerRoomId: 0,
     presentation: undefined,
+    chatBlockedUntilUnixMs: 0,
   };
 }
 
@@ -14019,6 +14033,9 @@ export const EnterGameReply: MessageFns<EnterGameReply> = {
     }
     if (message.presentation !== undefined) {
       CharacterPresentation.encode(message.presentation, writer.uint32(210).fork()).join();
+    }
+    if (message.chatBlockedUntilUnixMs !== 0) {
+      writer.uint32(216).int64(message.chatBlockedUntilUnixMs);
     }
     return writer;
   },
@@ -14248,6 +14265,14 @@ export const EnterGameReply: MessageFns<EnterGameReply> = {
           message.presentation = CharacterPresentation.decode(reader, reader.uint32());
           continue;
         }
+        case 27: {
+          if (tag !== 216) {
+            break;
+          }
+
+          message.chatBlockedUntilUnixMs = longToNumber(reader.int64());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -14335,6 +14360,11 @@ export const EnterGameReply: MessageFns<EnterGameReply> = {
         ? globalThis.Number(object.messenger_room_id)
         : 0,
       presentation: isSet(object.presentation) ? CharacterPresentation.fromJSON(object.presentation) : undefined,
+      chatBlockedUntilUnixMs: isSet(object.chatBlockedUntilUnixMs)
+        ? globalThis.Number(object.chatBlockedUntilUnixMs)
+        : isSet(object.chat_blocked_until_unix_ms)
+        ? globalThis.Number(object.chat_blocked_until_unix_ms)
+        : 0,
     };
   },
 
@@ -14418,6 +14448,9 @@ export const EnterGameReply: MessageFns<EnterGameReply> = {
     if (message.presentation !== undefined) {
       obj.presentation = CharacterPresentation.toJSON(message.presentation);
     }
+    if (message.chatBlockedUntilUnixMs !== 0) {
+      obj.chatBlockedUntilUnixMs = Math.round(message.chatBlockedUntilUnixMs);
+    }
     return obj;
   },
 
@@ -14462,6 +14495,7 @@ export const EnterGameReply: MessageFns<EnterGameReply> = {
     message.presentation = (object.presentation !== undefined && object.presentation !== null)
       ? CharacterPresentation.fromPartial(object.presentation)
       : undefined;
+    message.chatBlockedUntilUnixMs = object.chatBlockedUntilUnixMs ?? 0;
     return message;
   },
 };
@@ -22536,6 +22570,206 @@ export const SetAccountRoleReply: MessageFns<SetAccountRoleReply> = {
   fromPartial<I extends Exact<DeepPartial<SetAccountRoleReply>, I>>(object: I): SetAccountRoleReply {
     const message = createBaseSetAccountRoleReply();
     message.ok = object.ok ?? false;
+    return message;
+  },
+};
+
+function createBaseSetAccountChatBlockedRequest(): SetAccountChatBlockedRequest {
+  return { worldId: 0, characterName: "", days: 0 };
+}
+
+export const SetAccountChatBlockedRequest: MessageFns<SetAccountChatBlockedRequest> = {
+  encode(message: SetAccountChatBlockedRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.worldId !== 0) {
+      writer.uint32(8).uint32(message.worldId);
+    }
+    if (message.characterName !== "") {
+      writer.uint32(18).string(message.characterName);
+    }
+    if (message.days !== 0) {
+      writer.uint32(24).int32(message.days);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): SetAccountChatBlockedRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseSetAccountChatBlockedRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.worldId = reader.uint32();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.characterName = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.days = reader.int32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): SetAccountChatBlockedRequest {
+    return {
+      worldId: isSet(object.worldId)
+        ? globalThis.Number(object.worldId)
+        : isSet(object.world_id)
+        ? globalThis.Number(object.world_id)
+        : 0,
+      characterName: isSet(object.characterName)
+        ? globalThis.String(object.characterName)
+        : isSet(object.character_name)
+        ? globalThis.String(object.character_name)
+        : "",
+      days: isSet(object.days) ? globalThis.Number(object.days) : 0,
+    };
+  },
+
+  toJSON(message: SetAccountChatBlockedRequest): unknown {
+    const obj: any = {};
+    if (message.worldId !== 0) {
+      obj.worldId = Math.round(message.worldId);
+    }
+    if (message.characterName !== "") {
+      obj.characterName = message.characterName;
+    }
+    if (message.days !== 0) {
+      obj.days = Math.round(message.days);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<SetAccountChatBlockedRequest>, I>>(base?: I): SetAccountChatBlockedRequest {
+    return SetAccountChatBlockedRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<SetAccountChatBlockedRequest>, I>>(object: I): SetAccountChatBlockedRequest {
+    const message = createBaseSetAccountChatBlockedRequest();
+    message.worldId = object.worldId ?? 0;
+    message.characterName = object.characterName ?? "";
+    message.days = object.days ?? 0;
+    return message;
+  },
+};
+
+function createBaseSetAccountChatBlockedReply(): SetAccountChatBlockedReply {
+  return { ok: false, characterId: 0, chatBlockedUntilUnixMs: 0 };
+}
+
+export const SetAccountChatBlockedReply: MessageFns<SetAccountChatBlockedReply> = {
+  encode(message: SetAccountChatBlockedReply, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.ok !== false) {
+      writer.uint32(8).bool(message.ok);
+    }
+    if (message.characterId !== 0) {
+      writer.uint32(16).uint32(message.characterId);
+    }
+    if (message.chatBlockedUntilUnixMs !== 0) {
+      writer.uint32(24).int64(message.chatBlockedUntilUnixMs);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): SetAccountChatBlockedReply {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseSetAccountChatBlockedReply();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.ok = reader.bool();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.characterId = reader.uint32();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.chatBlockedUntilUnixMs = longToNumber(reader.int64());
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): SetAccountChatBlockedReply {
+    return {
+      ok: isSet(object.ok) ? globalThis.Boolean(object.ok) : false,
+      characterId: isSet(object.characterId)
+        ? globalThis.Number(object.characterId)
+        : isSet(object.character_id)
+        ? globalThis.Number(object.character_id)
+        : 0,
+      chatBlockedUntilUnixMs: isSet(object.chatBlockedUntilUnixMs)
+        ? globalThis.Number(object.chatBlockedUntilUnixMs)
+        : isSet(object.chat_blocked_until_unix_ms)
+        ? globalThis.Number(object.chat_blocked_until_unix_ms)
+        : 0,
+    };
+  },
+
+  toJSON(message: SetAccountChatBlockedReply): unknown {
+    const obj: any = {};
+    if (message.ok !== false) {
+      obj.ok = message.ok;
+    }
+    if (message.characterId !== 0) {
+      obj.characterId = Math.round(message.characterId);
+    }
+    if (message.chatBlockedUntilUnixMs !== 0) {
+      obj.chatBlockedUntilUnixMs = Math.round(message.chatBlockedUntilUnixMs);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<SetAccountChatBlockedReply>, I>>(base?: I): SetAccountChatBlockedReply {
+    return SetAccountChatBlockedReply.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<SetAccountChatBlockedReply>, I>>(object: I): SetAccountChatBlockedReply {
+    const message = createBaseSetAccountChatBlockedReply();
+    message.ok = object.ok ?? false;
+    message.characterId = object.characterId ?? 0;
+    message.chatBlockedUntilUnixMs = object.chatBlockedUntilUnixMs ?? 0;
     return message;
   },
 };
@@ -42910,6 +43144,17 @@ export const InternalService = {
     responseSerialize: (value: SetAccountRoleReply): Buffer => Buffer.from(SetAccountRoleReply.encode(value).finish()),
     responseDeserialize: (value: Buffer): SetAccountRoleReply => SetAccountRoleReply.decode(value),
   },
+  setAccountChatBlocked: {
+    path: "/fm.internal.Internal/SetAccountChatBlocked" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: SetAccountChatBlockedRequest): Buffer =>
+      Buffer.from(SetAccountChatBlockedRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): SetAccountChatBlockedRequest => SetAccountChatBlockedRequest.decode(value),
+    responseSerialize: (value: SetAccountChatBlockedReply): Buffer =>
+      Buffer.from(SetAccountChatBlockedReply.encode(value).finish()),
+    responseDeserialize: (value: Buffer): SetAccountChatBlockedReply => SetAccountChatBlockedReply.decode(value),
+  },
   setAccountBanned: {
     path: "/fm.internal.Internal/SetAccountBanned" as const,
     requestStream: false as const,
@@ -43970,6 +44215,7 @@ export interface InternalServer extends UntypedServiceImplementation {
   findPopularShopSearches: handleUnaryCall<FindPopularShopSearchesRequest, FindPopularShopSearchesReply>;
   loginAccount: handleUnaryCall<LoginAccountRequest, LoginAccountReply>;
   setAccountRole: handleUnaryCall<SetAccountRoleRequest, SetAccountRoleReply>;
+  setAccountChatBlocked: handleUnaryCall<SetAccountChatBlockedRequest, SetAccountChatBlockedReply>;
   setAccountBanned: handleUnaryCall<SetAccountBannedRequest, SetAccountBannedReply>;
   setSecondPassword: handleUnaryCall<SetSecondPasswordRequest, SecondPasswordReply>;
   removeSecondPassword: handleUnaryCall<RemoveSecondPasswordRequest, SecondPasswordReply>;
@@ -44607,6 +44853,21 @@ export interface InternalClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: SetAccountRoleReply) => void,
+  ): ClientUnaryCall;
+  setAccountChatBlocked(
+    request: SetAccountChatBlockedRequest,
+    callback: (error: ServiceError | null, response: SetAccountChatBlockedReply) => void,
+  ): ClientUnaryCall;
+  setAccountChatBlocked(
+    request: SetAccountChatBlockedRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: SetAccountChatBlockedReply) => void,
+  ): ClientUnaryCall;
+  setAccountChatBlocked(
+    request: SetAccountChatBlockedRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: SetAccountChatBlockedReply) => void,
   ): ClientUnaryCall;
   setAccountBanned(
     request: SetAccountBannedRequest,
