@@ -44,12 +44,7 @@ func (item *Pet) SetCloseness(n int) bool {
 
 func (item *Pet) Clone(count uint16) Item {
 	return &Pet{
-		itemCore: &ItemCore{
-			fieldPlacement: nil,
-			count:          count,
-			wz:             item.wz,
-			expiration:     item.itemCore.expiration,
-		},
+		itemCore:    item.copyOf(count),
 		uniqueId:    copyUint64Ptr(item.uniqueId),
 		name:        item.name,
 		level:       item.level,

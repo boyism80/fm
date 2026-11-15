@@ -78,7 +78,7 @@ func (item *CashItem) BuildRPC(ownerID uint32, slot int32) *internal.Inventory {
 }
 
 func (item *Pet) BuildRPC(ownerID uint32, slot int32) *internal.Inventory {
-	pb := buildInventoryProto(item, ownerID, slot, item.uniqueId, "", 0, 0, 0, 0)
+	pb := buildInventoryProto(item, ownerID, slot, item.uniqueId, "", item.flags, 0, 0, 0)
 	pb.Pet = &internal.Pet{
 		Name:        item.name,
 		Level:       uint32(item.level),
@@ -176,7 +176,7 @@ func NewItemFromInternalProto(pb *internal.Inventory, gw ItemWorld) (Item, error
 			}
 		}
 		return &Pet{
-			itemCore:    &ItemCore{wz: m, count: 1, expiration: expiration},
+			itemCore:    &ItemCore{wz: m, count: 1, expiration: expiration, flags: flag},
 			uniqueId:    uniqueID,
 			name:        pet.GetName(),
 			level:       uint8(pet.GetLevel()),

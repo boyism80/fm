@@ -112,13 +112,7 @@ func (e *EquipmentCore) Clone(count uint16) Item {
 		bonus = &v
 	}
 	return &EquipmentCore{
-		itemCore: &ItemCore{
-			fieldPlacement: nil,
-			count:          count,
-			wz:             e.wz,
-			expiration:     e.expiration,
-			flags:          e.flags,
-		},
+		itemCore:      e.copyOf(count),
 		enhanceChance: e.enhanceChance,
 		enhanceCount:  e.enhanceCount,
 		ownerName:     e.ownerName,
@@ -172,7 +166,7 @@ func (item *ItemCore) SendDestroySyncToViewer(viewer *Character) {
 }
 
 func (item *ItemCore) GetFieldPlacement() *FieldPlacement           { return item.fieldPlacement }
-func (item *ItemCore) Getcount() uint16                             { return item.count }
+func (item *ItemCore) GetCount() uint16                             { return item.count }
 func (item *ItemCore) GetCount32() int32                            { return int32(item.count) }
 func (item *ItemCore) SetCount(count uint16)                        { item.count = count }
 func (item *ItemCore) GetFlags() constant.ItemFlag                  { return constant.ItemFlag(item.flags) }
@@ -181,6 +175,30 @@ func (item *ItemCore) GetModel() wz.Item                            { return ite
 func (item *ItemCore) GetExpiration() time.Time                     { return item.expiration }
 func (item *ItemCore) SetExpiration(expiration time.Time)           { item.expiration = expiration }
 func (item *ItemCore) BindFieldPlacement(placement *FieldPlacement) { item.fieldPlacement = placement }
+
+func (item *ItemCore) Reduce(count uint16) uint16 {
+	if count > item.count {
+		item.count = 0
+	} else {
+		item.count -= count
+	}
+	return item.count
+}
+
+func (item *ItemCore) Increase(count uint16) uint16 {
+	item.count += count
+	return item.count
+}
+
+// copyOf is the core a clone starts from: off the field, holding count and the same flags and expiration.
+func (item *ItemCore) copyOf(count uint16) *ItemCore {
+	return &ItemCore{
+		wz:         item.wz,
+		expiration: item.expiration,
+		flags:      item.flags,
+		count:      count,
+	}
+}
 
 // takeCount is how many of item leave its slot for a request of requested: a rechargeable leaves whole, even used up,
 // and anything else takes from 1 up to what the slot holds.
