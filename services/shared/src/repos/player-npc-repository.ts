@@ -58,6 +58,26 @@ export class PlayerNpcRepository {
         return (res.rowCount ?? 0) > 0;
     }
 
+    async updateLook(worldId: number, row: PlayerNpcRow): Promise<boolean> {
+        const res = await this.ctx.getPgGlobalPool(worldId).query(
+            `UPDATE player_npcs
+             SET name = $4, gender = $5, skin = $6, face = $7, hair = $8, equips = $9::jsonb
+             WHERE world_id = $1 AND npc_id = $2 AND character_id = $3`,
+            [
+                worldId,
+                row.npc_id,
+                row.character_id,
+                row.name,
+                row.gender,
+                row.skin,
+                row.face,
+                row.hair,
+                JSON.stringify(row.equips),
+            ],
+        );
+        return (res.rowCount ?? 0) > 0;
+    }
+
     async remove(worldId: number, npcId: number): Promise<boolean> {
         const res = await this.ctx
             .getPgGlobalPool(worldId)

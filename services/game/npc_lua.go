@@ -51,6 +51,21 @@ func (n *Npc) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			L.Push(luax.NewLuable(L, npc.wz))
 			return 1
 		},
+		"player_name": func(L *lua.LState) int {
+			npc := luax.Check[Npc](L, 1)
+			if npc.player == nil {
+				L.Push(lua.LString(""))
+				return 1
+			}
+			L.Push(lua.LString(npc.player.Name))
+			return 1
+		},
+		"owned_by": func(L *lua.LState) int {
+			npc := luax.Check[Npc](L, 1)
+			ch := luax.Check[Character](L, 2)
+			L.Push(lua.LBool(npc.player != nil && npc.player.CharacterID == ch.GetID()))
+			return 1
+		},
 	}
 }
 

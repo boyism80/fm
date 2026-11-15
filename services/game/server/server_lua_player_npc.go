@@ -66,4 +66,26 @@ func registerPlayerNpcLuaFuncs(gs *GameServer, luaState *lua.LState) {
 			return []lua.LValue{lua.LBool(removed)}
 		})
 	})
+
+	luax.RegisterFunc(luaState, "refresh_player_npc", func(L *lua.LState) int {
+		cfg, ok := luax.GetConfiguration(L)
+		if !ok || cfg.ActorContext == nil {
+			L.Push(lua.LFalse)
+			return 1
+		}
+		source := luax.Check[game.Character](L, 1)
+		npc := luax.Check[game.Npc](L, 2)
+		if npc.Player() == nil {
+			L.Push(lua.LFalse)
+			return 1
+		}
+		promise := gs.systems.Get[*game.PlayerNpcSystem]().RefreshAsync(cfg.ActorContext, npc.Player().NpcID, source)
+		return game.LuaYieldPromise(L, gs, promise, func(updated bool, err error) []lua.LValue {
+			if err != nil {
+				log.Printf("refresh player npc: %v", err)
+				return []lua.LValue{lua.LFalse}
+			}
+			return []lua.LValue{lua.LBool(updated)}
+		})
+	})
 }

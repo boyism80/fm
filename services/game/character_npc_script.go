@@ -34,7 +34,9 @@ func (d *Dialog) Open(actx actor.Context, npc *Npc) error {
 		return fmt.Errorf("lua state not available")
 	}
 	scriptPath := fmt.Sprintf("script/npc/%d.lua", npcID)
-	if _, err := os.Stat(scriptPath); err != nil {
+	if npc.player != nil {
+		scriptPath = "script/npc/player_npc.lua"
+	} else if _, err := os.Stat(scriptPath); err != nil {
 		scriptPath = "script/npc/default.lua"
 	}
 	luaThread, err := luax.NewThread(root, scriptPath)

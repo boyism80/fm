@@ -8,6 +8,8 @@ import type {
     PlayerNpc,
     RemovePlayerNpcReply,
     RemovePlayerNpcRequest,
+    UpdatePlayerNpcReply,
+    UpdatePlayerNpcRequest,
 } from "@fm/shared/protobuf/generated/fminternal/internal_service";
 import type { GrpcCall, GrpcCallback } from "./types";
 import { Controller, Method } from "../grpc-method-decorator";
@@ -62,6 +64,30 @@ export class PlayerNpcGrpcController {
         };
         const created = await this.playerNpcService.create(call.request.worldId >>> 0, row);
         callback(null, { created });
+    }
+
+    @Method("updatePlayerNpc")
+    async updatePlayerNpc(call: GrpcCall<UpdatePlayerNpcRequest>, callback: GrpcCallback<UpdatePlayerNpcReply>) {
+        const npc: PlayerNpc | undefined = call.request.npc;
+        if (npc === undefined || npc.npcId === 0) {
+            callback(null, { updated: false });
+            return;
+        }
+        const row: PlayerNpcRow = {
+            npc_id: npc.npcId >>> 0,
+            character_id: npc.characterId >>> 0,
+            name: npc.name,
+            gender: npc.gender >>> 0,
+            skin: npc.skin >>> 0,
+            face: npc.face >>> 0,
+            hair: npc.hair >>> 0,
+            equips: npc.equips.map((equip) => ({ slot: equip.slot, item_id: equip.itemId >>> 0 })),
+            map_id: npc.mapId >>> 0,
+            x: npc.x,
+            y: npc.y,
+        };
+        const updated = await this.playerNpcService.update(call.request.worldId >>> 0, row);
+        callback(null, { updated });
     }
 
     @Method("removePlayerNpc")

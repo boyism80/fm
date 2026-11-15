@@ -120,6 +120,7 @@ const (
 	Internal_SetPublishFault_FullMethodName                = "/fm.internal.Internal/SetPublishFault"
 	Internal_ListPlayerNpcs_FullMethodName                 = "/fm.internal.Internal/ListPlayerNpcs"
 	Internal_CreatePlayerNpc_FullMethodName                = "/fm.internal.Internal/CreatePlayerNpc"
+	Internal_UpdatePlayerNpc_FullMethodName                = "/fm.internal.Internal/UpdatePlayerNpc"
 	Internal_RemovePlayerNpc_FullMethodName                = "/fm.internal.Internal/RemovePlayerNpc"
 	Internal_FindCashShop_FullMethodName                   = "/fm.internal.Internal/FindCashShop"
 	Internal_EnterCashShop_FullMethodName                  = "/fm.internal.Internal/EnterCashShop"
@@ -260,6 +261,7 @@ type InternalClient interface {
 	SetPublishFault(ctx context.Context, in *SetPublishFaultRequest, opts ...grpc.CallOption) (*SetPublishFaultReply, error)
 	ListPlayerNpcs(ctx context.Context, in *ListPlayerNpcsRequest, opts ...grpc.CallOption) (*ListPlayerNpcsReply, error)
 	CreatePlayerNpc(ctx context.Context, in *CreatePlayerNpcRequest, opts ...grpc.CallOption) (*CreatePlayerNpcReply, error)
+	UpdatePlayerNpc(ctx context.Context, in *UpdatePlayerNpcRequest, opts ...grpc.CallOption) (*UpdatePlayerNpcReply, error)
 	RemovePlayerNpc(ctx context.Context, in *RemovePlayerNpcRequest, opts ...grpc.CallOption) (*RemovePlayerNpcReply, error)
 	FindCashShop(ctx context.Context, in *FindCashShopRequest, opts ...grpc.CallOption) (*FindCashShopReply, error)
 	EnterCashShop(ctx context.Context, in *EnterCashShopRequest, opts ...grpc.CallOption) (*EnterCashShopReply, error)
@@ -1313,6 +1315,16 @@ func (c *internalClient) CreatePlayerNpc(ctx context.Context, in *CreatePlayerNp
 	return out, nil
 }
 
+func (c *internalClient) UpdatePlayerNpc(ctx context.Context, in *UpdatePlayerNpcRequest, opts ...grpc.CallOption) (*UpdatePlayerNpcReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdatePlayerNpcReply)
+	err := c.cc.Invoke(ctx, Internal_UpdatePlayerNpc_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *internalClient) RemovePlayerNpc(ctx context.Context, in *RemovePlayerNpcRequest, opts ...grpc.CallOption) (*RemovePlayerNpcReply, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RemovePlayerNpcReply)
@@ -1748,6 +1760,7 @@ type InternalServer interface {
 	SetPublishFault(context.Context, *SetPublishFaultRequest) (*SetPublishFaultReply, error)
 	ListPlayerNpcs(context.Context, *ListPlayerNpcsRequest) (*ListPlayerNpcsReply, error)
 	CreatePlayerNpc(context.Context, *CreatePlayerNpcRequest) (*CreatePlayerNpcReply, error)
+	UpdatePlayerNpc(context.Context, *UpdatePlayerNpcRequest) (*UpdatePlayerNpcReply, error)
 	RemovePlayerNpc(context.Context, *RemovePlayerNpcRequest) (*RemovePlayerNpcReply, error)
 	FindCashShop(context.Context, *FindCashShopRequest) (*FindCashShopReply, error)
 	EnterCashShop(context.Context, *EnterCashShopRequest) (*EnterCashShopReply, error)
@@ -2093,6 +2106,9 @@ func (UnimplementedInternalServer) ListPlayerNpcs(context.Context, *ListPlayerNp
 }
 func (UnimplementedInternalServer) CreatePlayerNpc(context.Context, *CreatePlayerNpcRequest) (*CreatePlayerNpcReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreatePlayerNpc not implemented")
+}
+func (UnimplementedInternalServer) UpdatePlayerNpc(context.Context, *UpdatePlayerNpcRequest) (*UpdatePlayerNpcReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdatePlayerNpc not implemented")
 }
 func (UnimplementedInternalServer) RemovePlayerNpc(context.Context, *RemovePlayerNpcRequest) (*RemovePlayerNpcReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RemovePlayerNpc not implemented")
@@ -4032,6 +4048,24 @@ func _Internal_CreatePlayerNpc_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Internal_UpdatePlayerNpc_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdatePlayerNpcRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServer).UpdatePlayerNpc(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Internal_UpdatePlayerNpc_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServer).UpdatePlayerNpc(ctx, req.(*UpdatePlayerNpcRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Internal_RemovePlayerNpc_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RemovePlayerNpcRequest)
 	if err := dec(in); err != nil {
@@ -5036,6 +5070,10 @@ var Internal_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreatePlayerNpc",
 			Handler:    _Internal_CreatePlayerNpc_Handler,
+		},
+		{
+			MethodName: "UpdatePlayerNpc",
+			Handler:    _Internal_UpdatePlayerNpc_Handler,
 		},
 		{
 			MethodName: "RemovePlayerNpc",

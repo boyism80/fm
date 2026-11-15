@@ -60,8 +60,8 @@ test_suite {
                 return ctx:fail("만든 채널에 플레이어 NPC가 보이지 않음")
             end
             local dlg = gm:npc_click(oid)
-            if dlg == false or dlg.text:find("레벨 200", 1, true) == nil then
-                return ctx:fail("플레이어 NPC 클릭 대사가 WZ 기본 대사가 아님")
+            if dlg == false or dlg.text:find("아바타를 업데이트", 1, true) == nil then
+                return ctx:fail("주인 클릭 시 아바타 업데이트 안내가 아님")
             end
             gm:dialog(false)
             return true

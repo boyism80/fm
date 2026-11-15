@@ -14,6 +14,10 @@ type Npc struct {
 	player       *PlayerNpc
 }
 
+func (n *Npc) Player() *PlayerNpc {
+	return n.player
+}
+
 func (n *Npc) GetObjectType() constant.ObjectType {
 	return constant.ObjectTypeNpc
 }

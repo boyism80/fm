@@ -98,6 +98,28 @@ func (s *PlayerNpcSystem) RemoveAsync(actorCtx actor.Context, npcID uint32) *asy
 	})
 }
 
+func (s *PlayerNpcSystem) RefreshAsync(actorCtx actor.Context, npcID uint32, source *Character) *async.Promise[bool] {
+	existing := s.Find(npcID)
+	if existing == nil || source == nil || existing.CharacterID != source.GetID() {
+		p := async.NewDeferred[bool](actorCtx)
+		p.SetResult(false)
+		return p
+	}
+	refreshed := newPlayerNpc(source, existing.NpcID, existing.MapID, existing.Position)
+	refreshed.CharacterID = existing.CharacterID
+	return async.NewTask(actorCtx, core.InternalRPCPerStepTimeout).ThenRPC(
+		func(c context.Context) (*internal.UpdatePlayerNpcReply, error) {
+			return s.client.UpdatePlayerNpc(c, &internal.UpdatePlayerNpcRequest{WorldId: s.gw.GetWorldID(), Npc: refreshed.BuildRPC()})
+		},
+		nil,
+	).Then(func(reply *internal.UpdatePlayerNpcReply) (bool, error) {
+		if reply.GetUpdated() {
+			s.Replace(refreshed)
+		}
+		return reply.GetUpdated(), nil
+	})
+}
+
 // Place and Remove are idempotent: the channel that made the change also receives its MQ notice.
 func (s *PlayerNpcSystem) Place(npc *PlayerNpc) {
 	s.mu.Lock()
@@ -114,6 +136,22 @@ func (s *PlayerNpcSystem) Place(npc *PlayerNpc) {
 		return
 	}
 	maps.Visit(m, func(actor.Context) {
+		m.PlacePlayerNpc(npc)
+	})
+}
+
+func (s *PlayerNpcSystem) Replace(npc *PlayerNpc) {
+	s.mu.Lock()
+	s.npcs[npc.NpcID] = npc
+	s.mu.Unlock()
+
+	maps := s.gw.Systems().Get[*MapSystem]()
+	m := maps.Get(npc.MapID)
+	if m == nil {
+		return
+	}
+	maps.Visit(m, func(actor.Context) {
+		m.RemovePlayerNpc(npc.NpcID)
 		m.PlacePlayerNpc(npc)
 	})
 }

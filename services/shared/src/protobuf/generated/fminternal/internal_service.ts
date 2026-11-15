@@ -4084,6 +4084,15 @@ export interface CreatePlayerNpcReply {
   created: boolean;
 }
 
+export interface UpdatePlayerNpcRequest {
+  worldId: number;
+  npc: PlayerNpc | undefined;
+}
+
+export interface UpdatePlayerNpcReply {
+  updated: boolean;
+}
+
 export interface RemovePlayerNpcRequest {
   worldId: number;
   npcId: number;
@@ -39461,6 +39470,144 @@ export const CreatePlayerNpcReply: MessageFns<CreatePlayerNpcReply> = {
   },
 };
 
+function createBaseUpdatePlayerNpcRequest(): UpdatePlayerNpcRequest {
+  return { worldId: 0, npc: undefined };
+}
+
+export const UpdatePlayerNpcRequest: MessageFns<UpdatePlayerNpcRequest> = {
+  encode(message: UpdatePlayerNpcRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.worldId !== 0) {
+      writer.uint32(8).uint32(message.worldId);
+    }
+    if (message.npc !== undefined) {
+      PlayerNpc.encode(message.npc, writer.uint32(18).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): UpdatePlayerNpcRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseUpdatePlayerNpcRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.worldId = reader.uint32();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.npc = PlayerNpc.decode(reader, reader.uint32());
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): UpdatePlayerNpcRequest {
+    return {
+      worldId: isSet(object.worldId)
+        ? globalThis.Number(object.worldId)
+        : isSet(object.world_id)
+        ? globalThis.Number(object.world_id)
+        : 0,
+      npc: isSet(object.npc) ? PlayerNpc.fromJSON(object.npc) : undefined,
+    };
+  },
+
+  toJSON(message: UpdatePlayerNpcRequest): unknown {
+    const obj: any = {};
+    if (message.worldId !== 0) {
+      obj.worldId = Math.round(message.worldId);
+    }
+    if (message.npc !== undefined) {
+      obj.npc = PlayerNpc.toJSON(message.npc);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<UpdatePlayerNpcRequest>, I>>(base?: I): UpdatePlayerNpcRequest {
+    return UpdatePlayerNpcRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<UpdatePlayerNpcRequest>, I>>(object: I): UpdatePlayerNpcRequest {
+    const message = createBaseUpdatePlayerNpcRequest();
+    message.worldId = object.worldId ?? 0;
+    message.npc = (object.npc !== undefined && object.npc !== null) ? PlayerNpc.fromPartial(object.npc) : undefined;
+    return message;
+  },
+};
+
+function createBaseUpdatePlayerNpcReply(): UpdatePlayerNpcReply {
+  return { updated: false };
+}
+
+export const UpdatePlayerNpcReply: MessageFns<UpdatePlayerNpcReply> = {
+  encode(message: UpdatePlayerNpcReply, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.updated !== false) {
+      writer.uint32(8).bool(message.updated);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): UpdatePlayerNpcReply {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseUpdatePlayerNpcReply();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.updated = reader.bool();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): UpdatePlayerNpcReply {
+    return { updated: isSet(object.updated) ? globalThis.Boolean(object.updated) : false };
+  },
+
+  toJSON(message: UpdatePlayerNpcReply): unknown {
+    const obj: any = {};
+    if (message.updated !== false) {
+      obj.updated = message.updated;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<UpdatePlayerNpcReply>, I>>(base?: I): UpdatePlayerNpcReply {
+    return UpdatePlayerNpcReply.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<UpdatePlayerNpcReply>, I>>(object: I): UpdatePlayerNpcReply {
+    const message = createBaseUpdatePlayerNpcReply();
+    message.updated = object.updated ?? false;
+    return message;
+  },
+};
+
 function createBaseRemovePlayerNpcRequest(): RemovePlayerNpcRequest {
   return { worldId: 0, npcId: 0 };
 }
@@ -43844,6 +43991,17 @@ export const InternalService = {
       Buffer.from(CreatePlayerNpcReply.encode(value).finish()),
     responseDeserialize: (value: Buffer): CreatePlayerNpcReply => CreatePlayerNpcReply.decode(value),
   },
+  updatePlayerNpc: {
+    path: "/fm.internal.Internal/UpdatePlayerNpc" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: UpdatePlayerNpcRequest): Buffer =>
+      Buffer.from(UpdatePlayerNpcRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): UpdatePlayerNpcRequest => UpdatePlayerNpcRequest.decode(value),
+    responseSerialize: (value: UpdatePlayerNpcReply): Buffer =>
+      Buffer.from(UpdatePlayerNpcReply.encode(value).finish()),
+    responseDeserialize: (value: Buffer): UpdatePlayerNpcReply => UpdatePlayerNpcReply.decode(value),
+  },
   removePlayerNpc: {
     path: "/fm.internal.Internal/RemovePlayerNpc" as const,
     requestStream: false as const,
@@ -44299,6 +44457,7 @@ export interface InternalServer extends UntypedServiceImplementation {
   setPublishFault: handleUnaryCall<SetPublishFaultRequest, SetPublishFaultReply>;
   listPlayerNpcs: handleUnaryCall<ListPlayerNpcsRequest, ListPlayerNpcsReply>;
   createPlayerNpc: handleUnaryCall<CreatePlayerNpcRequest, CreatePlayerNpcReply>;
+  updatePlayerNpc: handleUnaryCall<UpdatePlayerNpcRequest, UpdatePlayerNpcReply>;
   removePlayerNpc: handleUnaryCall<RemovePlayerNpcRequest, RemovePlayerNpcReply>;
   findCashShop: handleUnaryCall<FindCashShopRequest, FindCashShopReply>;
   enterCashShop: handleUnaryCall<EnterCashShopRequest, EnterCashShopReply>;
@@ -45843,6 +46002,21 @@ export interface InternalClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: CreatePlayerNpcReply) => void,
+  ): ClientUnaryCall;
+  updatePlayerNpc(
+    request: UpdatePlayerNpcRequest,
+    callback: (error: ServiceError | null, response: UpdatePlayerNpcReply) => void,
+  ): ClientUnaryCall;
+  updatePlayerNpc(
+    request: UpdatePlayerNpcRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: UpdatePlayerNpcReply) => void,
+  ): ClientUnaryCall;
+  updatePlayerNpc(
+    request: UpdatePlayerNpcRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: UpdatePlayerNpcReply) => void,
   ): ClientUnaryCall;
   removePlayerNpc(
     request: RemovePlayerNpcRequest,
