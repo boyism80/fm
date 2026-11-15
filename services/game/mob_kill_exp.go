@@ -32,12 +32,6 @@ func (m *Mob) credit(attacker *Character) mobCredit {
 		return credit
 	}
 
-	mobExpRate := m.expRate
-	if mobExpRate <= 0 {
-		mobExpRate = 100
-	}
-	mobExpRate += m.buffs.GetValue(constant.MobBuffShowdown)
-
 	var winBucketTotal uint64
 	var winTopCID uint32
 
@@ -68,14 +62,14 @@ func (m *Mob) credit(attacker *Character) mobCredit {
 				if dmg == 0 {
 					continue
 				}
-				ch := mapInst.GetPlayer(cid)
-				if ch == nil || ch.GetMap() != mapInst || !ch.IsAlive() {
+				ch := mapInst.alivePlayer(cid)
+				if ch == nil {
 					continue
 				}
-				credit.expRewards[ch] += uint64(m.ExpForDamage(dmg)) * uint64(mobExpRate) / 100
+				credit.expRewards[ch] += m.ExpForDamage(dmg)
 			}
 		} else {
-			partyRewards, err := m.grantKillExp(mapInst, uint32(bucketID), damagers, mobExpRate)
+			partyRewards, err := m.grantKillExp(mapInst, uint32(bucketID), damagers)
 			if err != nil {
 				log.Printf("credit: mob_oid=%d party_id=%d err=%v", m.GetOID(), uint32(bucketID), err)
 				continue
@@ -87,7 +81,7 @@ func (m *Mob) credit(attacker *Character) mobCredit {
 	}
 
 	if winTopCID != 0 {
-		if topChar := mapInst.GetPlayer(winTopCID); topChar != nil && topChar.GetMap() == mapInst && topChar.IsAlive() {
+		if topChar := mapInst.alivePlayer(winTopCID); topChar != nil {
 			credit.dropOwner = topChar
 		}
 	}
@@ -110,7 +104,8 @@ func (m *Mob) applyCredit(credit mobCredit) {
 	}
 
 	for ch, rawTotal := range credit.expRewards {
-		if ch == nil || ch.GetMap() != mapInst || !ch.IsAlive() {
+		// Re-check: earlier on_mob_kill hooks in this loop may have moved or killed others.
+		if mapInst.alivePlayer(ch.GetID()) == nil {
 			continue
 		}
 		if rawTotal > 0 {
@@ -125,7 +120,7 @@ func (m *Mob) applyCredit(credit mobCredit) {
 	}
 }
 
-func (m *Mob) grantKillExp(mapInst *Map, partyID uint32, damagers map[uint32]uint64, mobExpRate int32) (map[*Character]uint64, error) {
+func (m *Mob) grantKillExp(mapInst *Map, partyID uint32, damagers map[uint32]uint64) (map[*Character]uint64, error) {
 	if len(damagers) == 0 {
 		return map[*Character]uint64{}, nil
 	}
@@ -143,15 +138,15 @@ func (m *Mob) grantKillExp(mapInst *Map, partyID uint32, damagers map[uint32]uin
 	if totDamage == 0 {
 		return map[*Character]uint64{}, nil
 	}
-	poolRaw := uint64(m.ExpForDamage(totDamage)) * uint64(mobExpRate) / 100
+	poolRaw := m.ExpForDamage(totDamage)
 
 	mobLv := int(m.wz.Level)
 
 	// Collect active, alive damagers on map once to avoid repeated map lookups
 	activeDamagers := make([]*Character, 0, len(damagers))
 	for damagerID := range damagers {
-		d := mapInst.GetPlayer(damagerID)
-		if d == nil || d.GetMap() != mapInst || !d.IsAlive() {
+		d := mapInst.alivePlayer(damagerID)
+		if d == nil {
 			continue
 		}
 		activeDamagers = append(activeDamagers, d)
@@ -167,8 +162,8 @@ func (m *Mob) grantKillExp(mapInst *Map, partyID uint32, damagers map[uint32]uin
 			if pm == nil {
 				continue
 			}
-			pch := mapInst.GetPlayer(pm.characterID)
-			if pch == nil || pch.GetMap() != mapInst || !pch.IsAlive() {
+			pch := mapInst.alivePlayer(pm.characterID)
+			if pch == nil {
 				continue
 			}
 			pl := int(pch.GetLevel())

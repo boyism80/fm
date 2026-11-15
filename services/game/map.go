@@ -590,6 +590,15 @@ func (m *Map) GetObject(objectType constant.ObjectType, id uint32) Object {
 	return bucket[id]
 }
 
+// alivePlayer returns the character when they are on this map and alive.
+func (m *Map) alivePlayer(id uint32) *Character {
+	ch := m.GetPlayer(id)
+	if ch == nil || ch.GetMap() != m || !ch.IsAlive() {
+		return nil
+	}
+	return ch
+}
+
 func (m *Map) GetPlayer(playerID uint32) *Character {
 	if m.objects[constant.ObjectTypeCharacter] == nil {
 		return nil

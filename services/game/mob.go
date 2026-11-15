@@ -880,7 +880,7 @@ func (m *Mob) AddHp(amount int) {
 	m.listener.OnMobDamaged(m, -int32(recovered))
 }
 
-func (m *Mob) ExpForDamage(damage uint64) uint32 {
+func (m *Mob) ExpForDamage(damage uint64) uint64 {
 	if m == nil || m.wz == nil || damage == 0 {
 		return 0
 	}
@@ -892,12 +892,14 @@ func (m *Mob) ExpForDamage(damage uint64) uint32 {
 		damage = maxHp
 	}
 	base := uint64(m.wz.EXP)
-	num := base * damage
-	den := maxHp
-	exp := (num + den - 1) / den
-	const maxU32 = uint64(0xffffffff)
-	if exp > maxU32 {
-		return ^uint32(0)
+	exp := (base*damage + maxHp - 1) / maxHp
+	rate := m.expRate
+	if rate <= 0 {
+		rate = 100
 	}
-	return uint32(exp)
+	rate += m.buffs.GetValue(constant.MobBuffShowdown)
+	if rate <= 0 {
+		return 0
+	}
+	return exp * uint64(rate) / 100
 }
