@@ -102,10 +102,7 @@ func (ch *Character) Scroll(actx actor.Context, scrollSlot int16, targetSlot int
 	}
 	if destroyed {
 		if targetSlot < 0 {
-			parts := constant.EquipmentPartsType(targetSlot)
-			delete(ch.inventory.equipped, parts)
-			ch.updateLook()
-			ch.onEquipmentChanged(actx, parts, target, nil)
+			ch.inventory.takeOff(constant.EquipmentPartsType(targetSlot))
 		} else {
 			equipInventory.Remove(uint8(targetSlot))
 		}

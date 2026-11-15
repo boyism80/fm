@@ -35,11 +35,11 @@ func (h *MoveItem) Handle(ctx *core.ClientContext, req *request.MoveItem) error 
 			character.Listener().OnUpdateStats(character, nil, true)
 		}
 	case req.Source < 0:
-		if err := character.Unequip(ctx.ActorContext, constant.EquipmentPartsType(req.Source), req.Dest); err != nil {
+		if err := character.Inventory().UnequipToSlot(constant.EquipmentPartsType(req.Source), req.Dest); err != nil {
 			character.Listener().OnUpdateStats(character, nil, true)
 		}
 	case req.Dest < 0:
-		if err := character.Equip(ctx.ActorContext, req.Source, constant.EquipmentPartsType(req.Dest)); err != nil {
+		if err := character.Inventory().Equip(req.Source, constant.EquipmentPartsType(req.Dest)); err != nil {
 			if errors.Is(err, game.ErrInventoryFull) {
 				character.Listener().OnItemGainFailed(character, constant.ItemGainFailedTypeFull)
 			}

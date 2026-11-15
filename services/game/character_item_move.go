@@ -3,10 +3,8 @@ package game
 import (
 	"fmt"
 	"log"
-	"maps"
 
 	"github.com/asynkron/protoactor-go/actor"
-	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
@@ -22,59 +20,7 @@ func (ch *Character) canEquip(required wz.RequiredStats) bool {
 		ch.stats.population >= required.Popularity
 }
 
-func (ch *Character) Equip(actx actor.Context, slot int16, parts constant.EquipmentPartsType) error {
-	equipped := maps.Clone(ch.inventory.equipped)
-	after, _ := ch.inventory.GetItem(constant.InventoryTypeEquipment, slot).(Equipment)
-	if err := ch.inventory.Equip(slot, parts); err != nil {
-		return err
-	}
-
-	// Equipping a shield or pants can take off the two-handed weapon or the longcoat.
-	for other, before := range equipped {
-		if other != parts && ch.inventory.equipped[other] == nil {
-			ch.onEquipmentChanged(actx, other, before, nil)
-		}
-	}
-	ch.onEquipmentChanged(actx, parts, equipped[parts], after)
-	return nil
-}
-
-func (ch *Character) Unequip(actx actor.Context, parts constant.EquipmentPartsType, slot int16) error {
-	before := ch.inventory.equipped[parts]
-	if err := ch.inventory.UnequipToSlot(parts, slot); err != nil {
-		return err
-	}
-	ch.onEquipmentChanged(actx, parts, before, nil)
-	return nil
-}
-
-func (ch *Character) onEquipmentChanged(actx actor.Context, parts constant.EquipmentPartsType, before, after Equipment) {
-	m := ch.GetMap()
-	if m == nil {
-		return
-	}
-	root := m.GetLuaRoot()
-	if root == nil {
-		return
-	}
-	var beforeArg, afterArg interface{}
-	if before != nil {
-		beforeArg = luax.NewLuable(root, before.(luax.Luable))
-	}
-	if after != nil {
-		afterArg = luax.NewLuable(root, after.(luax.Luable))
-	}
-	thread, err := luax.NewThread(root, constant.CharacterHookScriptPath)
-	if err != nil {
-		log.Printf("Failed to call script on_equipment_changed: %v", err)
-		return
-	}
-	luax.CallAsync(actx, root, thread, "on_equipment_changed", ch, int32(parts), beforeArg, afterArg).OnError(func(err error) {
-		log.Printf("Failed to call script on_equipment_changed: %v", err)
-	})
-}
-
-func (ch *Character) DropItem(actx actor.Context, invType constant.InventoryType, slot int16, count uint16) bool {
+func (ch *Character) DropItem(_ actor.Context, invType constant.InventoryType, slot int16, count uint16) bool {
 	if ch.Spectating() {
 		return false
 	}
@@ -93,7 +39,6 @@ func (ch *Character) DropItem(actx actor.Context, invType constant.InventoryType
 		if equipment == nil {
 			return false
 		}
-		ch.onEquipmentChanged(actx, parts, equipment, nil)
 		dropped = equipment
 	} else {
 		item := ch.inventory.GetItem(invType, slot)

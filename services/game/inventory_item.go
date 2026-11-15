@@ -483,11 +483,54 @@ func (inv *Inventory) FindSlot(invType constant.InventoryType, item Item) (int16
 	return 0, false
 }
 
+func (inv *Inventory) notifyEquipmentChanged(parts constant.EquipmentPartsType, before, after Equipment) {
+	ch := inv.owner
+	if ch == nil {
+		return
+	}
+	m := ch.GetMap()
+	if m == nil {
+		return
+	}
+	root := m.GetLuaRoot()
+	if root == nil {
+		return
+	}
+	var beforeArg, afterArg interface{}
+	if before != nil {
+		beforeArg = luax.NewLuable(root, before.(luax.Luable))
+	}
+	if after != nil {
+		afterArg = luax.NewLuable(root, after.(luax.Luable))
+	}
+	thread, err := luax.NewThread(root, constant.CharacterHookScriptPath)
+	if err != nil {
+		log.Printf("Failed to call script on_equipment_changed: %v", err)
+		return
+	}
+	if _, err := luax.Call(thread, "on_equipment_changed", ch, int32(parts), beforeArg, afterArg); err != nil {
+		log.Printf("Failed to call script on_equipment_changed: %v", err)
+	}
+}
+
+// takeOff clears an equipped slot, updates look and mount, and runs the equipment-changed hook.
+func (inv *Inventory) takeOff(parts constant.EquipmentPartsType) Equipment {
+	ch := inv.owner
+	before := inv.equipped[parts]
+	if before == nil {
+		return nil
+	}
+	delete(inv.equipped, parts)
+	ch.updateLook()
+	ch.mount.changeEquipment(parts)
+	inv.notifyEquipmentChanged(parts, before, nil)
+	return before
+}
+
 func (inv *Inventory) UnequipToSlot(parts constant.EquipmentPartsType, destSlot int16) error {
 	ch := inv.owner
-	equipments := inv.equipped
 	inventory := inv.tabs
-	if equipments[parts] == nil {
+	if inv.equipped[parts] == nil {
 		return nil
 	}
 	inven := inventory[constant.InventoryTypeEquipment]
@@ -500,11 +543,9 @@ func (inv *Inventory) UnequipToSlot(parts constant.EquipmentPartsType, destSlot 
 	if inven.items[destSlot] != nil {
 		return ErrSlotAlreadyOccupied
 	}
-	inven.items[destSlot] = equipments[parts]
-	delete(equipments, parts)
+	before := inv.takeOff(parts)
+	inven.items[destSlot] = before
 	ch.listener.OnSwapInventorySlot(ch, constant.InventoryTypeEquipment, int16(parts), destSlot, int8(response.EQUIPMENT_ACTION_TYPE_OFF))
-	ch.updateLook()
-	ch.mount.changeEquipment(parts)
 	return nil
 }
 
@@ -519,14 +560,11 @@ func (inv *Inventory) wears(itemID uint32) bool {
 
 func (inv *Inventory) RemoveEquipped(parts constant.EquipmentPartsType) Equipment {
 	ch := inv.owner
-	equipment := inv.equipped[parts]
+	equipment := inv.takeOff(parts)
 	if equipment == nil {
 		return nil
 	}
-	delete(inv.equipped, parts)
 	ch.listener.OnRemoveInventorySlot(ch, constant.InventoryTypeEquipment, int16(parts))
-	ch.updateLook()
-	ch.mount.changeEquipment(parts)
 	return equipment
 }
 
@@ -642,6 +680,7 @@ func (inv *Inventory) Equip(slot int16, parts constant.EquipmentPartsType) error
 	if swap {
 		ch.mount.changeEquipment(parts)
 	}
+	inv.notifyEquipmentChanged(parts, old, newEq)
 	return nil
 }
 
