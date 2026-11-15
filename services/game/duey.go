@@ -557,7 +557,7 @@ func (d *Duey) settleClaim(actx actor.Context, request *UnsettledRequest) {
 }
 
 func (d *Duey) checkReceive(parcel *Parcel) error {
-	if parcel.meso > math.MaxInt32-d.owner.inventory.meso {
+	if d.owner.inventory.validateMeso(0, parcel.meso) != ExchangeOK {
 		return ErrDueyCannotReceive
 	}
 	if parcel.item == nil {

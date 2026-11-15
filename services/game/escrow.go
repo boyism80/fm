@@ -3,7 +3,6 @@ package game
 import (
 	"encoding/json"
 	"log"
-	"math"
 
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/maple/constant"
@@ -65,7 +64,7 @@ func (e *Escrow) restore() {
 
 	returnMeso := int32(0)
 	if e.meso > 0 {
-		if ch.inventory.meso > math.MaxInt32-e.meso {
+		if ch.inventory.validateMeso(0, e.meso) != ExchangeOK {
 			returnMeso = e.meso
 		} else {
 			ch.inventory.addMesoUnchecked(e.meso)

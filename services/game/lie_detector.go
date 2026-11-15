@@ -212,11 +212,12 @@ func (d *LieDetector) fail(actx actor.Context, failure lieDetectorFailure) {
 	d.testerID = 0
 	d.owner.RemoveTimer(lieDetectorTimer)
 
-	// A tester who already left the map is not paid and the target keeps the meso; missing that penalty is acceptable.
+	// A tester who already left the map or has no room for it is not paid and the target keeps the meso; missing that penalty is acceptable.
 	if tester != nil {
 		taken := min(d.owner.inventory.meso, lieDetectorPenaltyMeso)
-		d.owner.inventory.RemoveMeso(taken)
-		tester.inventory.GainMeso(taken)
+		if tester.inventory.GainMeso(taken) {
+			d.owner.inventory.RemoveMeso(taken)
+		}
 		tester.listener.OnLieDetectorResult(tester, pconst.LieDetectorResultReported, false)
 	}
 	if failure == lieDetectorEscape {

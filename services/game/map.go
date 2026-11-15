@@ -1618,9 +1618,7 @@ func (m *Map) LootItem(obj Object, character *Character, position types.Point[in
 		if len(sharers) > 0 {
 			share = mesoCount * 40 / 100 / int32(len(sharers))
 		}
-		beforeMeso := character.inventory.meso
-		character.inventory.GainMeso(mesoCount - share*int32(len(sharers)))
-		if character.inventory.meso == beforeMeso {
+		if !character.inventory.GainMeso(mesoCount - share*int32(len(sharers))) {
 			return constant.LootFailedMesoFull
 		}
 		for _, member := range sharers {

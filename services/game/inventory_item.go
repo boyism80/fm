@@ -14,14 +14,15 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-func (inv *Inventory) AddMeso(amount int32) {
+func (inv *Inventory) AddMeso(amount int32) bool {
 	if amount <= 0 {
-		return
+		return false
 	}
 	if inv.validateMeso(0, amount) != ExchangeOK {
-		return
+		return false
 	}
 	inv.addMesoUnchecked(amount)
+	return true
 }
 
 func (inv *Inventory) addMesoUnchecked(amount int32) {
@@ -445,14 +446,15 @@ func (inv *Inventory) runGainHook(itemID uint32) {
 	})
 }
 
-func (inv *Inventory) GainMeso(amount int32) {
+func (inv *Inventory) GainMeso(amount int32) bool {
 	if amount <= 0 {
-		return
+		return false
 	}
 	if inv.validateMeso(0, amount) != ExchangeOK {
-		return
+		return false
 	}
 	inv.gainMesoUnchecked(amount)
+	return true
 }
 
 func (inv *Inventory) gainMesoUnchecked(amount int32) {
@@ -469,9 +471,6 @@ func (inv *Inventory) gainMesoUnchecked(amount int32) {
 
 	ch.listener.OnMesoChanged(ch, inv.meso)
 	ch.listener.OnShowMesoGain(ch, amount, constant.ShowMesoGainTypeStatus)
-	ch.listener.OnUpdateStats(ch, map[constant.Stat]int32{
-		constant.StatMeso: inv.meso,
-	}, false)
 }
 
 func (inv *Inventory) FindSlot(invType constant.InventoryType, item Item) (int16, bool) {

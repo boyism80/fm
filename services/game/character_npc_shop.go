@@ -64,7 +64,7 @@ func (d *Dialog) Sell(slot int16, itemID uint32, count uint16) {
 		return
 	}
 	meso := model.SellPrice(count)
-	if meso <= 0 || meso > math.MaxInt32-int(d.owner.inventory.meso) {
+	if meso <= 0 || meso > math.MaxInt32 || d.owner.inventory.validateMeso(0, int32(meso)) != ExchangeOK {
 		return
 	}
 

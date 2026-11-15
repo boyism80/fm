@@ -92,9 +92,7 @@ func (m *Map) collectOwnedFieldDrops(character *Character) {
 			if fp == nil || fp.owner != character.GetID() {
 				continue
 			}
-			before := character.inventory.meso
-			character.inventory.GainMeso(drop.GetCount32())
-			if character.inventory.meso == before {
+			if !character.inventory.GainMeso(drop.GetCount32()) {
 				log.Printf("collectOwnedFieldDrops: meso full, leaving drop %d on map", oid)
 				continue
 			}
