@@ -143,9 +143,9 @@ func (p *ActivePet) Loot(oid uint32, position types.Vector2[int16]) error {
 		return ErrPetLootRefused
 	}
 
-	switch m.LootItem(obj, p.owner, position) {
+	switch p.owner.loot(obj, constant.RemoveItemTypeLootByPet) {
 	case constant.LootSuccess:
-		return m.RemoveItem(oid, constant.RemoveItemTypeLootByPet, p.owner.GetID())
+		return nil
 	case constant.LootPartial:
 		p.owner.listener.OnItemGainFailed(p.owner, constant.ItemGainFailedTypeFull)
 		return nil

@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"log"
 	"maps"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/types"
 )
 
 func (ch *Character) canEquip(required wz.RequiredStats) bool {
@@ -153,4 +155,146 @@ func (ch *Character) DropMeso(amount int32) bool {
 		log.Printf("Failed to spawn meso on map: %v", err)
 	}
 	return true
+}
+
+func (ch *Character) loot(obj Object, how constant.RemoveItemType) constant.LootResult {
+	if ch.Spectating() || ch.Occupied() {
+		return constant.LootFailedInvalidItem
+	}
+	m := ch.GetMap()
+	if m == nil || m.objects[constant.ObjectTypeItem] == nil {
+		return constant.LootFailedItemNotFound
+	}
+	reason := constant.LootFailedInvalidItem
+	switch item := obj.(type) {
+	case Item:
+		fp := item.GetFieldPlacement()
+		if fp == nil {
+			return constant.LootFailedInvalidItem
+		}
+		if item.GetModel().GetTraits()&constant.ItemTraitPickUpBlock != 0 {
+			return constant.LootFailedBlocked
+		}
+		if fp.quest > 0 && !ch.quests.Get(fp.quest).IsStarted() {
+			return constant.LootFailedNoOwnership
+		}
+		if !m.canLootFieldDrop(fp, ch) {
+			return constant.LootFailedNoOwnership
+		}
+		if ch.inventory.hasUniqueItem(item.GetModel()) {
+			return constant.LootFailedInventoryFull
+		}
+		if item.GetModel().GetTraits()&constant.ItemTraitConsumeOnPickup != 0 {
+			consume, ok := item.(*Consume)
+			if !ok {
+				return constant.LootFailedInvalidItem
+			}
+			if !ch.UseConsume(consume) {
+				return constant.LootFailedInvalidItem
+			}
+			reason = constant.LootSuccess
+		} else {
+			if fp.quest > 0 && !ch.quests.NeedsItem(fp.quest, item.GetModel().GetID()) {
+				return constant.LootFailedInventoryFull
+			}
+			count := item.GetCount()
+			added, err := ch.inventory.AddItem(item, false)
+			if err != nil {
+				log.Printf("Failed to add item: %v", err)
+				return constant.LootFailedInventoryFull
+			}
+			if len(added) == 0 {
+				return constant.LootFailedInventoryFull
+			}
+			if item.GetCount() < count {
+				reason = constant.LootPartial
+			} else {
+				reason = constant.LootSuccess
+			}
+		}
+	case *Meso:
+		if ch.Trading() {
+			return constant.LootFailedTrading
+		}
+		fp := item.GetFieldPlacement()
+		if fp == nil {
+			return constant.LootFailedInvalidItem
+		}
+		if !m.canLootFieldDrop(fp, ch) {
+			return constant.LootFailedNoOwnership
+		}
+		var sharers []*Character
+		if partyID := ch.party.ID(); partyID != nil {
+			if party := m.gameWorld.Systems().Get[*PartySystem]().Get(*partyID); party != nil {
+				for _, pm := range party.members {
+					if pm == nil || pm.characterID == ch.GetID() {
+						continue
+					}
+					member := m.GetPlayer(pm.characterID)
+					if member == nil || member.Trading() {
+						continue
+					}
+					sharers = append(sharers, member)
+				}
+			}
+		}
+		mesoCount := item.GetCount32()
+		var share int32
+		if len(sharers) > 0 {
+			share = mesoCount * 40 / 100 / int32(len(sharers))
+		}
+		if !ch.inventory.GainMeso(mesoCount - share*int32(len(sharers))) {
+			return constant.LootFailedMesoFull
+		}
+		for _, member := range sharers {
+			member.inventory.GainMeso(share)
+		}
+		reason = constant.LootSuccess
+	default:
+		return constant.LootFailedInvalidItem
+	}
+	if reason == constant.LootSuccess {
+		oid := obj.GetOID()
+		if err := m.RemoveItem(oid, how, ch.GetID()); err != nil {
+			log.Printf("Failed to remove looted item %d for character %d: %v", oid, ch.GetID(), err)
+		}
+	}
+	return reason
+}
+
+func (ch *Character) Loot(oid uint32, position types.Vector2[int16]) error {
+	m := ch.GetMap()
+	if m == nil {
+		ch.listener.OnUpdateStats(ch, nil, true)
+		return fmt.Errorf("map not found")
+	}
+	obj := m.GetItems()[oid]
+	if obj == nil {
+		ch.listener.OnUpdateStats(ch, nil, true)
+		return fmt.Errorf("item not found")
+	}
+	item, isItem := obj.(Item)
+	clientRangeExempt := isItem && item.GetModel().GetID() == constant.ItemLonginusSpear
+	if (!clientRangeExempt && position.DistanceSq(obj.GetPosition()) > constant.LootClientRange*constant.LootClientRange) ||
+		ch.GetPosition().DistanceSq(obj.GetPosition()) > constant.LootRange*constant.LootRange {
+		ch.listener.OnUpdateStats(ch, nil, true)
+		return nil
+	}
+	reason := ch.loot(obj, constant.RemoveItemTypeAnimated)
+	if reason == constant.LootPartial {
+		ch.listener.OnItemGainFailed(ch, constant.ItemGainFailedTypeFull)
+		ch.listener.OnUpdateStats(ch, nil, true)
+		return nil
+	}
+	if reason != constant.LootSuccess {
+		switch reason {
+		case constant.LootFailedInventoryFull, constant.LootFailedMesoFull:
+			ch.listener.OnItemGainFailed(ch, constant.ItemGainFailedTypeFull)
+		case constant.LootFailedBlocked:
+			ch.listener.OnMessage(ch, constant.MsgPinkText, constant.LootBlockedMessage)
+		}
+		ch.listener.OnUpdateStats(ch, nil, true)
+		return fmt.Errorf("failed to loot item for OID %d", oid)
+	}
+	return nil
 }
