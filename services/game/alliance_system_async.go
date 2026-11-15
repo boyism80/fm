@@ -60,7 +60,6 @@ func (s *AllianceSystem) IncCapacityAsync(ctx actor.Context, ch *Character) (*as
 		}
 		if alliancePb := reply.GetAlliance(); alliancePb != nil {
 			s.Update(alliancePb)
-			s.BroadcastInfoUpdate(alliancePb)
 		}
 		return int(constant.AllianceIncreaseCapacityResultOK), nil
 	}).OnError(func(err error) {
@@ -100,7 +99,6 @@ func (s *AllianceSystem) SettleCapacity(ctx actor.Context, ch *Character, reques
 		}
 		if alliancePb := reply.GetAlliance(); alliancePb != nil {
 			s.Update(alliancePb)
-			s.BroadcastInfoUpdate(alliancePb)
 		}
 		return nil
 	}).OnError(func(err error) {
