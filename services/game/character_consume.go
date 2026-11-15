@@ -127,7 +127,7 @@ func (ch *Character) UseCatchItem(slot int16, itemID uint32, mobOID uint32) {
 	}
 
 	if consume.MobHP > 0 && mob.GetHp() > mob.GetMaxHp()/2 {
-		ch.Broadcast(&response.ShowMagnet{MobID: mob.oid, Success: 0}, &ObjectBroadcastOption{})
+		ch.Broadcast(&response.ShowMagnet{MobID: mob.oid, Success: 0}, &ObjectBroadcastOption{WithMe: true})
 		return
 	}
 
@@ -139,7 +139,7 @@ func (ch *Character) UseCatchItem(slot int16, itemID uint32, mobOID uint32) {
 		return
 	}
 
-	ch.Broadcast(&response.ShowMagnet{MobID: mob.oid, Success: 1}, &ObjectBroadcastOption{})
+	ch.Broadcast(&response.ShowMagnet{MobID: mob.oid, Success: 1}, &ObjectBroadcastOption{WithMe: true})
 	mob.Kill(ch, constant.MobDieAnimationTypeFadeOut)
 }
 
