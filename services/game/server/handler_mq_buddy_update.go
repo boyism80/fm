@@ -5,8 +5,6 @@ import (
 	"log"
 
 	"github.com/asynkron/protoactor-go/actor"
-	pconst "github.com/boyism80/fm/protocol/constant"
-	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/services/game"
 )
 
@@ -28,7 +26,6 @@ func (h *buddyMqUpdate) Handle(_ actor.Context, raw json.RawMessage) error {
 		return nil
 	}
 	var payload struct {
-		SyncAction         uint8    `json:"sync_action"`
 		NotifyCharacterIDs []uint32 `json:"notify_character_ids"`
 		Entries            []struct {
 			CharacterID  uint32 `json:"character_id"`
@@ -45,26 +42,9 @@ func (h *buddyMqUpdate) Handle(_ actor.Context, raw json.RawMessage) error {
 	if len(payload.NotifyCharacterIDs) == 0 || len(payload.Entries) == 0 {
 		return nil
 	}
-	action := pconst.BuddyListSyncAction(payload.SyncAction)
-	if action == 0 {
-		action = pconst.BuddyListSyncUpdate
-	}
-	entries := make([]response.BuddyEntry, 0, len(payload.Entries))
+	entries := make([]game.BuddyListEntry, 0, len(payload.Entries))
 	for _, row := range payload.Entries {
-		ch := row.ChannelIndex
-		if ch < 0 {
-			ch = -1
-		}
-		entries = append(entries, response.BuddyEntry{
-			CharacterID: row.CharacterID,
-			Name:        row.Name,
-			Pending:     row.Pending,
-			Channel:     ch,
-			Group:       row.GroupName,
-		})
-	}
-	if len(entries) == 0 {
-		return nil
+		entries = append(entries, game.NewBuddyListEntry(row.CharacterID, row.Name, row.GroupName, row.Pending, row.ChannelIndex))
 	}
 	for _, recipientID := range payload.NotifyCharacterIDs {
 		if recipientID == 0 {
@@ -73,10 +53,13 @@ func (h *buddyMqUpdate) Handle(_ actor.Context, raw json.RawMessage) error {
 		if !gs.systems.Get[*game.DispatchSystem]().Exists(recipientID) {
 			continue
 		}
-		gs.systems.Get[*game.DispatchSystem]().SendToCharacter(nil, recipientID, &game.SyncBuddyList{
-			RecipientCharacterID: recipientID,
-			SyncAction:           uint8(action),
-			Entries:              entries,
+		gs.systems.Get[*game.DispatchSystem]().Visit(recipientID, func(_ actor.Context, ch *game.Character) {
+			if ch == nil {
+				return
+			}
+			for _, entry := range entries {
+				ch.Buddies().Put(entry)
+			}
 		})
 	}
 	return nil

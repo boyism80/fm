@@ -1,10 +1,11 @@
 local pq = require("script/integration/lib/party_quest")
 
-local MODE = { add = 1, accept = 2 }
-local SYNC = { update = 10 }
+local MODE = { add = 1, accept = 2, delete = 3 }
+local SYNC = { update = 10, delete = 18 }
 local GROUP = "봇친구"
 
 local lists = {}
+local actions = {}
 local requests = {}
 
 local function check(ctx, ok, message)
@@ -16,8 +17,9 @@ end
 
 local function listen(ctx)
     ctx:hook("buddy", function(_, bot, p, name)
-        if name == "buddy_list_update" and p.action == SYNC.update then
+        if name == "buddy_list_update" and (p.action == SYNC.update or p.action == SYNC.delete) then
             lists[bot:id()] = p.entries
+            actions[bot:id()] = p.action
         elseif name == "buddy_add_request" then
             requests[bot:id()] = p
         end
@@ -103,11 +105,21 @@ local function list_flow(ctx)
     if theirs == false then
         return false
     end
-    return check(ctx, find(theirs, b:id()).pending == false, "상대가 수락했는데 대기 중으로 남음")
+    if check(ctx, find(theirs, b:id()).pending == false, "상대가 수락했는데 대기 중으로 남음") == false then
+        return false
+    end
+
+    -- Deleting a friend answers with the delete action and the list left.
+    lists[a:id()] = nil
+    a:send(req.buddy { mode = MODE.delete, character_id = b:id() })
+    if wait_list(ctx, a, { c:id() }, "친구 삭제") == false then
+        return false
+    end
+    return check(ctx, actions[a:id()] == SYNC.delete, "친구 삭제가 삭제 갱신으로 오지 않음: action=" .. tostring(actions[a:id()]))
 end
 
 test_suite {
-    name = "Buddy: 친구 추가·수락 시 전체 목록",
+    name = "Buddy: 친구 추가·수락·삭제 시 전체 목록",
     bot_count = 3,
 
     scenarios = {

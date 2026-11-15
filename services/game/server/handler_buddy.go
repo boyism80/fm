@@ -111,8 +111,7 @@ func (h *Buddy) Handle(ctx *core.ClientContext, req *request.Buddy) error {
 					log.Printf("Buddy(delete): failed character=%d buddy=%d code=%v", charID, buddyID, reply.GetErrorCode())
 					return nil
 				}
-				ch.Buddies().Remove(buddyID)
-				ch.Listener().OnBuddyListUpdate(ch, pconst.BuddyListSyncDelete, ch.Buddies().BuildS2C())
+				ch.Buddies().Delete(buddyID)
 				return nil
 			},
 		).OnError(func(err error) {

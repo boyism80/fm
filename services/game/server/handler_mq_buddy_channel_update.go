@@ -44,10 +44,11 @@ func (h *buddyMqChannelUpdate) Handle(_ actor.Context, raw json.RawMessage) erro
 		if !gs.systems.Get[*game.DispatchSystem]().Exists(recipientID) {
 			continue
 		}
-		gs.systems.Get[*game.DispatchSystem]().SendToCharacter(nil, recipientID, &game.SetBuddyChannel{
-			RecipientCharacterID: recipientID,
-			BuddyCharacterID:     payload.CharacterID,
-			Channel:              payload.ChannelIndex,
+		gs.systems.Get[*game.DispatchSystem]().Visit(recipientID, func(_ actor.Context, ch *game.Character) {
+			if ch == nil {
+				return
+			}
+			ch.Buddies().MoveChannel(payload.CharacterID, payload.ChannelIndex)
 		})
 	}
 	return nil

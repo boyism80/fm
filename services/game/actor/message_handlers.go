@@ -26,8 +26,6 @@ func registerMapMessageHandlers(r *MessageRegistry) {
 	r.Bind[RefreshWeddingHandler]()
 	r.Bind[SpouseMovedHandler]()
 	r.Bind[PartyMemberJoinedHandler]()
-	r.Bind[SetBuddyChannelHandler]()
-	r.Bind[SyncBuddyListHandler]()
 	r.Bind[InviteToGuildHandler]()
 	r.Bind[InviteToAllianceHandler]()
 	r.Bind[SaveMapCharactersHandler]()

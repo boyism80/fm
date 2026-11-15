@@ -100,10 +100,6 @@ func (bl *BuddyList) Capacity() uint32 {
 	return bl.capacity
 }
 
-func (bl *BuddyList) Clear() {
-	bl.entries = make(map[uint32]BuddyListEntry)
-}
-
 func (bl *BuddyList) LoadFromProto(entries []*internal.BuddyEntry, capacity uint32) {
 	bl.entries = make(map[uint32]BuddyListEntry)
 	if capacity > 0 {
@@ -117,21 +113,17 @@ func (bl *BuddyList) LoadFromProto(entries []*internal.BuddyEntry, capacity uint
 	}
 }
 
-func (bl *BuddyList) Upsert(entry BuddyListEntry) {
-	bl.entries[entry.CharacterID] = entry
-}
-
 func (bl *BuddyList) Put(entry BuddyListEntry) {
-	bl.Upsert(entry)
+	bl.entries[entry.CharacterID] = entry
 	bl.owner.listener.OnBuddyListUpdate(bl.owner, pconst.BuddyListSyncUpdate, bl.BuildS2C())
 }
 
-func (bl *BuddyList) Remove(characterID uint32) bool {
+func (bl *BuddyList) Delete(characterID uint32) {
 	if _, ok := bl.entries[characterID]; !ok {
-		return false
+		return
 	}
 	delete(bl.entries, characterID)
-	return true
+	bl.owner.listener.OnBuddyListUpdate(bl.owner, pconst.BuddyListSyncDelete, bl.BuildS2C())
 }
 
 func (bl *BuddyList) ContainsAccepted(characterID uint32) bool {
@@ -139,14 +131,15 @@ func (bl *BuddyList) ContainsAccepted(characterID uint32) bool {
 	return ok && !entry.Pending
 }
 
-func (bl *BuddyList) SetChannel(characterID uint32, channel int32) bool {
+// A buddy no longer on the list is not announced.
+func (bl *BuddyList) MoveChannel(characterID uint32, channel int32) {
 	entry, ok := bl.entries[characterID]
 	if !ok {
-		return false
+		return
 	}
-	entry.Channel = channel
+	entry.Channel = max(channel, -1)
 	bl.entries[characterID] = entry
-	return true
+	bl.owner.listener.OnBuddyChannelUpdate(bl.owner, characterID, entry.Channel)
 }
 
 func (bl *BuddyList) BuildS2C() []response.BuddyEntry {
@@ -164,30 +157,27 @@ func (bl *BuddyList) SyncLogin() {
 	bl.owner.listener.OnBuddyListUpdate(bl.owner, pconst.BuddyListSyncLogin, bl.BuildS2C())
 }
 
-func BuddyListEntryFromProto(pb *internal.BuddyEntry) BuddyListEntry {
-	ch := pb.GetChannelIndex()
-	if ch < 0 {
-		ch = -1
-	}
+// Any negative channel means offline and is kept as -1.
+func NewBuddyListEntry(characterID uint32, name, group string, pending bool, channel int32) BuddyListEntry {
 	return BuddyListEntry{
-		CharacterID: pb.GetCharacterId(),
-		Name:        pb.GetName(),
-		Group:       pb.GetGroupName(),
-		Pending:     pb.GetPending(),
-		Channel:     ch,
+		CharacterID: characterID,
+		Name:        name,
+		Group:       group,
+		Pending:     pending,
+		Channel:     max(channel, -1),
 	}
 }
 
+func BuddyListEntryFromProto(pb *internal.BuddyEntry) BuddyListEntry {
+	return NewBuddyListEntry(pb.GetCharacterId(), pb.GetName(), pb.GetGroupName(), pb.GetPending(), pb.GetChannelIndex())
+}
+
 func (e BuddyListEntry) BuildS2C() response.BuddyEntry {
-	ch := e.Channel
-	if ch < 0 {
-		ch = -1
-	}
 	return response.BuddyEntry{
 		CharacterID: e.CharacterID,
 		Name:        e.Name,
 		Pending:     e.Pending,
-		Channel:     ch,
+		Channel:     e.Channel,
 		Group:       e.Group,
 	}
 }

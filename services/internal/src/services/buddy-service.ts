@@ -19,7 +19,6 @@ const BUDDY_EVT_CHANNEL_UPDATE = "channel_update";
 const BUDDY_EVT_LIST_UPDATE = "list_update";
 const BUDDY_EVT_ADD_REQUEST = "add_request";
 const BUDDY_EVT_MULTI_CHAT = "multi_chat";
-const BUDDY_SYNC_ACTION_UPDATE = 10;
 const MAX_MULTI_CHAT_MSG_LEN = 500;
 const MAX_MULTI_CHAT_NAME_LEN = 32;
 const MAX_BUDDY_NAME_LEN = 13;
@@ -304,7 +303,7 @@ export class BuddyService {
         const targetIncoming = await this.buddyRepo.getItem(worldId, String(targetCharacterId), requesterCharacterId);
         if (targetIncoming) {
             const targetView = await this.buildEntry(worldId, targetIncoming);
-            await this.publishBuddyListUpdate(worldId, [targetCharacterId], BUDDY_SYNC_ACTION_UPDATE, [targetView]);
+            await this.publishBuddyListUpdate(worldId, [targetCharacterId], [targetView]);
             await this.publishBuddyAddRequest(worldId, targetCharacterId, requesterCharacterId, requesterRow.name);
         }
         return {
@@ -404,7 +403,7 @@ export class BuddyService {
 
         const accepterView = await this.buildEntry(worldId, result.accepterBuddy);
         const requesterView = await this.buildEntry(worldId, result.requesterBuddy);
-        await this.publishBuddyListUpdate(worldId, [requesterCharacterId], BUDDY_SYNC_ACTION_UPDATE, [requesterView]);
+        await this.publishBuddyListUpdate(worldId, [requesterCharacterId], [requesterView]);
         return {
             ok: true,
             requesterCharacterId,
@@ -460,18 +459,12 @@ export class BuddyService {
         });
     }
 
-    private async publishBuddyListUpdate(
-        worldId: number,
-        notifyCharacterIds: number[],
-        syncAction: number,
-        entries: BuddyListEntry[],
-    ) {
+    private async publishBuddyListUpdate(worldId: number, notifyCharacterIds: number[], entries: BuddyListEntry[]) {
         if (!notifyCharacterIds.length || !entries.length) {
             return;
         }
         const routingKey = `fm.${worldId}.all.buddy`;
         await this.rabbitmqService.publish(routingKey, BUDDY_EVT_LIST_UPDATE, {
-            sync_action: syncAction,
             notify_character_ids: notifyCharacterIds,
             entries: entries.map((e) => ({
                 character_id: e.characterId,

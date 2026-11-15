@@ -162,18 +162,6 @@ type PartyMemberJoined struct {
 	Members         []response.PartyMemberStatus
 }
 
-type SetBuddyChannel struct {
-	RecipientCharacterID uint32
-	BuddyCharacterID     uint32
-	Channel              int32
-}
-
-type SyncBuddyList struct {
-	RecipientCharacterID uint32
-	SyncAction           uint8
-	Entries              []response.BuddyEntry
-}
-
 type InviteToGuild struct {
 	CharacterID        uint32
 	InviterCharacterID uint32
