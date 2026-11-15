@@ -25,6 +25,7 @@ type Mob struct {
 	Statuses     []MobBuffEntry
 	Reflections  []int32
 	CarnivalTeam constant.CarnivalTeam
+	Appear       constant.MobSpawnType
 }
 
 func (m *Mob) Serialize(writer *stream.StreamWriter) error {

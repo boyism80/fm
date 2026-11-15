@@ -194,7 +194,7 @@ func (m *Mob) SetFake(fake bool) {
 	if mapInstance == nil || mapInstance.listener == nil {
 		return
 	}
-	mapInstance.listener.OnMobSpawned(mapInstance, m, constant.MobSpawnTypeFake, 0)
+	mapInstance.listener.OnMobSpawned(mapInstance, m, m.BuildS2C().Appear, 0)
 }
 
 func (m *Mob) canReceiveMobBuff(flag constant.MobBuffFlag, skillWz *wz.Skill) bool {
@@ -248,9 +248,10 @@ func (m *Mob) SendSpawnSyncToViewer(viewer *Character) {
 	if m == nil || viewer == nil {
 		return
 	}
+	mob := m.BuildS2C()
 	viewer.Send(&response.SpawnMob{
-		Mob:       m.BuildS2C(),
-		SpawnType: constant.MobSpawnTypeNone,
+		Mob:       mob,
+		SpawnType: mob.Appear,
 	}, types.SEND_POLICY_ENCRYPT)
 }
 
