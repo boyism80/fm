@@ -32,7 +32,6 @@ return {
         if me:exchange({ item = { [4031579] = 1 } }, nil) ~= ExchangeResult.OK then
             return
         end
-        me:dialog(npc, "가져온 보물을 살며시 내려놓았다.")
         local z = ""
         for i = 0, 3 do
             if nCount == i then
@@ -43,6 +42,7 @@ return {
         end
         q:record(z)
         q:sync_progress()
+        me:dialog(npc, "가져온 보물을 살며시 내려놓았다.")
         if z == "3333" then
             me:show_quest_completion(3926)
         end

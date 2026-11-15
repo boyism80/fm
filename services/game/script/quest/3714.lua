@@ -19,8 +19,8 @@ return {
         if code ~= ExchangeResult.OK then
             return
         end
-        me:dialog(npc, "아기용이 붉은색 돌을 뱉어냈습니다.", false, true)
         q:start(npc, true)
         q:force_complete(npc)
+        me:dialog(npc, "아기용이 붉은색 돌을 뱉어냈습니다.", false, true)
     end
 }

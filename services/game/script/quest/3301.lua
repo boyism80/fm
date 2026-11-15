@@ -49,8 +49,8 @@ return {
             me:dialog(npc, "아이템이 없는 것 같군.", false, false)
             return
         end
-        me:dialog(npc, "그럼 잠시만 기다려. 네가 제뉴미스트 협회장의 시험을 통과하도록 만들어줄, 그 물건을 구해 놓을테니.", false, true)
         q:force_complete(npc)
+        me:dialog(npc, "그럼 잠시만 기다려. 네가 제뉴미스트 협회장의 시험을 통과하도록 만들어줄, 그 물건을 구해 놓을테니.", false, true)
         me:show_effect(EffectType.QuestCompletion)
     end
 }

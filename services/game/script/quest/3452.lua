@@ -43,8 +43,8 @@ return {
             if code ~= ExchangeResult.OK then
                 return
             end
-            me:dialog(npc, "블록퍼스와 외계인... 아무리 생각해도 뭔가 비슷하단 말이야. 아니, 문어와 외계인이 비슷한 걸지도... 흐음. 이것도 새로운 이론이군.", false, false)
             q:force_complete(npc)
+            me:dialog(npc, "블록퍼스와 외계인... 아무리 생각해도 뭔가 비슷하단 말이야. 아니, 문어와 외계인이 비슷한 걸지도... 흐음. 이것도 새로운 이론이군.", false, false)
         else
             if not me:dialog(npc, "문어 열쇠고리는 구해 왔는가? 흐음... 귀엽게 생긴 물건이군. 하지만 이게 바로 지구를 위협하는 외계인의 정체를 밝힐 중요한 물건이지. 정말 고맙네.\r\n\r\n" .. file .. "4/0#\r\n#v2000011# #t2000011# 50개\r\n\r\n" .. file .. "8/0# 8000 exp", false, true) then
                 return
@@ -60,8 +60,8 @@ return {
             if code ~= ExchangeResult.OK then
                 return
             end
-            me:dialog(npc, "블록퍼스와 외계인... 아무리 생각해도 뭔가 비슷하단 말이야. 아니, 문어와 외계인이 비슷한 걸지도... 흐음. 이것도 새로운 이론이군.", false, false)
             q:force_complete(npc)
+            me:dialog(npc, "블록퍼스와 외계인... 아무리 생각해도 뭔가 비슷하단 말이야. 아니, 문어와 외계인이 비슷한 걸지도... 흐음. 이것도 새로운 이론이군.", false, false)
         end
     end
 }

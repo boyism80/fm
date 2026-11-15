@@ -28,7 +28,6 @@ return {
         if code ~= ExchangeResult.OK then
             return
         end
-        me:dialog(npc, "운석 샘플을 채취했다.")
         local z = ""
         for i = 0, 5 do
             if nCount == i then
@@ -39,5 +38,6 @@ return {
         end
         q:record(z)
         q:sync_progress()
+        me:dialog(npc, "운석 샘플을 채취했다.")
     end
 }
