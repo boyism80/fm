@@ -33,6 +33,8 @@ type Run struct {
 	StartedAt  time.Time   `json:"started_at"`
 	FinishedAt time.Time   `json:"finished_at,omitzero"`
 	Suites     []*RunSuite `json:"suites"`
+	// botTags maps an agent process id to the one-letter bot prefix for this run (0..35).
+	botTags map[int]int `json:"-"`
 }
 
 type RunSuite struct {
@@ -77,6 +79,32 @@ func (run *Run) count(state string) int {
 		}
 	}
 	return n
+}
+
+// canBots is true when this process already has a letter in the run, or the run still has a free letter.
+func (run *Run) canBots(process int) bool {
+	if run.botTags != nil {
+		if _, ok := run.botTags[process]; ok {
+			return true
+		}
+	}
+	return len(run.botTags) < 36
+}
+
+// botsFor returns the bot name prefix for process in this run. A run has only 36 letters; later processes get none.
+func (run *Run) botsFor(process int) (string, bool) {
+	if run.botTags == nil {
+		run.botTags = make(map[int]int)
+	}
+	if tag, ok := run.botTags[process]; ok {
+		return run.ID + strconv.FormatInt(int64(tag), 36), true
+	}
+	if len(run.botTags) >= 36 {
+		return "", false
+	}
+	tag := len(run.botTags)
+	run.botTags[process] = tag
+	return run.ID + strconv.FormatInt(int64(tag), 36), true
 }
 
 // lose puts back the suites a lost agent was running, up to Retry times each.
@@ -186,7 +214,10 @@ func (m *Master) advance() {
 	}
 	if run.State == RunRunning {
 		for _, a := range m.agents {
-			for seat := 1; seat <= a.seats && !a.lost; seat++ {
+			if a.lost || !run.canBots(a.process) {
+				continue
+			}
+			for seat := 1; seat <= a.seats; seat++ {
 				suite := run.next(false)
 				if suite == nil {
 					break
@@ -198,7 +229,9 @@ func (m *Master) advance() {
 		}
 		if run.count(SuiteRunning) == 0 && run.next(false) == nil {
 			if suite := run.next(true); suite != nil {
-				index := slices.IndexFunc(m.agents, func(a *agentConn) bool { return !a.lost })
+				index := slices.IndexFunc(m.agents, func(a *agentConn) bool {
+					return !a.lost && run.canBots(a.process)
+				})
 				if index >= 0 {
 					m.assign(run, m.agents[index], 1, suite)
 				}
@@ -212,13 +245,18 @@ func (m *Master) advance() {
 
 // assign must be called with mu held.
 func (m *Master) assign(run *Run, a *agentConn, seat int, suite *RunSuite) {
+	bots, ok := run.botsFor(a.process)
+	if !ok {
+		log.Printf("master: run %s skips agent #%d: more than 36 processes in one run", run.ID, a.id)
+		return
+	}
 	suite.State, suite.Agent, suite.Seat, suite.StartedAt = SuiteRunning, a.name, a.base+seat, time.Now()
 	suite.Attempts++
 	a.busy[seat] = suite.Name
 	a.send(Message{
 		Type:      MessageRunSuite,
 		Run:       run.ID,
-		Bots:      run.ID + strconv.FormatInt(int64(a.tag%36), 36),
+		Bots:      bots,
 		Suite:     suite.Name,
 		Serial:    suite.Serial,
 		TimeoutMs: suite.TimeoutMs,
