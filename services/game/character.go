@@ -598,10 +598,15 @@ func (ch *Character) Warp(ctx actor.Context, targetMap *Map, spawnPoint uint8) e
 	return ch.gameWorld.Systems().Get[*MapSystem]().Warp(ctx, ch, targetMap, spawnPoint, nil)
 }
 
-func (ch *Character) EnterPortal(ctx actor.Context, portal *Portal) error {
+func (ch *Character) EnterPortal(ctx actor.Context, portalName string) error {
 	m := ch.GetMap()
 	if m == nil {
 		return fmt.Errorf("not on a map")
+	}
+	portal := m.FindPortalByName(portalName)
+	if portal == nil || portal.wz == nil || ch.Occupied() {
+		ch.listener.OnUnlockAction(ch)
+		return nil
 	}
 	if portal.wz.Position.DistanceSq(ch.position) > 40000 && !ch.ActsAsGM() {
 		ch.listener.OnUnlockAction(ch)
