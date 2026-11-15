@@ -106,10 +106,7 @@ func (s *SkillEntry) refreshPassiveStats(prevLevel, newLevel int) {
 }
 
 func (s *SkillEntry) IsCooling() bool {
-	if s.cooldownEnd == nil {
-		return false
-	}
-	return clock.Now().Before(*s.cooldownEnd)
+	return s.CooldownRemaining() > 0
 }
 
 func (s *SkillEntry) StartCooldown(duration time.Duration) {
@@ -125,10 +122,11 @@ func (s *SkillEntry) CooldownRemaining() time.Duration {
 	if s.cooldownEnd == nil {
 		return 0
 	}
-	if !clock.Now().Before(*s.cooldownEnd) {
+	left := s.cooldownEnd.Sub(clock.Now())
+	if left < 0 {
 		return 0
 	}
-	return time.Until(*s.cooldownEnd)
+	return left
 }
 
 func (s *SkillEntry) ClearCooldown() {
