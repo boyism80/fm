@@ -16,7 +16,7 @@ import type {
 const DEFAULT_PG_POOL: PgPoolConfig = { min: 0, max: 10 };
 const DEFAULT_REDIS = { password: "", db: 0, tls: false };
 const DEFAULT_CHANNEL_NAME_PREFIX = "Channel";
-const DEFAULT_RABBITMQ = { ip: "127.0.0.1", port: 5672, uid: "guest", pwd: "guest", vhost: "fm" };
+const DEFAULT_RABBITMQ = { ip: "127.0.0.1", port: 5672, uid: "guest", pwd: "guest", vhost: "/fm" };
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 

@@ -42,6 +42,12 @@ internal:
   port: 50051
   timeout: 10
   heartbeat_interval_seconds: 15
+rabbitmq:
+  ip: "127.0.0.1"
+  port: 5672
+  uid: "guest"
+  pwd: "guest"
+  vhost: "/fm"
 `))
 		log.Println("Notes:")
 		log.Println("  - internal.heartbeat_interval_seconds: periodic Ping to internal (seconds); omit or 0 to disable heartbeat loop.")

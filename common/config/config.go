@@ -85,15 +85,29 @@ func (e RabbitMQEndpoint) Enabled() bool {
 	return e.IP != "" && e.Port > 0
 }
 
+func (e *RabbitMQEndpoint) fillDefaults() {
+	if e.IP == "" {
+		e.IP = "127.0.0.1"
+	}
+	if e.Port == 0 {
+		e.Port = 5672
+	}
+	if e.UID == "" {
+		e.UID = "guest"
+	}
+	if e.PWD == "" {
+		e.PWD = "guest"
+	}
+	if e.VHost == "" {
+		e.VHost = "/fm"
+	}
+}
+
 func (e RabbitMQEndpoint) AMQPURL() string {
 	if !e.Enabled() {
 		return ""
 	}
-	vhost := e.VHost
-	if vhost == "" {
-		vhost = "/"
-	}
-	return "amqp://" + e.UID + ":" + e.PWD + "@" + e.IP + ":" + strconv.Itoa(e.Port) + "/" + vhost
+	return "amqp://" + e.UID + ":" + e.PWD + "@" + e.IP + ":" + strconv.Itoa(e.Port) + "/" + e.VHost
 }
 
 type Login struct {
@@ -176,21 +190,7 @@ func LoadLogin(path string) (*Login, error) {
 	if l.CatalogRetryMaxAttempts <= 0 {
 		l.CatalogRetryMaxAttempts = 30
 	}
-	if l.RabbitMQ.IP == "" {
-		l.RabbitMQ.IP = "127.0.0.1"
-	}
-	if l.RabbitMQ.Port == 0 {
-		l.RabbitMQ.Port = 5672
-	}
-	if l.RabbitMQ.UID == "" {
-		l.RabbitMQ.UID = "guest"
-	}
-	if l.RabbitMQ.PWD == "" {
-		l.RabbitMQ.PWD = "guest"
-	}
-	if l.RabbitMQ.VHost == "" {
-		l.RabbitMQ.VHost = "fm"
-	}
+	l.RabbitMQ.fillDefaults()
 	return &l, nil
 }
 
@@ -269,21 +269,7 @@ func LoadGame(path string) (*Game, error) {
 	if g.AntiCheat.LagWeight <= 0 {
 		g.AntiCheat.LagWeight = 0.5
 	}
-	if g.RabbitMQ.IP == "" {
-		g.RabbitMQ.IP = "127.0.0.1"
-	}
-	if g.RabbitMQ.Port == 0 {
-		g.RabbitMQ.Port = 5672
-	}
-	if g.RabbitMQ.UID == "" {
-		g.RabbitMQ.UID = "guest"
-	}
-	if g.RabbitMQ.PWD == "" {
-		g.RabbitMQ.PWD = "guest"
-	}
-	if g.RabbitMQ.VHost == "" {
-		g.RabbitMQ.VHost = "fm"
-	}
+	g.RabbitMQ.fillDefaults()
 	return &g, nil
 }
 
