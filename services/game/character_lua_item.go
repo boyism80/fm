@@ -37,7 +37,7 @@ func (ch *Character) luaItemFuncs() map[string]lua.LGFunction {
 				}
 			}
 
-			result := ch.Exchange(ExchangeSpec{Cost: cost, Reward: reward})
+			result := ch.ExchangeByScript(ExchangeSpec{Cost: cost, Reward: reward})
 			// Scripts tell a character it has no room for a one-of-a-kind reward it already holds.
 			if result == ExchangeOnlyHeld {
 				result = ExchangeLackCapacity
@@ -541,6 +541,9 @@ func (ch *Character) luaItemFuncs() map[string]lua.LGFunction {
 			if err != nil {
 				L.Push(lua.LNil)
 				return 1
+			}
+			if ch.listener != nil {
+				ch.listener.OnShowItemGain(ch, itemId, int32(count), constant.ShowItemGainTypeChat)
 			}
 
 			L.Push(luax.NewLuable(L, added[0]))

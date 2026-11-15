@@ -206,10 +206,15 @@ func (ch *Character) loot(obj Object, how constant.RemoveItemType) constant.Loot
 			if len(added) == 0 {
 				return constant.LootFailedInventoryFull
 			}
+			gained := count
 			if item.GetCount() < count {
+				gained = count - item.GetCount()
 				reason = constant.LootPartial
 			} else {
 				reason = constant.LootSuccess
+			}
+			if gained > 0 && ch.listener != nil {
+				ch.listener.OnShowItemGain(ch, item.GetModel().GetID(), int32(gained), constant.ShowItemGainTypeStatus)
 			}
 		}
 	case *Meso:

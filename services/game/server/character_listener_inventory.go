@@ -158,7 +158,7 @@ func (l *CharacterListenerImpl) OnInventorySlotLimitChanged(ch *game.Character, 
 	ch.Send(&response.InventorySlotLimit{InventoryType: inventoryType, Limit: limit}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (l *CharacterListenerImpl) OnShowItemGain(ch *game.Character, itemId uint32, count uint32, mode constant.ShowItemGainType) {
+func (l *CharacterListenerImpl) OnShowItemGain(ch *game.Character, itemId uint32, count int32, mode constant.ShowItemGainType) {
 	ch.Send(&response.ShowItemGain{
 		ItemId: itemId,
 		Count:  count,

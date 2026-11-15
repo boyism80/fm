@@ -414,9 +414,6 @@ func (inv *Inventory) addItemUnchecked(item Item, allOrNothing bool) (addedItems
 	}
 
 	inv.runGainHook(model.GetID())
-	if addedCount > 0 {
-		ch.listener.OnShowItemGain(ch, model.GetID(), uint32(addedCount), constant.ShowItemGainTypeStatus)
-	}
 	return addedItems, nil
 }
 

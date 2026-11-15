@@ -2,6 +2,7 @@ package game
 
 import (
 	"github.com/boyism80/fm/core/clock"
+	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 )
 
@@ -34,6 +35,30 @@ func (ch *Character) Exchange(spec ExchangeSpec) ExchangeResult {
 	}
 	ch.payExchangeCost(spec.Cost)
 	ch.grantExchangeReward(spec.Reward)
+	return ExchangeOK
+}
+
+// ExchangeByScript runs Exchange then reports cost and reward item counts in chat mode.
+func (ch *Character) ExchangeByScript(spec ExchangeSpec) ExchangeResult {
+	result := ch.Exchange(spec)
+	if result != ExchangeOK || ch.listener == nil {
+		return result
+	}
+	for id, count := range spec.Cost.Items {
+		if count > 0 {
+			ch.listener.OnShowItemGain(ch, id, -int32(count), constant.ShowItemGainTypeChat)
+		}
+	}
+	for id, count := range spec.Reward.Items {
+		if count > 0 {
+			ch.listener.OnShowItemGain(ch, id, int32(count), constant.ShowItemGainTypeChat)
+		}
+	}
+	for _, obj := range spec.Reward.objects {
+		if obj.count > 0 && obj.item != nil {
+			ch.listener.OnShowItemGain(ch, obj.item.GetModel().GetID(), int32(obj.count), constant.ShowItemGainTypeChat)
+		}
+	}
 	return ExchangeOK
 }
 

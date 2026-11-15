@@ -45,7 +45,7 @@ func (qc *Quests) grant(qp *Quest, actions wz.QuestActions, opts questActionOpts
 	}
 	ch := qc.owner
 	exchange := qc.buildPhaseExchange(actions, opts)
-	if ch != nil && ch.Exchange(exchange) != ExchangeOK {
+	if ch != nil && ch.ExchangeByScript(exchange) != ExchangeOK {
 		return ErrQuestExchangeFailed
 	}
 	if actions.BuffItemID != 0 && !opts.forfeited {

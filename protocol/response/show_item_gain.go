@@ -7,7 +7,7 @@ import (
 
 type ShowItemGain struct {
 	ItemId uint32
-	Count  uint32
+	Count  int32
 	Mode   constant.ShowItemGainType
 }
 
@@ -28,12 +28,12 @@ func (p *ShowItemGain) Serialize(writer *stream.StreamWriter) error {
 		writer.WriteU8(3)
 		writer.WriteU8(1)
 		writer.WriteU32(p.ItemId)
-		writer.WriteU32(p.Count)
+		writer.WriteU32(uint32(p.Count))
 
 	case constant.ShowItemGainTypeStatus:
 		writer.WriteU16(0)
 		writer.WriteU32(p.ItemId)
-		writer.WriteU32(p.Count)
+		writer.WriteU32(uint32(p.Count))
 	}
 	return nil
 }

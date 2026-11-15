@@ -244,7 +244,7 @@ func (qp *Quest) RestoreLostItem(ch *Character, itemID uint32) error {
 			Items: map[uint32]uint16{itemID: count},
 		},
 	}
-	if ch.Exchange(spec) != ExchangeOK {
+	if ch.ExchangeByScript(spec) != ExchangeOK {
 		return ErrQuestExchangeFailed
 	}
 	return nil
