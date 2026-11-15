@@ -42,43 +42,47 @@ export class AccountService {
         ipAddress: string | null,
         initialRole: number,
     ) {
-        const identity = await this.unifiedRepo.findAccountByLoginId(loginId);
+        let identity = await this.unifiedRepo.findAccountByLoginId(loginId);
 
         if (!identity || identity.registered_at === null) {
-            const accountId = identity ? identity.id : (await this.unifiedRepo.insertAccountIdentity(loginId)).id;
-            const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-            const role = Number.isInteger(initialRole) ? initialRole : 0;
-            let saved: AccountModel;
-            try {
-                saved = await this.accountRepo.create({
-                    accountId,
-                    loginId,
-                    passwordHash,
-                    gender: 0,
-                    role,
-                    isBanned: false,
-                    banReason: null,
-                    isChatBlocked: false,
-                    chatBlockedUntil: null,
-                    lastLoginIp: ipAddress ?? null,
-                    macAddress: macAddress ?? null,
-                    secondPasswordHash: null,
-                    secondPasswordFailures: 0,
-                    secondPasswordLockedUntil: null,
-                });
-                await this.unifiedRepo.confirmAccountIdentity(accountId);
-            } catch (err) {
-                await this.unifiedRepo.deletePendingAccountIdentity(accountId).catch(() => {});
-                throw err;
+            await using _lock = await this.distributedLockService.acquireUnifiedLock(`account_register:${loginId}`);
+            identity = await this.unifiedRepo.findAccountByLoginId(loginId);
+            if (!identity || identity.registered_at === null) {
+                const accountId = identity ? identity.id : (await this.unifiedRepo.insertAccountIdentity(loginId)).id;
+                const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+                const role = Number.isInteger(initialRole) ? initialRole : 0;
+                let saved: AccountModel;
+                try {
+                    saved = await this.accountRepo.create({
+                        accountId,
+                        loginId,
+                        passwordHash,
+                        gender: 0,
+                        role,
+                        isBanned: false,
+                        banReason: null,
+                        isChatBlocked: false,
+                        chatBlockedUntil: null,
+                        lastLoginIp: ipAddress ?? null,
+                        macAddress: macAddress ?? null,
+                        secondPasswordHash: null,
+                        secondPasswordFailures: 0,
+                        secondPasswordLockedUntil: null,
+                    });
+                    await this.unifiedRepo.confirmAccountIdentity(accountId);
+                } catch (err) {
+                    await this.unifiedRepo.deletePendingAccountIdentity(accountId).catch(() => {});
+                    throw err;
+                }
+                return {
+                    status: LoginAccountReply_Status.REGISTERED,
+                    accountId: saved.accountId,
+                    gender: saved.gender,
+                    role: saved.role,
+                    isChatBlocked: saved.isChatBlocked,
+                    chatBlockedUntil: saved.chatBlockedUntil,
+                };
             }
-            return {
-                status: LoginAccountReply_Status.REGISTERED,
-                accountId: saved.accountId,
-                gender: saved.gender,
-                role: saved.role,
-                isChatBlocked: saved.isChatBlocked,
-                chatBlockedUntil: saved.chatBlockedUntil,
-            };
         }
 
         const account = await this.accountRepo.get(identity.id);
