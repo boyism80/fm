@@ -392,8 +392,8 @@ func (m *Map) AddPlayer(ctx actor.Context, playerID uint32, character *Character
 	}
 	m.gameWorld.Systems().Get[*ExpeditionSystem]().SyncClock(character, m)
 	if m.wz.PartyBonusRate > 0 {
-		character.listener.OnMessage(character, constant.MsgScrollingTop, fmt.Sprintf(constant.PartyBonusRateMessage, m.wz.PartyBonusRate))
-		character.listener.OnMessage(character, constant.MsgScrollingTop, constant.PartyPlayZoneMessage)
+		character.listener.OnTopMessage(character, fmt.Sprintf(constant.PartyBonusRateMessage, m.wz.PartyBonusRate))
+		character.listener.OnTopMessage(character, constant.PartyPlayZoneMessage)
 	}
 	if m.wz.TimeLimit > 0 && m.wz.ForcedReturn != 0 {
 		character.limitStay(m)

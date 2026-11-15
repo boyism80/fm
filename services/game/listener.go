@@ -88,6 +88,7 @@ type CharacterListener interface {
 	OnChat(ch *Character, message string, highlight bool, dontRecordHistory bool)
 	OnMesoChanged(ch *Character, meso int32)
 	OnMessage(ch *Character, messageType constant.ServerMessageType, message string)
+	OnTopMessage(ch *Character, message string)
 	OnNotice(ch *Character, messageType constant.ServerMessageType, message string, channel int, ear bool)
 	OnMegaphone(ch *Character, megaphone *response.Megaphone)
 	Disconnect(ch *Character)

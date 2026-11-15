@@ -179,6 +179,12 @@ func (ch *Character) luaEffectFuncs() map[string]lua.LGFunction {
 			return 0
 		},
 
+		"top_message": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnTopMessage(ch, L.CheckString(2))
+			return 0
+		},
+
 		"message": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			text := L.CheckString(2)
@@ -187,7 +193,19 @@ func (ch *Character) luaEffectFuncs() map[string]lua.LGFunction {
 			ear := false
 			top := L.GetTop()
 			if top >= 3 && L.Get(3) != lua.LNil {
-				msgType = constant.ServerMessageType(L.CheckInt(3))
+				want := constant.ServerMessageType(L.CheckInt(3))
+				ok := false
+				for _, known := range constant.AllServerMessageTypes() {
+					if known == want {
+						ok = true
+						break
+					}
+				}
+				if !ok {
+					L.ArgError(3, "message type must be a ServerMessageType")
+					return 0
+				}
+				msgType = want
 			}
 			if top >= 4 && L.Get(4) != lua.LNil {
 				scope = constant.MessageScope(L.CheckInt(4))

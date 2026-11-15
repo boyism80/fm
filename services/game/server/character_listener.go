@@ -65,6 +65,10 @@ func (l *CharacterListenerImpl) OnMessage(ch *game.Character, messageType consta
 	l.OnNotice(ch, messageType, message, 0, false)
 }
 
+func (l *CharacterListenerImpl) OnTopMessage(ch *game.Character, message string) {
+	ch.Send(&response.TopMessage{Message: message}, types.SEND_POLICY_ENCRYPT)
+}
+
 func (l *CharacterListenerImpl) OnNotice(ch *game.Character, messageType constant.ServerMessageType, message string, channel int, ear bool) {
 	ch.Send(&response.Notice{
 		Message: message,
