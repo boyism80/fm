@@ -87,7 +87,7 @@ func (h *Operation) expandSlot(ctx *core.ClientContext, character *cash.Characte
 	}
 	expansion.Currency = pay
 
-	promise := h.start(ctx, character, failed)
+	promise := h.cs.startRequest(ctx, character, failed)
 	promise.ThenRPC(func(c context.Context) (*internal.ExpandCashSlotReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.ExpandCashSlot(c, expansion)
 	}, func(reply *internal.ExpandCashSlotReply) error {

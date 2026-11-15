@@ -60,7 +60,7 @@ func (h *Operation) buyRing(ctx *core.ClientContext, character *cash.Character, 
 		return
 	}
 
-	promise := h.start(ctx, character, constant.CashShopResultBuyFailed)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultBuyFailed)
 	promise.ThenRPC(func(c context.Context) (*internal.BuyCashRingReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.BuyCashRing(c, &internal.BuyCashRingRequest{
 			WorldId:       uint32(h.cs.config.WorldID),

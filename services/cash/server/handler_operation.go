@@ -6,7 +6,6 @@ import (
 	"log"
 
 	"github.com/boyism80/fm/core"
-	"github.com/boyism80/fm/core/async"
 	"github.com/boyism80/fm/core/rpc"
 	gconstant "github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/item"
@@ -67,24 +66,6 @@ func (h *Operation) Handle(ctx *core.ClientContext, req *request.CashShopOperati
 		return fmt.Errorf("cash shop operation: unsupported action %d", req.Action)
 	}
 	return nil
-}
-
-func (h *Operation) start(ctx *core.ClientContext, character *cash.Character, failed constant.CashShopResultKind) *async.Task {
-	character.Busy = true
-	reload := false
-	return async.NewTask(ctx.ActorContext, core.InternalRPCPerStepTimeout).
-		OnError(func(err error) {
-			log.Printf("cash shop operation (async): character %d: %v", character.ID(), err)
-			_ = ctx.Client.Send(&response.CashShopResult{Kind: failed, Failure: constant.CashShopFailureUnknown}, types.SEND_POLICY_ENCRYPT)
-			reload = true
-		}).
-		Finally(func() {
-			if !reload {
-				character.Busy = false
-				return
-			}
-			h.cs.reloadCashShop(ctx, character)
-		})
 }
 
 func (h *Operation) findCommodity(sn uint32) (*wz.Commodity, constant.CashShopFailure) {
@@ -181,7 +162,7 @@ func (h *Operation) purchase(ctx *core.ClientContext, character *cash.Character,
 		return
 	}
 
-	promise := h.start(ctx, character, failed)
+	promise := h.cs.startRequest(ctx, character, failed)
 	boughtItems := make([]*internal.CashItem, 0, len(items))
 	for _, item := range items {
 		boughtItems = append(boughtItems, item.BuildRPC())
@@ -259,7 +240,7 @@ func (h *Operation) buyQuestItem(ctx *core.ClientContext, character *cash.Charac
 		return
 	}
 
-	promise := h.start(ctx, character, constant.CashShopResultQuestItemFailed)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultQuestItemFailed)
 	promise.ThenRPC(func(c context.Context) (*internal.BuyCashQuestItemReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.BuyCashQuestItem(c, &internal.BuyCashQuestItemRequest{
 			WorldId:     uint32(h.cs.config.WorldID),
@@ -309,7 +290,7 @@ func (h *Operation) payBack(ctx *core.ClientContext, character *cash.Character, 
 	}
 	refund := commodity.Price * commodity.PayBackRate / 100
 
-	promise := h.start(ctx, character, constant.CashShopResultPayBackFailed)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultPayBackFailed)
 	promise.ThenRPC(func(c context.Context) (*internal.PayBackCashItemReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.PayBackCashItem(c, &internal.PayBackCashItemRequest{
 			WorldId:    uint32(h.cs.config.WorldID),
@@ -338,7 +319,7 @@ func (h *Operation) setWishlist(ctx *core.ClientContext, character *cash.Charact
 		}
 	}
 
-	promise := h.start(ctx, character, constant.CashShopResultWishlistFailed)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultWishlistFailed)
 	promise.ThenRPC(func(c context.Context) (*internal.SetCashWishlistReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.SetCashWishlist(c, &internal.SetCashWishlistRequest{
 			WorldId:      uint32(h.cs.config.WorldID),
@@ -389,7 +370,7 @@ func (h *Operation) takeOut(ctx *core.ClientContext, character *cash.Character, 
 		return
 	}
 
-	promise := h.start(ctx, character, constant.CashShopResultTakeOutFailed)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultTakeOutFailed)
 	promise.ThenRPC(func(c context.Context) (*internal.TakeOutCashItemReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.TakeOutCashItem(c, &internal.TakeOutCashItemRequest{
 			WorldId:     uint32(h.cs.config.WorldID),
@@ -433,7 +414,7 @@ func (h *Operation) putIn(ctx *core.ClientContext, character *cash.Character, re
 		return
 	}
 
-	promise := h.start(ctx, character, constant.CashShopResultPutInFailed)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultPutInFailed)
 	promise.ThenRPC(func(c context.Context) (*internal.PutInCashItemReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.PutInCashItem(c, &internal.PutInCashItemRequest{
 			WorldId:     uint32(h.cs.config.WorldID),

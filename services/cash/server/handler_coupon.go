@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"log"
 
 	"github.com/boyism80/fm/core"
 	"github.com/boyism80/fm/core/async"
@@ -48,24 +47,6 @@ func (h *Coupon) fail(ctx *core.ClientContext, failure constant.CashShopFailure)
 	_ = ctx.Client.Send(&response.CashShopResult{Kind: constant.CashShopResultCouponFailed, Failure: failure}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (h *Coupon) start(ctx *core.ClientContext, character *cash.Character) *async.Task {
-	character.Busy = true
-	reload := false
-	return async.NewTask(ctx.ActorContext, core.InternalRPCPerStepTimeout).
-		OnError(func(err error) {
-			log.Printf("cash shop coupon (async): character %d: %v", character.ID(), err)
-			h.fail(ctx, constant.CashShopFailureUnknown)
-			reload = true
-		}).
-		Finally(func() {
-			if !reload {
-				character.Busy = false
-				return
-			}
-			h.cs.reloadCashShop(ctx, character)
-		})
-}
-
 func (h *Coupon) redeem(ctx *core.ClientContext, character *cash.Character, req *request.CashShopCoupon) {
 	if req.Recipient != "" {
 		h.fail(ctx, constant.CashShopFailureCouponNoGift)
@@ -76,7 +57,7 @@ func (h *Coupon) redeem(ctx *core.ClientContext, character *cash.Character, req 
 		return
 	}
 
-	promise := h.start(ctx, character)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultCouponFailed)
 	promise.ThenRPC(func(c context.Context) (*internal.FindCashCouponReply, error) {
 		return h.cs.systems.Get[*rpc.InternalConnection]().Client.FindCashCoupon(c, &internal.FindCashCouponRequest{WorldId: uint32(h.cs.config.WorldID), Code: req.Code, AccountId: character.AccountID()})
 	}, func(reply *internal.FindCashCouponReply) error {

@@ -17,9 +17,12 @@ import (
 	"github.com/boyism80/fm/core/system"
 	"github.com/boyism80/fm/core/uniqueid"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/constant"
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
+	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/services/cash"
 	"github.com/boyism80/fm/services/cash/client"
+	"github.com/boyism80/fm/types"
 	"google.golang.org/grpc"
 )
 
@@ -80,6 +83,24 @@ func (cs *CashShopServer) GetResources() *wz.Resources {
 
 func (cs *CashShopServer) NewUniqueID() uint64 {
 	return cs.systems.Get[*uniqueid.Generator]().Next()
+}
+
+func (cs *CashShopServer) startRequest(ctx *core.ClientContext, character *cash.Character, failed constant.CashShopResultKind) *async.Task {
+	character.Busy = true
+	reload := false
+	return async.NewTask(ctx.ActorContext, core.InternalRPCPerStepTimeout).
+		OnError(func(err error) {
+			log.Printf("cash shop request (async): character %d: %v", character.ID(), err)
+			_ = ctx.Client.Send(&response.CashShopResult{Kind: failed, Failure: constant.CashShopFailureUnknown}, types.SEND_POLICY_ENCRYPT)
+			reload = true
+		}).
+		Finally(func() {
+			if !reload {
+				character.Busy = false
+				return
+			}
+			cs.reloadCashShop(ctx, character)
+		})
 }
 
 // A failed request may still have committed in internal (its reply timed out), so the character stays busy until

@@ -56,7 +56,7 @@ func (h *Operation) gift(ctx *core.ClientContext, character *cash.Character, req
 		items = []*cash.LockerItem{item}
 	}
 
-	promise := h.start(ctx, character, constant.CashShopResultGiftFailed)
+	promise := h.cs.startRequest(ctx, character, constant.CashShopResultGiftFailed)
 	sent := make([]*internal.CashItem, 0, len(items))
 	for _, item := range items {
 		sent = append(sent, item.BuildRPC())
