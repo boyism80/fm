@@ -1,8 +1,6 @@
 package game
 
 import (
-	"log"
-
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/maple/constant"
@@ -262,20 +260,7 @@ func NewPersonalShop(owner *Character, title string, slot int16, itemID uint32) 
 	if !m.wz.PersonalShop {
 		return nil, &MiniRoomEnterError{Code: pconst.MiniRoomEnterFreeMarket}
 	}
-	if owner.unsettled.FindByTarget(internal.UnsettledType_UNSETTLED_TYPE_SHOP_OPEN, uint64(owner.accountID)) != nil {
-		return nil, ErrMiniRoomBusy
-	}
-	permit := owner.inventory.GetItem(constant.InventoryTypeCash, slot)
-	if permit == nil || permit.GetModel().GetID() != itemID || permit.GetModel().GetTraits()&constant.ItemTraitPersonalShopPermit == 0 {
-		return nil, ErrMiniRoomInvalid
-	}
-	if expiration := permit.GetExpiration(); !expiration.IsZero() && clock.Now().After(expiration) {
-		return nil, ErrMiniRoomInvalid
-	}
-	if !ClientText(title).Valid(miniRoomTitleLimit) {
-		return nil, ErrMiniRoomInvalid
-	}
-	if err := m.checkShopSpot(owner.position); err != nil {
+	if err := checkShopOpen(owner, title, slot, itemID, constant.ItemTraitPersonalShopPermit); err != nil {
 		return nil, err
 	}
 
@@ -306,31 +291,10 @@ func NewPersonalShop(owner *Character, title string, slot int16, itemID uint32) 
 }
 
 func (ps *PersonalShop) Place(actx actor.Context, owner *Character) {
-	id := owner.unsettled.Add(internal.UnsettledType_UNSETTLED_TYPE_SHOP_OPEN, uint64(owner.accountID), nil)
-	owner.gameWorld.Systems().Get[*InternalSystem]().OpenShopAsync(actx, owner, id, ps.BuildRPC()).Bind(owner).Do(func(v *internal.OpenShopReply) error {
-		owner.unsettled.Erase(id)
-		if v.GetExisting() != nil || v.GetAborted() || v.GetShopId() == 0 {
-			owner.listener.OnMiniRoomEnterFailed(owner, pconst.MiniRoomEnterCannotOpen)
-			return nil
-		}
-
-		ps.id = v.GetShopId()
-		if owner.GetMap() != ps.home || owner.miniRoom != nil || ps.home.checkShopSpot(ps.position) != nil {
-			ps.save(actx, true)
-			owner.listener.OnMiniRoomEnterFailed(owner, pconst.MiniRoomEnterCannotOpen)
-			return nil
-		}
+	ps.place(actx, owner, func() {
 		ps.home.AddPersonalShop(ps)
 		ps.owner = owner
 		owner.miniRoom = ps
 		owner.listener.OnPersonalShopEntered(owner, ps)
-		return nil
-	}).OnError(func(err error) {
-		log.Printf("PersonalShop.Place character=%d: %v", owner.GetID(), err)
-		owner.listener.OnMiniRoomEnterFailed(owner, pconst.MiniRoomEnterCannotOpen)
-		if request := owner.unsettled.Find(id); request != nil {
-			owner.storeBank.settleShopOpen(actx, request)
-		}
-
 	})
 }

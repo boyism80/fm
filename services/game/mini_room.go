@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/asynkron/protoactor-go/actor"
+	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/maple/constant"
 	pconst "github.com/boyism80/fm/protocol/constant"
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
@@ -104,6 +105,52 @@ type shopRoom struct {
 	closing   bool
 	entries   map[uint32]*internal.CharacterSaveEntry
 	storeBank []closedShop
+}
+
+func checkShopOpen(owner *Character, title string, slot int16, itemID uint32, permitTrait constant.ItemTrait) error {
+	if owner.unsettled.FindByTarget(internal.UnsettledType_UNSETTLED_TYPE_SHOP_OPEN, uint64(owner.accountID)) != nil {
+		return ErrMiniRoomBusy
+	}
+	permit := owner.inventory.GetItem(constant.InventoryTypeCash, slot)
+	if permit == nil || permit.GetModel().GetID() != itemID || permit.GetModel().GetTraits()&permitTrait == 0 {
+		return ErrMiniRoomInvalid
+	}
+	if expiration := permit.GetExpiration(); !expiration.IsZero() && clock.Now().After(expiration) {
+		return ErrMiniRoomInvalid
+	}
+	if !ClientText(title).Valid(miniRoomTitleLimit) {
+		return ErrMiniRoomInvalid
+	}
+	m := owner.GetMap()
+	if m == nil {
+		return ErrMiniRoomInvalid
+	}
+	return m.checkShopSpot(owner.position)
+}
+
+func (r *shopRoom) place(actx actor.Context, owner *Character, opened func()) {
+	id := owner.unsettled.Add(internal.UnsettledType_UNSETTLED_TYPE_SHOP_OPEN, uint64(owner.accountID), nil)
+	owner.gameWorld.Systems().Get[*InternalSystem]().OpenShopAsync(actx, owner, id, r.BuildRPC()).Bind(owner).Do(func(v *internal.OpenShopReply) error {
+		owner.unsettled.Erase(id)
+		if v.GetExisting() != nil || v.GetAborted() || v.GetShopId() == 0 {
+			owner.listener.OnMiniRoomEnterFailed(owner, pconst.MiniRoomEnterCannotOpen)
+			return nil
+		}
+		r.id = v.GetShopId()
+		if owner.GetMap() != r.home || owner.miniRoom != nil || r.home.checkShopSpot(r.position) != nil {
+			r.save(actx, true)
+			owner.listener.OnMiniRoomEnterFailed(owner, pconst.MiniRoomEnterCannotOpen)
+			return nil
+		}
+		opened()
+		return nil
+	}).OnError(func(err error) {
+		log.Printf("shopRoom.place character=%d: %v", owner.GetID(), err)
+		owner.listener.OnMiniRoomEnterFailed(owner, pconst.MiniRoomEnterCannotOpen)
+		if request := owner.unsettled.Find(id); request != nil {
+			owner.storeBank.settleShopOpen(actx, request)
+		}
+	})
 }
 
 func (r *shopRoom) SlotOf(ch *Character) (uint8, bool) {
