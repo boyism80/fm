@@ -117,23 +117,15 @@ func (l *CharacterListenerImpl) OnBuffAdded(ch *game.Character, buffID int32, re
 	}
 	dtoBuffs := make([]dto.BuffEntry, 0, len(values))
 	for flag, value := range values {
-		dtoBuff := dto.BuffEntry{Buff: flag, Value: value}
-		dtoBuffs = append(dtoBuffs, dtoBuff)
+		dtoBuffs = append(dtoBuffs, dto.BuffEntry{Buff: flag, Value: value})
 	}
 
 	var selfPacket types.Packet
-	var remotePacket types.Packet
 	if mountID, ok := values[constant.BuffFlagMonsterRiding]; ok {
 		selfPacket = &response.UpdateSelfRidding{
 			BuffID:  buffID,
 			MountID: mountID,
 			Buffs:   dtoBuffs,
-		}
-		remotePacket = &response.UpdateRidding{
-			CharacterID: int32(ch.GetID()),
-			MountID:     mountID,
-			SkillID:     buffID,
-			Buffs:       []dto.BuffEntry{{Buff: constant.BuffFlagMonsterRiding, Value: mountID}},
 		}
 	} else {
 		selfPacket = &response.UpdateSelfBuff{
@@ -141,16 +133,10 @@ func (l *CharacterListenerImpl) OnBuffAdded(ch *game.Character, buffID int32, re
 			Duration: remainingDuration,
 			Buffs:    dtoBuffs,
 		}
-		remotePacket = &response.UpdateBuff{
-			CharacterID: int32(ch.GetID()),
-			BuffID:      buffID,
-			Duration:    remainingDuration,
-			Buffs:       dtoBuffs,
-		}
 	}
 
 	ch.Send(selfPacket, types.SEND_POLICY_ENCRYPT)
-	ch.Broadcast(remotePacket, nil)
+	ch.Broadcast(game.RemoteBuffPacket(ch.GetID(), buffID, remainingDuration, values), nil)
 }
 
 func (l *CharacterListenerImpl) OnBuffRemoved(ch *game.Character, flags []constant.BuffFlag) {

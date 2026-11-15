@@ -200,35 +200,26 @@ func (ch *Character) SendSpawnSyncToViewer(viewer *Character) {
 	}
 	viewer.Send(spawnPacket, types.SEND_POLICY_ENCRYPT)
 
-	if buff, mountID, active := ch.buffs.GetBuffValue(constant.BuffFlagMonsterRiding); active {
-		viewer.Send(&response.UpdateRidding{
-			CharacterID: int32(ch.GetID()),
-			MountID:     mountID,
-			SkillID:     buff.GetBuffID(),
-			Buffs:       []dto.BuffEntry{{Buff: constant.BuffFlagMonsterRiding, Value: mountID}},
-		}, types.SEND_POLICY_ENCRYPT)
-	}
-
-	if buff, _, active := ch.buffs.GetBuffValue(constant.BuffFlagEnergyCharge); active {
-		viewer.Send(&response.UpdateBuff{
-			CharacterID: int32(ch.GetID()),
-			BuffID:      buff.GetBuffID(),
-			Duration:    50 * time.Second,
-			Buffs:       []dto.BuffEntry{{Buff: constant.BuffFlagEnergyCharge, Value: 10000}},
-		}, types.SEND_POLICY_ENCRYPT)
-	}
-
-	if dashBuff, dashValue, active := ch.buffs.GetBuffValue(constant.BuffFlagDashSpeed); active {
-		buffs := []dto.BuffEntry{{Buff: constant.BuffFlagDashSpeed, Value: dashValue}}
-		if _, dashJumpValue, hasDashJump := ch.buffs.GetBuffValue(constant.BuffFlagDashJump); hasDashJump {
-			buffs = append(buffs, dto.BuffEntry{Buff: constant.BuffFlagDashJump, Value: dashJumpValue})
+	// SpawnPlayer does not carry these buffs; send the same remote packets as OnBuffAdded.
+	seen := map[Buff]struct{}{}
+	for _, flag := range []constant.BuffFlag{
+		constant.BuffFlagMonsterRiding,
+		constant.BuffFlagEnergyCharge,
+		constant.BuffFlagDashSpeed,
+	} {
+		entity := ch.buffs.GetEntity(flag)
+		if entity == nil {
+			continue
 		}
-		viewer.Send(&response.UpdateBuff{
-			CharacterID: int32(ch.GetID()),
-			BuffID:      dashBuff.GetBuffID(),
-			Duration:    dashBuff.RemainingDuration(clock.Now()),
-			Buffs:       buffs,
-		}, types.SEND_POLICY_ENCRYPT)
+		if _, ok := seen[entity]; ok {
+			continue
+		}
+		seen[entity] = struct{}{}
+		values := entity.GetValues()
+		if len(values) == 0 {
+			continue
+		}
+		viewer.Send(RemoteBuffPacket(ch.GetID(), entity.GetBuffID(), entity.RemainingDuration(clock.Now()), values), types.SEND_POLICY_ENCRYPT)
 	}
 
 	if ch.berserk {

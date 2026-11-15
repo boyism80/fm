@@ -11,7 +11,32 @@ import (
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/dto"
+	"github.com/boyism80/fm/protocol/response"
+	"github.com/boyism80/fm/types"
 )
+
+// RemoteBuffPacket is the packet other characters see for a buff; spawn sync and OnBuffAdded share it.
+func RemoteBuffPacket(characterID uint32, buffID int32, remaining time.Duration, values map[constant.BuffFlag]int32) types.Packet {
+	if mountID, ok := values[constant.BuffFlagMonsterRiding]; ok {
+		return &response.UpdateRidding{
+			CharacterID: int32(characterID),
+			MountID:     mountID,
+			SkillID:     buffID,
+			Buffs:       []dto.BuffEntry{{Buff: constant.BuffFlagMonsterRiding, Value: mountID}},
+		}
+	}
+	buffs := make([]dto.BuffEntry, 0, len(values))
+	for flag, value := range values {
+		buffs = append(buffs, dto.BuffEntry{Buff: flag, Value: value})
+	}
+	return &response.UpdateBuff{
+		CharacterID: int32(characterID),
+		BuffID:      buffID,
+		Duration:    remaining,
+		Buffs:       buffs,
+	}
+}
 
 type Buff interface {
 	RemainingDuration(now time.Time) time.Duration
