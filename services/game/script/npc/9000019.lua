@@ -22,7 +22,7 @@ return {
 
         local reward = {
             item = { [want] = 1 },
-            bonus = { str = allstat, dex = allstat, int = allstat, luk = allstat, watk = damage, matk = damage },
+            stats = { str = allstat, dex = allstat, int = allstat, luk = allstat, watk = damage, matk = damage },
         }
         if me:exchange(nil, reward) ~= ExchangeResult.OK then
             me:dialog(npc, "존재하지 않는 아이템코드네요.")

@@ -39,6 +39,7 @@ type ExchangeSide struct {
 	Skills     []ExchangeSkill
 	Randomize  bool
 	Bonus      map[string]int16
+	Stats      map[string]int16
 	objects    []exchangeObject
 }
 

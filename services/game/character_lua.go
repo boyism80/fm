@@ -211,36 +211,52 @@ func parseLuaExchangeSide(L *lua.LState, lv lua.LValue, argIndex int, nameToItem
 	}
 
 	if bonusLV := tbl.RawGetString("bonus"); bonusLV != lua.LNil {
-		bonusTbl, ok := bonusLV.(*lua.LTable)
+		bonus, ok := parseExchangeStats(L, argIndex, "bonus", bonusLV)
 		if !ok {
-			L.ArgError(argIndex, "exchange side.bonus must be a table")
 			return ExchangeSide{}, false
 		}
-		side.Bonus = map[string]int16{}
-		invalid := ""
-		bonusTbl.ForEach(func(key, value lua.LValue) {
-			if invalid != "" {
-				return
-			}
-			name, ok := key.(lua.LString)
-			if !ok || (&EquipmentBonusStats{}).stat(string(name)) == nil {
-				invalid = "exchange side.bonus: unknown stat " + key.String()
-				return
-			}
-			n, ok := value.(lua.LNumber)
-			if !ok || n < math.MinInt16 || n > math.MaxInt16 || n != lua.LNumber(math.Trunc(float64(n))) {
-				invalid = "exchange side.bonus." + string(name) + " must be an int16 integer"
-				return
-			}
-			side.Bonus[string(name)] = int16(n)
-		})
-		if invalid != "" {
-			L.ArgError(argIndex, invalid)
+		side.Bonus = bonus
+	}
+	if statsLV := tbl.RawGetString("stats"); statsLV != lua.LNil {
+		stats, ok := parseExchangeStats(L, argIndex, "stats", statsLV)
+		if !ok {
 			return ExchangeSide{}, false
 		}
+		side.Stats = stats
 	}
 
 	return side, true
+}
+
+func parseExchangeStats(L *lua.LState, argIndex int, field string, lv lua.LValue) (map[string]int16, bool) {
+	tbl, ok := lv.(*lua.LTable)
+	if !ok {
+		L.ArgError(argIndex, "exchange side."+field+" must be a table")
+		return nil, false
+	}
+	out := map[string]int16{}
+	invalid := ""
+	tbl.ForEach(func(key, value lua.LValue) {
+		if invalid != "" {
+			return
+		}
+		name, ok := key.(lua.LString)
+		if !ok || (&EquipmentBonusStats{}).stat(string(name)) == nil {
+			invalid = "exchange side." + field + ": unknown stat " + key.String()
+			return
+		}
+		n, ok := value.(lua.LNumber)
+		if !ok || n < math.MinInt16 || n > math.MaxInt16 || n != lua.LNumber(math.Trunc(float64(n))) {
+			invalid = "exchange side." + field + "." + string(name) + " must be an int16 integer"
+			return
+		}
+		out[string(name)] = int16(n)
+	})
+	if invalid != "" {
+		L.ArgError(argIndex, invalid)
+		return nil, false
+	}
+	return out, true
 }
 
 func (ch *Character) LuaTypeName() string {

@@ -83,7 +83,9 @@ func (ch *Character) grantExchangeReward(side ExchangeSide) {
 					eq.GetEquipmentCore().RandomizeStats(em)
 				}
 			}
-			eq.GetEquipmentCore().SetBonus(side.Bonus)
+			core := eq.GetEquipmentCore()
+			core.SetBonus(side.Bonus)
+			core.SetStats(side.Stats)
 		}
 		if period := side.Period[id]; period > 0 {
 			item.SetExpiration(clock.Now().Add(period))

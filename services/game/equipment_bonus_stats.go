@@ -1,6 +1,7 @@
 package game
 
 import (
+	"github.com/boyism80/fm/maple/wz"
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 	"github.com/boyism80/fm/util"
 )
@@ -71,6 +72,65 @@ func (c *EquipmentCore) SetBonus(stats map[string]int16) {
 		if stat := c.bonusStats.stat(key); stat != nil {
 			*stat = value
 		}
+	}
+}
+
+// SetStats sets each ability to the given absolute value by writing the difference from the WZ base into bonusStats.
+func (c *EquipmentCore) SetStats(stats map[string]int16) {
+	if c == nil || len(stats) == 0 {
+		return
+	}
+	model, ok := c.wz.(wz.Equipment)
+	if !ok || model == nil {
+		return
+	}
+	ability := model.GetAbility()
+	if c.bonusStats == nil {
+		c.bonusStats = &EquipmentBonusStats{}
+	}
+	for key, value := range stats {
+		stat := c.bonusStats.stat(key)
+		if stat == nil {
+			continue
+		}
+		*stat = value - int16(abilityBase(ability, key))
+	}
+}
+
+func abilityBase(ability wz.AbilityStats, key string) uint16 {
+	switch key {
+	case "str":
+		return ability.Str
+	case "dex":
+		return ability.Dex
+	case "int":
+		return ability.Int
+	case "luk":
+		return ability.Luk
+	case "hp":
+		return ability.MaxHP
+	case "mp":
+		return ability.MaxMP
+	case "watk":
+		return ability.PAD
+	case "matk":
+		return ability.MAD
+	case "wdef":
+		return ability.PDD
+	case "mdef":
+		return ability.MDD
+	case "acc":
+		return ability.ACC
+	case "avoid":
+		return ability.Avoid
+	case "hands":
+		return ability.Hands
+	case "speed":
+		return ability.Speed
+	case "jump":
+		return ability.Jump
+	default:
+		return 0
 	}
 }
 

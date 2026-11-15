@@ -34,12 +34,12 @@ return {
         if math.random(0, 1) == 0 then
             reward = {
                 item = { [GLOVE] = 1 },
-                bonus = { watk = 5, matk = 1 },
+                stats = { watk = 5, matk = 1 },
             }
         else
             reward = {
                 item = { [BELT] = 1 },
-                bonus = { str = 30, dex = 30, int = 30, luk = 30, watk = 5, matk = 1 },
+                stats = { str = 30, dex = 30, int = 30, luk = 30, watk = 5, matk = 1 },
             }
         end
         if me:exchange({ item = { [GLOVE] = 1, [CHICKEN] = 5 } }, reward) ~= ExchangeResult.OK then

@@ -32,7 +32,7 @@ return {
         local cost = { item = { [REWARD] = 1, [JOURNAL] = 200 } }
         local reward = {
             item = { [REWARD] = 1 },
-            bonus = { str = 8, dex = 8, int = 15, luk = 15, watk = 5, matk = 3 },
+            stats = { str = 8, dex = 8, int = 15, luk = 15, watk = 5, matk = 3 },
         }
         if me:exchange(cost, reward) ~= ExchangeResult.OK then
             me:dialog(npc, "재료가 부족합니다")

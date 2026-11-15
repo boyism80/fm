@@ -37,7 +37,7 @@ local REWARDS = {
     {
         count = 30,
         take = { item = { [GLASSES] = 1 } },
-        give = { item = { [GLASSES] = 1 }, bonus = { watk = 2, matk = 4 } },
+        give = { item = { [GLASSES] = 1 }, stats = { watk = 2, matk = 4 } },
         record = "have2",
         promise = "가지고 계신 #b#t1022079##k를 업그레이드 시켜 드리도록 하지요",
         offer = "가지고 계신 #b#t1022079##k를 업그레이드 시켜 드리도록 하지요.",
