@@ -347,12 +347,8 @@ func mapStringNames(res *wz.Resources, mapID uint32) (street, mapName string) {
 	if res.Strings == nil {
 		return "", ""
 	}
-	for _, regionMaps := range res.Strings.MapStrings {
-		if data, ok := regionMaps[mapID]; ok {
-			return data["streetName"], data["mapName"]
-		}
-	}
-	return "", ""
+	data := res.Strings.MapStrings[mapID]
+	return data["streetName"], data["mapName"]
 }
 
 func npcName(res *wz.Resources, npcID uint32) string {
@@ -862,17 +858,15 @@ func exportStrings(res *wz.Resources, wzPath, outDir string) error {
 	}
 	if len(res.Strings.MapStrings) > 0 {
 		out.Maps = make(map[uint32]MapName)
-		for _, regionMaps := range res.Strings.MapStrings {
-			for id, data := range regionMaps {
-				street := data["streetName"]
-				mapName := data["mapName"]
-				if street == "" && mapName == "" {
-					continue
-				}
-				out.Maps[id] = MapName{
-					StreetName: street,
-					MapName:    mapName,
-				}
+		for id, data := range res.Strings.MapStrings {
+			street := data["streetName"]
+			mapName := data["mapName"]
+			if street == "" && mapName == "" {
+				continue
+			}
+			out.Maps[id] = MapName{
+				StreetName: street,
+				MapName:    mapName,
 			}
 		}
 	}

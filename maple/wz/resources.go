@@ -146,7 +146,7 @@ type vectorField struct {
 }
 
 type StringData struct {
-	MapStrings map[string]map[uint32]map[string]string
+	MapStrings map[uint32]map[string]string
 
 	MobStrings map[uint32]map[string]string
 
@@ -154,12 +154,7 @@ type StringData struct {
 
 	SkillStrings map[uint32]map[string]string
 
-	ItemCashStrings    map[uint32]map[string]string
-	ItemConsumeStrings map[uint32]map[string]string
-	ItemEqpStrings     map[string]map[uint32]map[string]string
-	ItemEtcStrings     map[uint32]map[string]string
-	ItemInsStrings     map[uint32]map[string]string
-	ItemPetStrings     map[uint32]map[string]string
+	ItemStrings map[uint32]map[string]string
 }
 
 type Resources struct {
@@ -713,101 +708,43 @@ func NewResources(wzPath string) *Resources {
 	}
 
 	stringData := &StringData{
-		MapStrings:         make(map[string]map[uint32]map[string]string),
-		MobStrings:         make(map[uint32]map[string]string),
-		NpcStrings:         make(map[uint32]map[string]string),
-		SkillStrings:       make(map[uint32]map[string]string),
-		ItemCashStrings:    make(map[uint32]map[string]string),
-		ItemConsumeStrings: make(map[uint32]map[string]string),
-		ItemEqpStrings:     make(map[string]map[uint32]map[string]string),
-		ItemEtcStrings:     make(map[uint32]map[string]string),
-		ItemInsStrings:     make(map[uint32]map[string]string),
-		ItemPetStrings:     make(map[uint32]map[string]string),
+		MapStrings:   make(map[uint32]map[string]string),
+		MobStrings:   make(map[uint32]map[string]string),
+		NpcStrings:   make(map[uint32]map[string]string),
+		SkillStrings: make(map[uint32]map[string]string),
+		ItemStrings:  make(map[uint32]map[string]string),
 	}
 
-	mapPath := filepath.Join(wzPath, "String.wz", "Map.img.xml")
-	if mapData, err := loadMapStrings(mapPath); err == nil && mapData != nil {
-		for region, regionData := range *mapData {
-			stringData.MapStrings[region] = regionData
+	loadInto := func(label, path string, dest map[uint32]map[string]string) {
+		data, err := loadSimpleStrings(path)
+		if err != nil {
+			log.Printf("Failed to load %s: %v", filepath.Base(path), err)
+			return
 		}
-		fmt.Println("Map string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Map.img.xml: %v", err)
-	}
-
-	mobPath := filepath.Join(wzPath, "String.wz", "Mob.img.xml")
-	if mobData, err := loadSimpleStrings(mobPath); err == nil && mobData != nil {
-		maps.Copy(stringData.MobStrings, *mobData)
-		fmt.Println("Mob string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Mob.img.xml: %v", err)
-	}
-
-	npcPath := filepath.Join(wzPath, "String.wz", "Npc.img.xml")
-	if npcData, err := loadSimpleStrings(npcPath); err == nil && npcData != nil {
-		maps.Copy(stringData.NpcStrings, *npcData)
-		fmt.Println("NPC string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Npc.img.xml: %v", err)
-	}
-
-	skillPath := filepath.Join(wzPath, "String.wz", "Skill.img.xml")
-	if skillData, err := loadSimpleStrings(skillPath); err == nil && skillData != nil {
-		maps.Copy(stringData.SkillStrings, *skillData)
-		fmt.Println("Skill string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Skill.img.xml: %v", err)
-	}
-
-	cashPath := filepath.Join(wzPath, "String.wz", "Cash.img.xml")
-	if cashData, err := loadSimpleStrings(cashPath); err == nil && cashData != nil {
-		maps.Copy(stringData.ItemCashStrings, *cashData)
-		fmt.Println("Cash item string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Cash.img.xml: %v", err)
-	}
-
-	consumePath := filepath.Join(wzPath, "String.wz", "Consume.img.xml")
-	if consumeData, err := loadSimpleStrings(consumePath); err == nil && consumeData != nil {
-		maps.Copy(stringData.ItemConsumeStrings, *consumeData)
-		fmt.Println("Consume item string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Consume.img.xml: %v", err)
-	}
-
-	eqpPath := filepath.Join(wzPath, "String.wz", "Eqp.img.xml")
-	if eqpData, err := loadEqpStrings(eqpPath); err == nil && eqpData != nil {
-		for category, categoryData := range *eqpData {
-			stringData.ItemEqpStrings[category] = categoryData
+		if data == nil {
+			return
 		}
-		fmt.Println("Equipment item string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Eqp.img.xml: %v", err)
+		maps.Copy(dest, *data)
+		fmt.Printf("%s string files loaded.\n", label)
 	}
 
-	etcPath := filepath.Join(wzPath, "String.wz", "Etc.img.xml")
-	if etcData, err := loadSimpleStrings(etcPath); err == nil && etcData != nil {
-		maps.Copy(stringData.ItemEtcStrings, *etcData)
-		fmt.Println("Etc item string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Etc.img.xml: %v", err)
+	stringRoot := filepath.Join(wzPath, "String.wz")
+	loadInto("Map", filepath.Join(stringRoot, "Map.img.xml"), stringData.MapStrings)
+	loadInto("Mob", filepath.Join(stringRoot, "Mob.img.xml"), stringData.MobStrings)
+	loadInto("NPC", filepath.Join(stringRoot, "Npc.img.xml"), stringData.NpcStrings)
+	loadInto("Skill", filepath.Join(stringRoot, "Skill.img.xml"), stringData.SkillStrings)
+	itemFiles := []string{"Cash.img.xml", "Consume.img.xml", "Eqp.img.xml", "Etc.img.xml", "Ins.img.xml", "Pet.img.xml"}
+	for _, name := range itemFiles {
+		data, err := loadSimpleStrings(filepath.Join(stringRoot, name))
+		if err != nil {
+			log.Printf("Failed to load %s: %v", name, err)
+			continue
+		}
+		if data != nil {
+			maps.Copy(stringData.ItemStrings, *data)
+		}
 	}
-
-	insPath := filepath.Join(wzPath, "String.wz", "Ins.img.xml")
-	if insData, err := loadSimpleStrings(insPath); err == nil && insData != nil {
-		maps.Copy(stringData.ItemInsStrings, *insData)
-		fmt.Println("Installation item string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Ins.img.xml: %v", err)
-	}
-
-	petPath := filepath.Join(wzPath, "String.wz", "Pet.img.xml")
-	if petData, err := loadSimpleStrings(petPath); err == nil && petData != nil {
-		maps.Copy(stringData.ItemPetStrings, *petData)
-		fmt.Println("Pet item string files loaded.")
-	} else if err != nil {
-		log.Printf("Failed to load Pet.img.xml: %v", err)
-	}
+	fmt.Println("Item string files loaded.")
 
 	maps := map[uint32]*Map{}
 	err = loadResourceFiles(filepath.Join(wzPath, "Map.wz", "Map"), workerCount, func(path string) (result *Map, err error) {
@@ -833,7 +770,7 @@ func NewResources(wzPath string) *Resources {
 	}
 	movePlayerNpcSeats(maps, filepath.Join(wzPath, "Npc.wz"))
 	skills := map[uint32]*Skill{}
-	skillPath = filepath.Join(wzPath, "Skill.wz")
+	skillPath := filepath.Join(wzPath, "Skill.wz")
 	var skillFiles []string
 	err = filepath.WalkDir(skillPath, func(path string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -1129,16 +1066,14 @@ func (r *Resources) buildMapNameIndex() {
 	})
 
 	for _, mapId := range mapIds {
-
-		for _, regionMaps := range r.Strings.MapStrings {
-			if mapNameData, ok := regionMaps[mapId]; ok && mapNameData != nil {
-				if mapName, ok := mapNameData["mapName"]; ok && mapName != "" {
-					key := normalizeName(mapName)
-					if _, exists := r.mapNameToId[key]; !exists {
-						r.mapNameToId[key] = mapId
-					}
-				}
-				break
+		mapNameData := r.Strings.MapStrings[mapId]
+		if mapNameData == nil {
+			continue
+		}
+		if mapName, ok := mapNameData["mapName"]; ok && mapName != "" {
+			key := normalizeName(mapName)
+			if _, exists := r.mapNameToId[key]; !exists {
+				r.mapNameToId[key] = mapId
 			}
 		}
 	}
@@ -1208,51 +1143,14 @@ func (r *Resources) buildNpcNameIndex() {
 }
 
 func (r *Resources) buildItemNameIndex() {
-
 	for itemId := range r.Items {
-
-		itemName := ""
-
-		if itemId >= 5010000 {
-
-			if itemNameData, ok := r.Strings.ItemCashStrings[itemId]; ok && itemNameData != nil {
-				itemName, _ = itemNameData["name"]
-			}
-		} else if itemId >= 2000000 && itemId < 3000000 {
-
-			if itemNameData, ok := r.Strings.ItemConsumeStrings[itemId]; ok && itemNameData != nil {
-				itemName, _ = itemNameData["name"]
-			}
-		} else if itemId >= 4000000 && itemId < 5000000 {
-
-			if itemNameData, ok := r.Strings.ItemEtcStrings[itemId]; ok && itemNameData != nil {
-				itemName, _ = itemNameData["name"]
-			}
-		} else if itemId >= 3000000 && itemId < 4000000 {
-
-			if itemNameData, ok := r.Strings.ItemInsStrings[itemId]; ok && itemNameData != nil {
-				itemName, _ = itemNameData["name"]
-			}
-		} else if itemId >= 5000000 && itemId < 5010000 {
-
-			if itemNameData, ok := r.Strings.ItemPetStrings[itemId]; ok && itemNameData != nil {
-				itemName, _ = itemNameData["name"]
-			}
-		} else {
-
-			category := getItemCategory(itemId)
-			if categoryData, ok := r.Strings.ItemEqpStrings[category]; ok {
-				if itemNameData, ok := categoryData[itemId]; ok && itemNameData != nil {
-					itemName, _ = itemNameData["name"]
-				}
-			}
+		itemName := r.GetItemName(itemId)
+		if itemName == "" {
+			continue
 		}
-
-		if itemName != "" {
-			key := normalizeName(itemName)
-			if _, exists := r.itemNameToId[key]; !exists {
-				r.itemNameToId[key] = itemId
-			}
+		key := normalizeName(itemName)
+		if _, exists := r.itemNameToId[key]; !exists {
+			r.itemNameToId[key] = itemId
 		}
 	}
 }
