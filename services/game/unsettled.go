@@ -39,14 +39,6 @@ func (u *UnsettledRequests) add(id uint64, typ internal.UnsettledType, target ui
 	u.requests[id] = &UnsettledRequest{id: id, onType: typ, target: target, detail: string(data), inFlight: true}
 }
 
-func (u *UnsettledRequests) Lost(id uint64) {
-	request := u.Find(id)
-	if request == nil {
-		return
-	}
-	request.inFlight = false
-}
-
 func (u *UnsettledRequests) Find(id uint64) *UnsettledRequest {
 	return u.requests[id]
 }

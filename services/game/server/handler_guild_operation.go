@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/boyism80/fm/core"
 	gameconst "github.com/boyism80/fm/maple/constant"
@@ -20,19 +19,6 @@ func (GuildOperation) New(gs *GameServer) *GuildOperation {
 	return &GuildOperation{
 		gs: gs,
 	}
-}
-
-func (h *GuildOperation) chargeGuildEmblemChangeCost(ch *game.Character) (game.GuildEmblemDetail, bool) {
-	if ch.Inventory().HasItem(gameconst.GuildEmblemChangeCashItemID) {
-		if !ch.Inventory().RemoveByItemIDCount(gameconst.GuildEmblemChangeCashItemID, 1) {
-			return game.GuildEmblemDetail{}, false
-		}
-		return game.GuildEmblemDetail{CashItem: true}, true
-	}
-	if !ch.Inventory().RemoveMeso(gameconst.GuildEmblemChangeMesoCost) {
-		return game.GuildEmblemDetail{}, false
-	}
-	return game.GuildEmblemDetail{Meso: gameconst.GuildEmblemChangeMesoCost}, true
 }
 
 func (h *GuildOperation) Handle(ctx *core.ClientContext, req *request.GuildOperation) error {
@@ -70,8 +56,6 @@ func (h *GuildOperation) Handle(ctx *core.ClientContext, req *request.GuildOpera
 }
 
 func (h *GuildOperation) create(ctx *core.ClientContext, ch *game.Character, req *request.GuildOperation) error {
-	charID := ch.GetID()
-
 	if _, inGuild := ch.Guild().ID(); inGuild {
 		ch.Listener().OnGuildMessage(ch, pconst.GuildResponseAlreadyInGuild)
 		return nil
@@ -81,43 +65,7 @@ func (h *GuildOperation) create(ctx *core.ClientContext, ch *game.Character, req
 		ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildCreateNotAllowedMessage)
 		return nil
 	}
-	if !ch.Inventory().RemoveMeso(gameconst.GuildCreateMesoCost) {
-		ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildCreateInsufficientMesoMessage)
-		return nil
-	}
-
-	detail := game.GuildCreateDetail{Name: req.GuildName, Meso: gameconst.GuildCreateMesoCost}
-	id := ch.Unsettled().Add(internal.UnsettledType_UNSETTLED_TYPE_GUILD_CREATE, 0, detail)
-	h.gs.systems.Get[*game.GuildSystem]().CreateAsync(ctx.ActorContext, ch, id, detail.Name).Bind(ch).Do(func(reply *internal.CreateGuildReply) error {
-		ch.Unsettled().Erase(id)
-		if !reply.GetOk() {
-			switch reply.GetErrorCode() {
-			case internal.GuildErrorCode_GUILD_ERROR_ALREADY_IN_GUILD:
-				ch.Listener().OnGuildMessage(ch, pconst.GuildResponseAlreadyInGuild)
-			case internal.GuildErrorCode_GUILD_ERROR_GUILD_NAME_INVALID:
-				ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildNameInvalidMessage)
-			default:
-				log.Printf("GuildOperation(create): failed character=%d code=%v", charID, reply.GetErrorCode())
-				ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildCreateFailedMessage)
-			}
-			ch.Inventory().AddMeso(detail.Meso)
-			return nil
-		}
-		guildPb := reply.GetGuild()
-		if guildPb == nil {
-			log.Printf("GuildOperation(create): ok but missing guild character=%d", charID)
-			ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildCreateFailedMessage)
-			return nil
-		}
-		h.gs.systems.Get[*game.GuildSystem]().StoreGuild(ch, guildPb)
-		ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildCreatedMessage)
-		return nil
-	}).OnError(func(err error) {
-		ch.Unsettled().Lost(id)
-		ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildCreateFailedMessage)
-
-		log.Printf("GuildOperation(create) character=%d id=%d: %v", charID, id, err)
-	})
+	h.gs.systems.Get[*game.GuildSystem]().CreateAsync(ctx.ActorContext, ch, req.GuildName)
 	return nil
 }
 
@@ -206,37 +154,12 @@ func (h *GuildOperation) changeMemberRank(ctx *core.ClientContext, ch *game.Char
 }
 
 func (h *GuildOperation) changeEmblem(ctx *core.ClientContext, ch *game.Character, req *request.GuildOperation) error {
-	charID := ch.GetID()
-
-	guildID, inGuild := ch.Guild().ID()
-	g := h.gs.systems.Get[*game.GuildSystem]().Get(guildID)
 	mapInstance := ch.GetMap()
-	if !inGuild || g == nil || !g.IsGuildMaster(charID) ||
-		mapInstance == nil || mapInstance.Wz() == nil || uint32(mapInstance.Wz().ID) != gameconst.GuildEmblemMapID {
+	if mapInstance == nil || mapInstance.Wz() == nil || uint32(mapInstance.Wz().ID) != gameconst.GuildEmblemMapID {
 		return nil
 	}
-	detail, paid := h.chargeGuildEmblemChangeCost(ch)
-	if !paid {
-		ch.Listener().OnMessage(ch, gameconst.MsgPopup, gameconst.GuildEmblemChangeInsufficientCostMessage)
-		return nil
-	}
-	detail.Logo = game.NewGuildLogo(uint32(req.Logo), uint32(req.LogoColor), uint32(req.LogoBG), uint32(req.LogoBGColor))
-	id := ch.Unsettled().Add(internal.UnsettledType_UNSETTLED_TYPE_GUILD_EMBLEM, uint64(guildID), detail)
-	h.gs.systems.Get[*game.GuildSystem]().ChangeEmblemAsync(ctx.ActorContext, ch, id, guildID, detail.Logo.BuildRPC()).Bind(ch).Do(func(reply *internal.ChangeGuildEmblemReply) error {
-		ch.Unsettled().Erase(id)
-		if !reply.GetOk() {
-			h.gs.systems.Get[*game.GuildSystem]().RefundEmblem(ch, detail)
-			if reply.GetErrorCode() != internal.GuildErrorCode_GUILD_ERROR_NOT_IN_GUILD &&
-				reply.GetErrorCode() != internal.GuildErrorCode_GUILD_ERROR_NOT_AUTHORIZED {
-				log.Printf("GuildOperation(change emblem): failed character=%d code=%v", charID, reply.GetErrorCode())
-			}
-		}
-		return nil
-	}).OnError(func(err error) {
-		ch.Unsettled().Lost(id)
-
-		log.Printf("GuildOperation(change emblem) character=%d id=%d: %v", charID, id, err)
-	})
+	logo := game.NewGuildLogo(uint32(req.Logo), uint32(req.LogoColor), uint32(req.LogoBG), uint32(req.LogoBGColor))
+	h.gs.systems.Get[*game.GuildSystem]().ChangeEmblemAsync(ctx.ActorContext, ch, logo)
 	return nil
 }
 

@@ -10,11 +10,12 @@ import (
 	"github.com/boyism80/fm/core"
 	"github.com/boyism80/fm/core/async"
 	"github.com/boyism80/fm/maple/constant"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/dto"
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 )
 
-type GuildCreateDetail struct {
+type guildCreateDetail struct {
 	Name string
 	Meso int32
 }
@@ -24,7 +25,7 @@ type guildCapacityDetail struct {
 	Meso     int32
 }
 
-type GuildEmblemDetail struct {
+type guildEmblemDetail struct {
 	Logo     *GuildLogo
 	CashItem bool
 	Meso     int32
@@ -96,7 +97,44 @@ func (s *GuildSystem) StoreGuild(ch *Character, guildPb *internal.Guild) {
 	ch.listener.OnBroadcastGuildAppearance(ch)
 }
 
-func (s *GuildSystem) CreateAsync(ctx actor.Context, ch *Character, requestID uint64, name string) *async.Promise[*internal.CreateGuildReply] {
+// CreateAsync pays the fee and creates the guild on internal, telling ch how it went.
+func (s *GuildSystem) CreateAsync(ctx actor.Context, ch *Character, name string) {
+	if !ch.inventory.RemoveMeso(constant.GuildCreateMesoCost) {
+		ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildCreateInsufficientMesoMessage)
+		return
+	}
+	detail := guildCreateDetail{Name: name, Meso: constant.GuildCreateMesoCost}
+	id := ch.unsettled.Add(internal.UnsettledType_UNSETTLED_TYPE_GUILD_CREATE, 0, detail)
+	s.createAsync(ctx, ch, id, name).Bind(ch).Do(func(reply *internal.CreateGuildReply) error {
+		s.closeCreate(ch, id, detail, reply)
+		if reply.GetOk() {
+			if reply.GetGuild() == nil {
+				log.Printf("guild create: ok but missing guild character=%d", ch.GetID())
+				ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildCreateFailedMessage)
+				return nil
+			}
+			ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildCreatedMessage)
+			return nil
+		}
+		switch reply.GetErrorCode() {
+		case internal.GuildErrorCode_GUILD_ERROR_ALREADY_IN_GUILD:
+			ch.listener.OnGuildMessage(ch, pconst.GuildResponseAlreadyInGuild)
+		case internal.GuildErrorCode_GUILD_ERROR_GUILD_NAME_INVALID:
+			ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildNameInvalidMessage)
+		default:
+			log.Printf("guild create: failed character=%d code=%v", ch.GetID(), reply.GetErrorCode())
+			ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildCreateFailedMessage)
+		}
+		return nil
+	}).OnError(func(err error) {
+		ch.unsettled.Find(id).inFlight = false
+		ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildCreateFailedMessage)
+
+		log.Printf("guild create: character=%d id=%d: %v", ch.GetID(), id, err)
+	})
+}
+
+func (s *GuildSystem) createAsync(ctx actor.Context, ch *Character, requestID uint64, name string) *async.Promise[*internal.CreateGuildReply] {
 	worldID := s.gw.GetWorldID()
 	req := &internal.CreateGuildRequest{
 		WorldId:   worldID,
@@ -105,25 +143,29 @@ func (s *GuildSystem) CreateAsync(ctx actor.Context, ch *Character, requestID ui
 		RequestId: requestID,
 	}
 	return async.NewTask(ctx, core.InternalRPCPerStepTimeout).Bind(ch).ThenRPC(func(c context.Context) (*internal.CreateGuildReply, error) {
-		return s.gw.Systems().Get[*InternalSystem]().client.CreateGuild(c, req)
+		return s.client().CreateGuild(c, req)
 	}, nil)
 }
 
+func (s *GuildSystem) closeCreate(ch *Character, id uint64, detail guildCreateDetail, reply *internal.CreateGuildReply) {
+	ch.unsettled.Erase(id)
+	if !reply.GetOk() {
+		ch.inventory.AddMeso(detail.Meso)
+		return
+	}
+	if guildPb := reply.GetGuild(); guildPb != nil {
+		s.StoreGuild(ch, guildPb)
+	}
+}
+
 func (s *GuildSystem) SettleCreate(ctx actor.Context, ch *Character, request *UnsettledRequest) {
-	var detail GuildCreateDetail
+	var detail guildCreateDetail
 	if err := json.Unmarshal([]byte(request.detail), &detail); err != nil {
 		log.Printf("guild settle create: character=%d id=%d: %v", ch.GetID(), request.id, err)
 		return
 	}
-	s.CreateAsync(ctx, ch, request.id, detail.Name).Bind(ch).Do(func(reply *internal.CreateGuildReply) error {
-		ch.unsettled.Erase(request.id)
-		if !reply.GetOk() {
-			ch.inventory.AddMeso(detail.Meso)
-			return nil
-		}
-		if guildPb := reply.GetGuild(); guildPb != nil {
-			s.StoreGuild(ch, guildPb)
-		}
+	s.createAsync(ctx, ch, request.id, detail.Name).Bind(ch).Do(func(reply *internal.CreateGuildReply) error {
+		s.closeCreate(ch, request.id, detail, reply)
 		return nil
 	}).OnError(func(err error) {
 		request.inFlight = false
@@ -132,7 +174,33 @@ func (s *GuildSystem) SettleCreate(ctx actor.Context, ch *Character, request *Un
 	})
 }
 
-func (s *GuildSystem) ChangeEmblemAsync(ctx actor.Context, ch *Character, requestID uint64, guildID uint32, logo *internal.GuildLogo) *async.Promise[*internal.ChangeGuildEmblemReply] {
+// ChangeEmblemAsync lets the guild master pay for a new emblem, with the cash item when held and meso otherwise.
+func (s *GuildSystem) ChangeEmblemAsync(ctx actor.Context, ch *Character, logo *GuildLogo) {
+	guildID, inGuild := ch.guild.ID()
+	if g := s.Get(guildID); !inGuild || g == nil || !g.IsGuildMaster(ch.GetID()) {
+		return
+	}
+	detail, paid := s.chargeEmblem(ch)
+	if !paid {
+		ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildEmblemChangeInsufficientCostMessage)
+		return
+	}
+	detail.Logo = logo
+	id := ch.unsettled.Add(internal.UnsettledType_UNSETTLED_TYPE_GUILD_EMBLEM, uint64(guildID), detail)
+	s.changeEmblemAsync(ctx, ch, id, guildID, logo.BuildRPC()).Bind(ch).Do(func(reply *internal.ChangeGuildEmblemReply) error {
+		s.closeEmblem(ch, id, detail, reply)
+		if !reply.GetOk() && !guildRefusal(reply.GetErrorCode()) {
+			log.Printf("guild change emblem: failed character=%d code=%v", ch.GetID(), reply.GetErrorCode())
+		}
+		return nil
+	}).OnError(func(err error) {
+		ch.unsettled.Find(id).inFlight = false
+
+		log.Printf("guild change emblem: character=%d id=%d: %v", ch.GetID(), id, err)
+	})
+}
+
+func (s *GuildSystem) changeEmblemAsync(ctx actor.Context, ch *Character, requestID uint64, guildID uint32, logo *internal.GuildLogo) *async.Promise[*internal.ChangeGuildEmblemReply] {
 	req := &internal.ChangeGuildEmblemRequest{
 		WorldId:     s.gw.GetWorldID(),
 		CharacterId: ch.GetID(),
@@ -141,11 +209,24 @@ func (s *GuildSystem) ChangeEmblemAsync(ctx actor.Context, ch *Character, reques
 		GuildId:     guildID,
 	}
 	return async.NewTask(ctx, core.InternalRPCPerStepTimeout).Bind(ch).ThenRPC(func(c context.Context) (*internal.ChangeGuildEmblemReply, error) {
-		return s.gw.Systems().Get[*InternalSystem]().client.ChangeGuildEmblem(c, req)
+		return s.client().ChangeGuildEmblem(c, req)
 	}, nil)
 }
 
-func (s *GuildSystem) RefundEmblem(ch *Character, detail GuildEmblemDetail) {
+func (s *GuildSystem) chargeEmblem(ch *Character) (guildEmblemDetail, bool) {
+	if ch.inventory.HasItem(constant.GuildEmblemChangeCashItemID) {
+		if !ch.inventory.RemoveByItemIDCount(constant.GuildEmblemChangeCashItemID, 1) {
+			return guildEmblemDetail{}, false
+		}
+		return guildEmblemDetail{CashItem: true}, true
+	}
+	if !ch.inventory.RemoveMeso(constant.GuildEmblemChangeMesoCost) {
+		return guildEmblemDetail{}, false
+	}
+	return guildEmblemDetail{Meso: constant.GuildEmblemChangeMesoCost}, true
+}
+
+func (s *GuildSystem) refundEmblem(ch *Character, detail guildEmblemDetail) {
 	if !detail.CashItem {
 		ch.inventory.AddMeso(detail.Meso)
 		return
@@ -160,17 +241,21 @@ func (s *GuildSystem) RefundEmblem(ch *Character, detail GuildEmblemDetail) {
 	}
 }
 
+func (s *GuildSystem) closeEmblem(ch *Character, id uint64, detail guildEmblemDetail, reply *internal.ChangeGuildEmblemReply) {
+	ch.unsettled.Erase(id)
+	if !reply.GetOk() {
+		s.refundEmblem(ch, detail)
+	}
+}
+
 func (s *GuildSystem) SettleEmblem(ctx actor.Context, ch *Character, request *UnsettledRequest) {
-	var detail GuildEmblemDetail
+	var detail guildEmblemDetail
 	if err := json.Unmarshal([]byte(request.detail), &detail); err != nil {
 		log.Printf("guild settle emblem: character=%d id=%d: %v", ch.GetID(), request.id, err)
 		return
 	}
-	s.ChangeEmblemAsync(ctx, ch, request.id, uint32(request.target), detail.Logo.BuildRPC()).Bind(ch).Do(func(reply *internal.ChangeGuildEmblemReply) error {
-		ch.unsettled.Erase(request.id)
-		if !reply.GetOk() {
-			s.RefundEmblem(ch, detail)
-		}
+	s.changeEmblemAsync(ctx, ch, request.id, uint32(request.target), detail.Logo.BuildRPC()).Bind(ch).Do(func(reply *internal.ChangeGuildEmblemReply) error {
+		s.closeEmblem(ch, request.id, detail, reply)
 		return nil
 	}).OnError(func(err error) {
 		request.inFlight = false
