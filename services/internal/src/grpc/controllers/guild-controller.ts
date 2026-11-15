@@ -561,15 +561,8 @@ export class GuildGrpcController {
 
     @Method("disbandGuild")
     async disbandGuild(call: GrpcCall<DisbandGuildRequest>, callback: GrpcCallback<DisbandGuildReply>) {
-        const result = await this.guildService.disbandGuild(call.request.worldId, call.request.characterId);
+        const result = await this.allianceService.disbandGuild(call.request.worldId, call.request.characterId);
         if (result.ok) {
-            if (result.allianceId != null && result.guildId != null) {
-                await this.allianceService.removeDisbandedGuild(
-                    call.request.worldId,
-                    result.allianceId,
-                    result.guildId,
-                );
-            }
             callback(null, {
                 ok: true,
                 errorCode: GuildErrorCode.GUILD_ERROR_NONE,

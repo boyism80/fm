@@ -2,6 +2,7 @@ import {
     Alliance,
     Guild,
     AllianceErrorCode,
+    GuildErrorCode,
     GuildMemberRank,
     type Alliance as AllianceMessage,
     type Guild as GuildMessage,
@@ -23,7 +24,7 @@ import type { GuildModel } from "@fm/shared/repos/guild-repository";
 import { RabbitMQService } from "./rabbitmq-service";
 import { DistributedLockService } from "./distributed-lock-service";
 import { DistributedLockGuard, DistributedLockMultiGuard } from "@fm/shared/system/distributed-lock";
-import { GuildService } from "./guild-service";
+import { GuildService, type DisbandGuildResult } from "./guild-service";
 import { WzService } from "./wz-service";
 import {
     ALLIANCE_CAPACITY_MAX,
@@ -559,7 +560,30 @@ export class AllianceService {
         };
     }
 
-    async removeDisbandedGuild(worldId: number, allianceId: number, guildId: number) {
+    // Leave the alliance first, then disband the guild, so a failed alliance update cannot leave a
+    // disbanded guild still listed in the alliance.
+    async disbandGuild(worldId: number, characterId: number): Promise<DisbandGuildResult> {
+        const state = await this.characterRealtimeStateRepo.get(worldId, characterId);
+        if (state?.guildId == null) {
+            return { ok: false, code: GuildErrorCode.GUILD_ERROR_NOT_IN_GUILD };
+        }
+        const guildId = state.guildId;
+        const guild = await this.guildRepo.get(worldId, guildId);
+        if (!guild) {
+            return { ok: false, code: GuildErrorCode.GUILD_ERROR_GUILD_NOT_FOUND };
+        }
+        const members = await this.guildMemberRepo.getAll(worldId, String(guildId));
+        const requester = members.get(String(characterId));
+        if (!requester || requester.guildRank !== GuildMemberRank.GUILD_MEMBER_RANK_MASTER) {
+            return { ok: false, code: GuildErrorCode.GUILD_ERROR_NOT_AUTHORIZED };
+        }
+        if (guild.allianceId != null && guild.allianceId >= 1) {
+            await this.removeDisbandedGuild(worldId, guild.allianceId, guildId);
+        }
+        return this.guildService.disbandGuild(worldId, characterId);
+    }
+
+    private async removeDisbandedGuild(worldId: number, allianceId: number, guildId: number) {
         const locked = await this.lockAllianceGuilds(worldId, allianceId, []);
         if (!locked) {
             return;
