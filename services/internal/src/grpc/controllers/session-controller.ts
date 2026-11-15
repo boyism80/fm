@@ -1,4 +1,8 @@
-import { SecondPasswordStatus, SessionErrorCode } from "@fm/shared/protobuf/generated/fminternal/internal_service";
+import {
+    EnterGameReply,
+    SecondPasswordStatus,
+    SessionErrorCode,
+} from "@fm/shared/protobuf/generated/fminternal/internal_service";
 import type { AccountService } from "../../services/account-service";
 import type { CharacterService } from "../../services/character-service";
 import type { SessionService } from "../../services/session-service";
@@ -10,7 +14,6 @@ import type {
     AuthorizeCharacterSelectionRequest,
     EnterCashShopReply,
     EnterCashShopRequest,
-    EnterGameReply,
     EnterGameRequest,
     LogoutSessionReply,
     LogoutSessionRequest,
@@ -173,33 +176,7 @@ export class SessionGrpcController {
 
         const row = await this.characterService.getCharacter(worldId, characterId);
         if (!row) {
-            callback(null, {
-                family: undefined,
-                presentation: undefined,
-                notes: [],
-                found: false,
-                character: undefined,
-                inventory: [],
-                skills: [],
-                buffs: [],
-                quests: [],
-                savedLocations: [],
-                keyLayout: [],
-                skillMacros: [],
-                partyId: undefined,
-                guildId: undefined,
-                buddies: [],
-                buddyCapacity: 0,
-                debuffs: [],
-                messengerRoomId: 0,
-                cashWishlist: [],
-                rings: [],
-                monsterBook: [],
-                records: [],
-                mount: undefined,
-                account: undefined,
-                unsettledRequests: [],
-            });
+            callback(null, EnterGameReply.create({ found: false }));
             return;
         }
         callback(
