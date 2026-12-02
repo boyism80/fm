@@ -29,4 +29,11 @@ func (p *DamageMob) Serialize(writer *stream.StreamWriter) error {
 }
 
 func (p *DamageMob) Deserialize(reader *stream.StreamReader) {
+	p.OID = reader.ReadU32()
+	p.Display = constant.MobDamageDisplayType(reader.ReadU8())
+	p.Damage = reader.Read32()
+	if p.Display.IncludesHpMaxHp() {
+		p.HP = reader.Read32()
+		p.MaxHP = reader.Read32()
+	}
 }

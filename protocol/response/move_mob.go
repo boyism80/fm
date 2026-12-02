@@ -40,4 +40,14 @@ func (p *MoveMob) Serialize(writer *stream.StreamWriter) error {
 }
 
 func (p *MoveMob) Deserialize(reader *stream.StreamReader) {
+	p.OID = reader.ReadU32()
+	p.IsAggroed = reader.ReadBool()
+	p.CenterSplit = reader.Read8()
+	p.Skill1 = reader.ReadU8()
+	p.Skill2 = reader.ReadU8()
+	p.Skill3 = reader.ReadU8()
+	p.Skill4 = reader.ReadU8()
+	p.StartPoint.X = reader.Read16()
+	p.StartPoint.Y = reader.Read16()
+	p.Movements = dto.ReadMovements(reader)
 }

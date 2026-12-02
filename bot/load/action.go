@@ -1,0 +1,108 @@
+package load
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/boyism80/fm/types"
+)
+
+type statusKind uint8
+
+const (
+	running statusKind = iota
+	done
+	failed
+)
+
+type status struct {
+	kind   statusKind
+	reason string
+}
+
+func failWith(reason string) status { return status{kind: failed, reason: reason} }
+
+// executor runs one action against the server: it sends at the client's pace and reads the answers.
+type executor interface {
+	tick(a *BotActor) status
+	receive(a *BotActor, pkt any)
+	stop(a *BotActor)
+}
+
+// Action is what the brain decided, in the brain's words; its executor is made when it starts.
+type Action struct {
+	Kind   string
+	Map    uint32
+	Pos    types.Point[int16]
+	Portal string
+	NPC    uint32
+	Item   uint32
+	Count  int
+	Skill  uint32
+	Skills []uint32
+	Zone   []int16
+	Until  map[string]float64
+}
+
+func (act *Action) key() string {
+	return fmt.Sprintf("%s:%d:%d:%s:%d:%d", act.Kind, act.Map, act.NPC, act.Portal, act.Item, act.Skill)
+}
+
+func (act *Action) same(o *Action) bool {
+	return act.key() == o.key() && act.Pos == o.Pos
+}
+
+func (act *Action) executor(a *BotActor) executor {
+	switch act.Kind {
+	case "move":
+		return newMoveExec(a, act.Pos)
+	case "portal":
+		return newPortalExec(a, act.Portal)
+	case "hunt":
+		return newHuntExec(a, act)
+	case "use":
+		return newUseExec(a, act.Item)
+	case "cast":
+		return newCastExec(a, act.Skill)
+	case "buy":
+		return newShopExec(a, act)
+	case "scroll":
+		return newScrollExec(a, act.Item)
+	case "revive":
+		return newReviveExec(a)
+	default:
+		return &holdExec{until: a.now.Add(time.Second)}
+	}
+}
+
+// failure blocks an action longer each time it fails again, so the brain picks something else meanwhile.
+type failure struct {
+	count int
+	until time.Time
+	why   string
+}
+
+func (a *BotActor) fail(key, why string) {
+	f := a.fails[key]
+	f.count++
+	f.why = why
+	f.until = a.now.Add(time.Duration(min(1<<min(f.count, 6), 60)) * time.Second)
+	a.fails[key] = f
+}
+
+func (a *BotActor) blocked(key string) bool {
+	f, ok := a.fails[key]
+	return ok && a.now.Before(f.until)
+}
+
+type holdExec struct{ until time.Time }
+
+func (e *holdExec) tick(a *BotActor) status {
+	if a.now.Before(e.until) {
+		return status{kind: running}
+	}
+	return status{kind: done}
+}
+
+func (e *holdExec) receive(*BotActor, any) {}
+func (e *holdExec) stop(*BotActor)         {}

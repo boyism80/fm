@@ -18,4 +18,5 @@ func (p *ConfirmShopTransaction) Serialize(writer *stream.StreamWriter) error {
 }
 
 func (p *ConfirmShopTransaction) Deserialize(reader *stream.StreamReader) {
+	p.Code = reader.ReadU8()
 }

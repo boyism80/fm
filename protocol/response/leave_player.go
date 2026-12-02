@@ -15,6 +15,7 @@ func (p *LeavePlayer) Serialize(writer *stream.StreamWriter) error {
 }
 
 func (p *LeavePlayer) Deserialize(reader *stream.StreamReader) {
+	p.ID = reader.ReadU32()
 }
 
 func (p *LeavePlayer) Opcode() uint16 {

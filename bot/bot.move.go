@@ -623,7 +623,7 @@ type walker struct {
 	path     []pathFragment
 	elapsed  int
 	keys     []uint8
-	packets  []outbound
+	packets  []Outbound
 }
 
 func newWalker(g *routeMap, from types.Point[int16]) *walker {

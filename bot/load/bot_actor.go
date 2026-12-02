@@ -1,0 +1,262 @@
+package load
+
+import (
+	"log"
+	"math/rand/v2"
+	"time"
+
+	"github.com/asynkron/protoactor-go/actor"
+	"github.com/boyism80/fm/bot"
+	"github.com/boyism80/fm/bot/conn"
+	"github.com/boyism80/fm/common/config"
+	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/response"
+	lua "github.com/yuin/gopher-lua"
+)
+
+const tickInterval = 100 * time.Millisecond
+
+type entered struct{ err error }
+
+type packetReceived struct {
+	gen    int
+	opcode uint16
+	body   []byte
+}
+
+type disconnected struct {
+	gen int
+	err error
+}
+
+type ticked struct{}
+
+// result is how the last action ended, for the brain to read.
+type result struct {
+	kind string
+	ok   bool
+	why  string
+	at   time.Time
+}
+
+// BotActor plays one bot: it owns the bot state, runs one action at a time, and keeps the routines a client runs
+// on its own (mob control, hit reports, regeneration) going beside it.
+type BotActor struct {
+	b       *bot.Bot
+	wz      *wz.Resources
+	profile config.BotProfile
+	brain   *Brain
+	metrics *Metrics
+	root    *actor.RootContext
+	self    *actor.PID
+	stop    chan struct{}
+	rng     *rand.Rand
+	now     time.Time
+	ready   bool
+	member  int
+
+	L       *lua.LState
+	action  *Action
+	last    result
+	notes   []string
+	buffs   map[uint32]time.Time
+	exec    executor
+	waiting bool
+	fails   map[string]failure
+	events  []string
+
+	crew      *crew
+	party     partyStep
+	mobs      *mobControl
+	body      *body
+	exclusive time.Time
+	locked    bool
+}
+
+func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile, member int, team *crew, brain *Brain, metrics *Metrics, root *actor.RootContext) *BotActor {
+	a := &BotActor{
+		b:       b,
+		wz:      resources,
+		profile: profile,
+		brain:   brain,
+		metrics: metrics,
+		root:    root,
+		stop:    make(chan struct{}),
+		rng:     rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(b.Index))),
+		member:  member,
+		crew:    team,
+		fails:   make(map[string]failure),
+		buffs:   make(map[uint32]time.Time),
+	}
+	a.mobs = newMobControl(a)
+	a.body = newBody(a)
+	return a
+}
+
+func (a *BotActor) Receive(ctx actor.Context) {
+	switch msg := ctx.Message().(type) {
+	case *actor.Started:
+		a.self = ctx.Self()
+		go func() {
+			a.root.Send(a.self, &entered{err: a.b.Enter()})
+		}()
+	case *entered:
+		a.enter(msg.err)
+	case *packetReceived:
+		a.receive(msg)
+	case *disconnected:
+		if msg.gen != a.b.Gen {
+			return
+		}
+		a.metrics.add(&a.metrics.Disconnects, 1)
+		log.Printf("%s disconnected: %v", a.b.Name, msg.err)
+		a.close()
+		ctx.Stop(a.self)
+	case *ticked:
+		a.tick()
+	case *actor.Stopping:
+		a.close()
+	}
+}
+
+func (a *BotActor) enter(err error) {
+	if err != nil {
+		a.metrics.add(&a.metrics.LoginFailures, 1)
+		log.Printf("%s enter: %v", a.b.Name, err)
+		return
+	}
+	a.metrics.add(&a.metrics.Entered, 1)
+	a.b.Listen(func(gen int, opcode uint16, body []byte) {
+		a.root.Send(a.self, &packetReceived{gen: gen, opcode: opcode, body: body})
+	}, func(gen int, err error) {
+		a.root.Send(a.self, &disconnected{gen: gen, err: err})
+	})
+	a.prepare()
+	go func() {
+		t := time.NewTicker(tickInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-a.stop:
+				return
+			case <-t.C:
+				a.root.Send(a.self, &ticked{})
+			}
+		}
+	}()
+}
+
+func (a *BotActor) close() {
+	select {
+	case <-a.stop:
+	default:
+		close(a.stop)
+	}
+	a.b.Close()
+	if a.L != nil {
+		a.L.Close()
+		a.L = nil
+	}
+}
+
+func (a *BotActor) receive(msg *packetReceived) {
+	if msg.gen != a.b.Gen {
+		return
+	}
+	pkt, err := conn.Decode(msg.opcode, msg.body)
+	if err != nil || pkt == nil {
+		return
+	}
+	a.now = time.Now()
+	a.b.Update(pkt)
+	switch p := pkt.(type) {
+	case *response.UpdateSelfBuff:
+		if p.BuffID > 0 {
+			a.buffs[uint32(p.BuffID)] = a.now.Add(p.Duration)
+		}
+	case *response.Notice:
+		a.setupStep(p.Message)
+	case *response.Warp:
+		a.mobs.clear()
+		a.body.warped()
+		a.locked = false
+		a.event("warp")
+	case *response.InventoryOperation:
+		if p.FromDrop {
+			a.locked = false
+		}
+	case *response.UpdateStats:
+		if p.UnlockAction {
+			a.locked = false
+		}
+	}
+	a.receiveParty(pkt)
+	a.mobs.receive(pkt)
+	a.body.receive(pkt)
+	if a.exec != nil {
+		a.exec.receive(a, pkt)
+	}
+}
+
+func (a *BotActor) tick() {
+	a.now = time.Now()
+	if !a.ready {
+		return
+	}
+	a.publish()
+	a.formParty()
+	a.mobs.tick()
+	a.body.tick()
+	if a.exec != nil {
+		switch st := a.exec.tick(a); st.kind {
+		case running:
+			if len(a.events) == 0 {
+				return
+			}
+		case done:
+			a.metrics.add(&a.metrics.ActionsDone, 1)
+			a.last = result{kind: a.action.Kind, ok: true, at: a.now}
+			a.exec, a.action = nil, nil
+		case failed:
+			a.metrics.add(&a.metrics.ActionsFailed, 1)
+			a.metrics.failed(a.action.Kind + ":" + st.reason)
+			a.fail(a.action.key(), st.reason)
+			a.last = result{kind: a.action.Kind, why: st.reason, at: a.now}
+			a.exec, a.action = nil, nil
+		}
+	}
+	a.decide()
+}
+
+// decide asks the brain for the next action from a fresh snapshot and swaps the executor only when the action
+// changed; the same action keeps running.
+func (a *BotActor) decide() {
+	events := a.events
+	a.events = nil
+	next, via := a.brain.Decide(a, events)
+	if next == nil {
+		a.exec, a.action = nil, nil
+		return
+	}
+	if a.exec != nil && a.action.same(next) {
+		return
+	}
+	if a.exec != nil {
+		a.exec.stop(a)
+	}
+	a.action, a.exec = next, next.executor(a)
+	a.metrics.decided(via)
+}
+
+func (a *BotActor) event(name string) {
+	a.events = append(a.events, name)
+}
+
+// lockExclusive starts a request the client allows one at a time: the next waits for the server's answer and gap.
+func (a *BotActor) lockExclusive(gap time.Duration) bool {
+	if a.locked || a.now.Before(a.exclusive) || a.b.HP == 0 {
+		return false
+	}
+	a.locked, a.exclusive = true, a.now.Add(gap)
+	return true
+}

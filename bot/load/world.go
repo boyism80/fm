@@ -1,0 +1,311 @@
+package load
+
+import (
+	"slices"
+	"sync"
+
+	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/types"
+)
+
+// Maps whose return map is this have none.
+const noReturnMap = 999999999
+
+// ground is a map the brain may hunt on, summed up from its WZ spawns.
+type ground struct {
+	mapID    uint32
+	town     uint32
+	level    float64
+	minLevel int
+	maxLevel int
+	spawns   int
+	undead   float64
+	touch    int
+	accuracy int
+	exp      float64
+	hp       float64
+	weak     map[string]float64
+	immune   map[string]float64
+	decHP    int
+}
+
+// Shops in buildings this many portals from a town count as the town's shops.
+const townReach = 2
+
+// shop is an NPC shop of a town, the map it stands in, and what it sells at which price.
+type shop struct {
+	npc   uint32
+	mapID uint32
+	items map[uint32]int
+}
+
+// World is what every bot knows of the game before playing: hunting grounds, towns and their shops, return
+// scrolls, and the portal ways between maps. It is built once from WZ and only read afterwards.
+type World struct {
+	wz      *wz.Resources
+	grounds []ground
+	shops   map[uint32][]shop
+	towns   map[uint32]uint32
+	scrolls map[uint32]uint32
+	nearest uint32
+
+	mu     sync.Mutex
+	routes map[[2]uint32]routeStep
+	reach  map[uint32]map[uint32]bool
+}
+
+type routeStep struct {
+	portal string
+	steps  int
+	ok     bool
+}
+
+func NewWorld(resources *wz.Resources) *World {
+	w := &World{wz: resources, shops: make(map[uint32][]shop), towns: make(map[uint32]uint32), scrolls: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool)}
+	for id, item := range resources.Items {
+		consume, ok := item.(*wz.Consume)
+		if !ok || consume.MoveTo <= 0 || consume.GetPrice() <= 0 {
+			continue
+		}
+		if consume.MoveTo == wz.ConsumeMoveToReturnMap {
+			if w.nearest == 0 || id < w.nearest {
+				w.nearest = id
+			}
+			continue
+		}
+		to := uint32(consume.MoveTo)
+		if old, ok := w.scrolls[to]; !ok || id < old {
+			w.scrolls[to] = id
+		}
+	}
+	for _, m := range resources.Maps {
+		if m.IsTown {
+			w.collectShops(m.ID)
+		}
+	}
+	for _, m := range resources.Maps {
+		if g, ok := w.summarize(m); ok {
+			w.grounds = append(w.grounds, g)
+		}
+	}
+	slices.SortFunc(w.grounds, func(p, q ground) int { return int(p.level*100) - int(q.level*100) })
+	return w
+}
+
+// collectShops finds the shops of a town: in the town and in the buildings a few portals from it.
+func (w *World) collectShops(town uint32) {
+	depth := map[uint32]int{town: 0}
+	queue := []uint32{town}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		m := w.wz.Maps[cur]
+		if m == nil {
+			continue
+		}
+		if _, taken := w.towns[cur]; !taken || cur == town {
+			w.towns[cur] = town
+		}
+		for _, sp := range m.NpcSpawns {
+			s := w.wz.Shops[sp.ID]
+			if s == nil {
+				continue
+			}
+			sh := shop{npc: s.NpcID, mapID: cur, items: make(map[uint32]int, len(s.Items))}
+			for _, it := range s.Items {
+				sh.items[it.ItemID] = it.Price
+			}
+			w.shops[town] = append(w.shops[town], sh)
+		}
+		if depth[cur] == townReach {
+			continue
+		}
+		for _, p := range m.Portals {
+			if p.ScriptName != "" || p.TargetMapId < 0 || p.TargetMapId == noReturnMap || p.Name == "" {
+				continue
+			}
+			next := uint32(p.TargetMapId)
+			if _, seen := depth[next]; seen || w.wz.Maps[next] == nil || len(w.wz.Maps[next].MobSpawns) > 0 {
+				continue
+			}
+			depth[next] = depth[cur] + 1
+			queue = append(queue, next)
+		}
+	}
+}
+
+// summarize sums up a map's spawns into a hunting ground; a town, a boss map, a map with no way back to a town
+// with a shop, or one the bot cannot walk to from that town is no ground.
+func (w *World) summarize(m *wz.Map) (ground, bool) {
+	if m.IsTown || len(m.MobSpawns) < 4 || m.ReturnMapId <= 0 || m.ReturnMapId == noReturnMap || m.FieldLimit != 0 {
+		return ground{}, false
+	}
+	town := uint32(m.ReturnMapId)
+	if len(w.shops[town]) == 0 {
+		return ground{}, false
+	}
+	g := ground{mapID: m.ID, town: town, minLevel: 999, weak: map[string]float64{}, immune: map[string]float64{}, decHP: m.DecHP}
+	for _, sp := range m.MobSpawns {
+		mob := w.wz.Monsters[sp.ID]
+		if mob == nil || mob.Boss || sp.MobTime > 0 {
+			continue
+		}
+		g.spawns++
+		g.level += float64(mob.Level)
+		g.minLevel, g.maxLevel = min(g.minLevel, int(mob.Level)), max(g.maxLevel, int(mob.Level))
+		g.exp += float64(mob.EXP)
+		g.hp += float64(mob.MaxHP)
+		g.touch = max(g.touch, mob.PADamage)
+		g.accuracy = max(g.accuracy, mob.ACC)
+		if mob.Undead {
+			g.undead++
+		}
+		for elem, kind := range mob.ElemResist {
+			switch kind {
+			case 3:
+				g.weak[elem]++
+			case 1, 2:
+				g.immune[elem]++
+			}
+		}
+	}
+	if g.spawns < 4 {
+		return ground{}, false
+	}
+	n := float64(g.spawns)
+	g.level, g.exp, g.hp, g.undead = g.level/n, g.exp/n, g.hp/n, g.undead/n
+	for elem := range g.weak {
+		g.weak[elem] /= n
+	}
+	for elem := range g.immune {
+		g.immune[elem] /= n
+	}
+	if _, ok := w.route(town, m.ID); !ok {
+		return ground{}, false
+	}
+	return g, true
+}
+
+// route is the next portal on the shortest walk of plain portals from one map to another.
+func (w *World) route(from, to uint32) (routeStep, bool) {
+	if from == to {
+		return routeStep{ok: true}, true
+	}
+	key := [2]uint32{from, to}
+	w.mu.Lock()
+	step, ok := w.routes[key]
+	w.mu.Unlock()
+	if ok {
+		return step, step.ok
+	}
+	step = w.search(from, to)
+	w.mu.Lock()
+	w.routes[key] = step
+	w.mu.Unlock()
+	return step, step.ok
+}
+
+// reachable is every map a walk of plain portals leads to from one map.
+func (w *World) reachable(from uint32) map[uint32]bool {
+	w.mu.Lock()
+	seen, ok := w.reach[from]
+	w.mu.Unlock()
+	if ok {
+		return seen
+	}
+	seen = map[uint32]bool{from: true}
+	queue := []uint32{from}
+	for len(queue) > 0 {
+		m := w.wz.Maps[queue[0]]
+		queue = queue[1:]
+		if m == nil {
+			continue
+		}
+		for _, p := range m.Portals {
+			if p.ScriptName != "" || p.TargetMapId < 0 || p.TargetMapId == noReturnMap || p.Name == "" {
+				continue
+			}
+			next := uint32(p.TargetMapId)
+			if !seen[next] && w.wz.Maps[next] != nil {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	w.mu.Lock()
+	w.reach[from] = seen
+	w.mu.Unlock()
+	return seen
+}
+
+func (w *World) search(from, to uint32) routeStep {
+	type visit struct {
+		first string
+		steps int
+	}
+	seen := map[uint32]visit{from: {}}
+	queue := []uint32{from}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		m := w.wz.Maps[cur]
+		if m == nil {
+			continue
+		}
+		for _, p := range m.Portals {
+			if p.ScriptName != "" || p.TargetMapId < 0 || p.TargetMapId == noReturnMap || p.Name == "" {
+				continue
+			}
+			next := uint32(p.TargetMapId)
+			if _, done := seen[next]; done || w.wz.Maps[next] == nil {
+				continue
+			}
+			v := visit{first: seen[cur].first, steps: seen[cur].steps + 1}
+			if cur == from {
+				v.first = p.Name
+			}
+			if next == to {
+				return routeStep{portal: v.first, steps: v.steps, ok: true}
+			}
+			seen[next] = v
+			queue = append(queue, next)
+		}
+	}
+	return routeStep{}
+}
+
+// zone is the x range of the i-th of n parts of a map, each part holding about as many spawn points.
+func (w *World) zone(mapID uint32, i, n int) (int16, int16) {
+	m := w.wz.Maps[mapID]
+	if m == nil || n <= 1 {
+		return -32768, 32767
+	}
+	var xs []int16
+	for _, sp := range m.MobSpawns {
+		xs = append(xs, sp.Position.X)
+	}
+	if len(xs) < n {
+		return -32768, 32767
+	}
+	slices.Sort(xs)
+	lo, hi := int16(-32768), int16(32767)
+	if i > 0 {
+		lo = (xs[len(xs)*i/n-1] + xs[len(xs)*i/n]) / 2
+	}
+	if i < n-1 {
+		hi = (xs[len(xs)*(i+1)/n-1] + xs[len(xs)*(i+1)/n]) / 2
+	}
+	return lo, hi
+}
+
+// spot is a point to stand on in a map: the first spawn point, or the first portal when it has none.
+func (w *World) spot(mapID uint32) types.Point[int16] {
+	m := w.wz.Maps[mapID]
+	if m == nil {
+		return types.Point[int16]{}
+	}
+	for _, p := range m.Portals {
+		return p.Position
+	}
+	return types.Point[int16]{}
+}

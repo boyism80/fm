@@ -177,6 +177,7 @@ type Resources struct {
 	MobSkills               map[uint32]map[uint8]*MobSkillLevelData
 	Strings                 *StringData
 	ExpTable                []uint32
+	ActionDelays            map[string]int
 	Shops                   map[uint32]*Shop
 	Commodities             map[uint32]*Commodity
 	Quests                  map[uint32]*Quest
@@ -841,6 +842,11 @@ func NewResources(wzPath string) *Resources {
 
 	expTable := getHardcodedExpTable()
 
+	actionDelays, err := loadActionDelays(filepath.Join(wzPath, "Character.wz", "00002000.img.xml"))
+	if err != nil {
+		log.Printf("Failed to load character actions: %v", err)
+	}
+
 	result := &Resources{
 		mapNameToId:       make(map[string]uint32),
 		mobNameToId:       make(map[string]uint32),
@@ -858,6 +864,7 @@ func NewResources(wzPath string) *Resources {
 		GlobalDrops:       globalDrops,
 		Strings:           stringData,
 		ExpTable:          expTable,
+		ActionDelays:      actionDelays,
 		Skills:            skills,
 		MobSkills:         mobSkills,
 		CarnivalSkills:    mcSkills,

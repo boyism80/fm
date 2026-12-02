@@ -224,7 +224,7 @@ func (b *Bot) openGame() error {
 }
 
 func (b *Bot) selectCharacter(password string) (*response.Transfer, error) {
-	var pkt outbound = &request.SelectCharacter{CharacterId: b.CharID}
+	var pkt Outbound = &request.SelectCharacter{CharacterId: b.CharID}
 	if password != "" {
 		pkt = &request.SelectCharacterWithSecondPassword{Password: password, CharacterID: b.CharID}
 	}

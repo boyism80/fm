@@ -10,6 +10,7 @@ import (
 	"github.com/asynkron/protoactor-go/actor"
 	botactor "github.com/boyism80/fm/bot/actor"
 	"github.com/boyism80/fm/bot/cluster"
+	"github.com/boyism80/fm/bot/load"
 	"github.com/boyism80/fm/common/config"
 	coreactor "github.com/boyism80/fm/core/actor"
 	"github.com/boyism80/fm/core/luax"
@@ -94,9 +95,7 @@ wz_path: "resources/wz"
 	case "agent":
 		os.Exit(runAgent(cfg, *master, *token, *name))
 	case "load":
-		// TODO(load): per-bot actors and a spawn rate.
-		log.Println("load mode: 미구현")
-		os.Exit(2)
+		os.Exit(runLoad(cfg))
 	default:
 		log.Printf("unknown mode %q (want integration, master, agent or load)", *mode)
 		os.Exit(2)
@@ -121,6 +120,25 @@ func runIntegration(cfg *config.Bot, filter, junit string) int {
 	system := coreactor.NewActorSystem()
 	system.GetRoot().Spawn(actor.PropsFromProducer(func() actor.Actor {
 		return botactor.NewRunnerActor(cfg, resources, filter, junit, done)
+	}))
+	return <-done
+}
+
+func runLoad(cfg *config.Bot) int {
+	resources := loadWz(cfg)
+	if resources == nil {
+		return 2
+	}
+	brain, err := load.NewBrain(cfg.Load.BrainDir, load.NewWorld(resources))
+	if err != nil {
+		log.Printf("load: brain: %v", err)
+		return 2
+	}
+
+	done := make(chan int, 1)
+	system := coreactor.NewActorSystem()
+	system.GetRoot().Spawn(actor.PropsFromProducer(func() actor.Actor {
+		return load.NewRunner(cfg, resources, brain, done)
 	}))
 	return <-done
 }

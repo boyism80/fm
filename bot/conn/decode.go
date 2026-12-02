@@ -163,6 +163,7 @@ var decoders = func() []decoder {
 			return false
 		}),
 		newDecoder[response.OpenNpcShop](nil),
+		newDecoder[response.ConfirmShopTransaction](nil),
 		newDecoder[response.StorageError](func(body []byte) bool { return len(body) == 1 }),
 		newDecoder[response.Storage](nil),
 		newDecoder[response.DueyOpen](duey(pconst.DueyResultOpen)),
@@ -281,6 +282,10 @@ var decoders = func() []decoder {
 		newDecoder[response.SummonAttack](nil),
 		newDecoder[response.SpawnMob](nil),
 		newDecoder[response.DieMob](nil),
+		newDecoder[response.MoveMob](nil),
+		newDecoder[response.DamageMob](nil),
+		newDecoder[response.Move](nil),
+		newDecoder[response.LeavePlayer](nil),
 		newDecoder[response.ApplyMobBuff](nil),
 		newDecoder[response.SpawnMist](nil),
 		newDecoder[response.CancelMobBuff](nil),

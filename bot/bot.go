@@ -21,7 +21,7 @@ import (
 
 var ErrConnect = errors.New("connect")
 
-type outbound interface {
+type Outbound interface {
 	Opcode() byte
 	Serialize(writer *stream.StreamWriter) error
 }
@@ -37,7 +37,18 @@ type Bot struct {
 	FieldKey       uint8
 	Spawn          uint8
 	Moved          *types.Point[int16]
+	Stance         uint8
+	Foothold       int16
 	HP             uint16
+	MP             uint16
+	MaxHP          uint16
+	MaxMP          uint16
+	Str            uint16
+	Dex            uint16
+	Int            uint16
+	Luk            uint16
+	AP             uint16
+	SP             uint16
 	Level          uint8
 	Class          uint16
 	EXP            int32
@@ -47,6 +58,9 @@ type Bot struct {
 	BuddyCapacity  uint8
 	NPCs           map[uint32]dto.Npc
 	Mobs           map[uint32]dto.Mob
+	Controlled     map[uint32]bool
+	Others         map[uint32]types.Point[int16]
+	Skills         map[uint32]int32
 	Drops          map[uint32]Drop
 	Reactors       map[uint32]dto.Reactor
 	Quests         map[uint16]uint8
@@ -90,6 +104,7 @@ type ItemSlot struct {
 	Count       uint16
 	Speed, Jump int16
 	Serial      uint64
+	Equip       *dto.Equipment
 }
 
 type Drop struct {
@@ -110,6 +125,9 @@ func New(cfg *config.Bot, runID string, n int) (*Bot, error) {
 		Name:       name,
 		NPCs:       make(map[uint32]dto.Npc),
 		Mobs:       make(map[uint32]dto.Mob),
+		Controlled: make(map[uint32]bool),
+		Others:     make(map[uint32]types.Point[int16]),
+		Skills:     make(map[uint32]int32),
 		Drops:      make(map[uint32]Drop),
 		Reactors:   make(map[uint32]dto.Reactor),
 		Quests:     make(map[uint16]uint8),
@@ -121,7 +139,7 @@ func New(cfg *config.Bot, runID string, n int) (*Bot, error) {
 	}, nil
 }
 
-func (b *Bot) Send(pkt outbound) error {
+func (b *Bot) Send(pkt Outbound) error {
 	if b.conn == nil {
 		return fmt.Errorf("bot %s is not connected", b.Name)
 	}
@@ -135,7 +153,15 @@ func (b *Bot) Send(pkt outbound) error {
 			}
 		}
 	}
-	return b.conn.Send(pkt)
+	if err := b.conn.Send(pkt); err != nil {
+		return err
+	}
+	// The server places the character where the absolute fragments of its last move leave it.
+	if move, ok := pkt.(*request.MovePlayer); ok {
+		pos, stance, fh := moveEnd(move.Position, b.Stance, b.Foothold, move.Fragments)
+		b.Moved, b.Stance, b.Foothold = &pos, stance, fh
+	}
+	return nil
 }
 
 func (b *Bot) SetPongDelay(d time.Duration) {
@@ -217,13 +243,15 @@ func (b *Bot) Update(pkt any) {
 		if p.Character != nil {
 			b.Map, b.Spawn, b.HP = p.Character.Map, p.Character.SpawnPoint, p.Character.Hp
 		}
-		b.Moved = nil
+		b.Moved, b.Foothold = nil, 0
 		clear(b.NPCs)
 		clear(b.Mobs)
+		clear(b.Controlled)
+		clear(b.Others)
 		clear(b.Drops)
 		clear(b.Reactors)
 	case *response.FieldRelocate:
-		b.Spawn, b.Moved = p.Portal, nil
+		b.Spawn, b.Moved, b.Foothold = p.Portal, nil, 0
 	case *response.UpdateSelfBuff:
 		for _, buff := range p.Buffs {
 			b.buffs[buff.Buff] = buff.Value
@@ -237,6 +265,24 @@ func (b *Bot) Update(pkt any) {
 			switch stat {
 			case constant.StatHP:
 				b.HP = uint16(value)
+			case constant.StatMP:
+				b.MP = uint16(value)
+			case constant.StatMaxHP:
+				b.MaxHP = uint16(value)
+			case constant.StatMaxMP:
+				b.MaxMP = uint16(value)
+			case constant.StatStr:
+				b.Str = uint16(value)
+			case constant.StatDex:
+				b.Dex = uint16(value)
+			case constant.StatInt:
+				b.Int = uint16(value)
+			case constant.StatLuk:
+				b.Luk = uint16(value)
+			case constant.StatAvailableAP:
+				b.AP = uint16(value)
+			case constant.StatAvailableSP:
+				b.SP = uint16(value)
 			case constant.StatLevel:
 				b.Level = uint8(value)
 			case constant.StatClass:
@@ -289,6 +335,26 @@ func (b *Bot) Update(pkt any) {
 		b.Mobs[p.Mob.OID] = *p.Mob
 	case *response.DieMob:
 		delete(b.Mobs, p.OID)
+		delete(b.Controlled, p.OID)
+	case *response.MoveMob:
+		if mob, ok := b.Mobs[p.OID]; ok {
+			mob.Position, mob.Stance, mob.Foothold = moveEnd(mob.Position, mob.Stance, mob.Foothold, p.Movements)
+			b.Mobs[p.OID] = mob
+		}
+	case *response.StartControlMob:
+		if p.Mob != nil {
+			b.Mobs[p.Mob.OID] = *p.Mob
+			b.Controlled[p.Mob.OID] = p.Aggro
+		}
+	case *response.StopControlMob:
+		delete(b.Controlled, p.OID)
+	case *response.Move:
+		pos, _, _ := moveEnd(b.Others[p.Character.ID], 0, 0, p.Fragments)
+		b.Others[p.Character.ID] = pos
+	case *response.LeavePlayer:
+		delete(b.Others, p.ID)
+	case *response.UpdateSkills:
+		b.Skills[p.SkillID] = p.Level
 	case *response.SpawnItem:
 		b.Drops[p.ID] = Drop{ItemID: p.ItemModel.GetID(), Owner: p.OwnerID, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
 	case *response.SpawnMeso:
@@ -332,6 +398,9 @@ func (b *Bot) load(character *dto.Character) {
 	b.Moved = nil
 	clear(b.NPCs)
 	clear(b.Mobs)
+	clear(b.Controlled)
+	clear(b.Others)
+	clear(b.Skills)
 	clear(b.Drops)
 	clear(b.Reactors)
 	clear(b.Quests)
@@ -341,6 +410,12 @@ func (b *Bot) load(character *dto.Character) {
 		return
 	}
 	b.Map, b.Spawn, b.HP = character.Map, character.SpawnPoint, character.Hp
+	b.MP, b.MaxHP, b.MaxMP = character.Mp, character.MaxHp, character.MaxMp
+	b.Str, b.Dex, b.Int, b.Luk = character.Str, character.Dex, character.Int, character.Luk
+	b.AP, b.SP = character.AbilityPoint, character.SkillPoint
+	for _, skill := range character.Skills {
+		b.Skills[skill.ID] = int32(skill.SkillLevel)
+	}
 	b.Level, b.Class, b.EXP, b.Population = character.Level, character.Class, int32(character.Exp), int32(character.Population)
 	b.Meso = character.Inventory.Meso
 	b.BuddyCapacity = character.BuddyCapacity
@@ -360,6 +435,17 @@ func (b *Bot) load(character *dto.Character) {
 	for _, q := range character.QuestsCompleted {
 		b.Quests[q.QuestID] = q.Status
 	}
+}
+
+// moveEnd is where a move leaves its mover: like the server, only absolute fragments place it.
+func moveEnd(pos types.Vector2[int16], stance uint8, fh int16, fragments []dto.MoveFragment) (types.Vector2[int16], uint8, int16) {
+	for _, frag := range fragments {
+		if move, ok := frag.(*dto.AbsoluteLifeMovement); ok {
+			pos, fh = move.Position, move.Foothold
+		}
+		stance = frag.GetStance()
+	}
+	return pos, stance, fh
 }
 
 func (b *Bot) removeItem(typ constant.InventoryType, itemID uint32) {
@@ -383,7 +469,7 @@ func (b *Bot) setItem(typ constant.InventoryType, slot int16, item dto.Item) {
 	entry := ItemSlot{ItemID: item.GetItemID(), Count: item.GetCount()}
 	switch it := item.(type) {
 	case *dto.Equipment:
-		entry.Speed, entry.Jump = int16(it.Speed), int16(it.Jump)
+		entry.Speed, entry.Jump, entry.Equip = int16(it.Speed), int16(it.Jump), it
 		if it.UniqueId != nil {
 			entry.Serial = *it.UniqueId
 		}
@@ -409,6 +495,12 @@ func (b *Bot) moveStats() (speed, jump int) {
 	return min(max(speed, 80), 140), min(max(jump, 80), 123)
 }
 
+// Buff is the value of a buff the server says the bot has.
+func (b *Bot) Buff(flag constant.BuffFlag) (int32, bool) {
+	v, ok := b.buffs[flag]
+	return v, ok
+}
+
 func (b *Bot) FindNPC(templateID uint32) (uint32, bool) {
 	for oid, npc := range b.NPCs {
 		if npc.NpcId == templateID {
@@ -420,26 +512,48 @@ func (b *Bot) FindNPC(templateID uint32) (uint32, bool) {
 
 // Move walks the bot to pos the way the client moves; where the map leaves no walk there, it steps straight onto pos.
 func (b *Bot) Move(resources *wz.Resources, pos types.Point[int16]) error {
-	from, known := b.Position(resources)
-	packets := []outbound{&request.MovePlayer{Position: from, Fragments: []dto.MoveFragment{
-		&dto.AbsoluteLifeMovement{BasicMovement: &dto.BasicMovement{}, Position: pos},
-	}}}
-	end := pos
-	speed, jump := b.moveStats()
-	graph := routeMaps.find(routeKey{mapID: b.Map, speed: speed, jump: jump}, resources.Maps[b.Map])
-	graph.mu.Lock()
-	if w := newWalker(graph, from); known && w.moveTo(pos) {
-		packets, end = w.packets, types.Point[int16]{X: int16(w.x), Y: int16(w.y)}
+	packets, _, ok := b.Route(resources, pos)
+	if !ok {
+		from, _ := b.Position(resources)
+		packets = []Outbound{&request.MovePlayer{Position: from, Fragments: []dto.MoveFragment{
+			&dto.AbsoluteLifeMovement{BasicMovement: &dto.BasicMovement{}, Position: pos},
+		}}}
 	}
-	graph.mu.Unlock()
-
 	for _, pkt := range packets {
 		if err := b.Send(pkt); err != nil {
 			return err
 		}
 	}
-	b.Moved = &end
 	return nil
+}
+
+// Face turns the bot where it stands, as the client does when the player presses the other direction.
+func (b *Bot) Face(resources *wz.Resources, left bool) Outbound {
+	pos, _ := b.Position(resources)
+	stance := uint8(constant.StanceStandingRight)
+	if left {
+		stance++
+	}
+	return &request.MovePlayer{Position: pos, Bounds: types.Rect[int16]{Left: pos.X, Top: pos.Y, Right: pos.X, Bottom: pos.Y}, Fragments: []dto.MoveFragment{
+		&dto.AbsoluteLifeMovement{BasicMovement: &dto.BasicMovement{Stance: stance}, Position: pos, Foothold: b.Foothold, Duration: 30},
+	}}
+}
+
+// Route plans the walk to pos and returns the packets the client sends on the way, without sending them.
+func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16]) ([]Outbound, types.Point[int16], bool) {
+	from, known := b.Position(resources)
+	if !known {
+		return nil, from, false
+	}
+	speed, jump := b.moveStats()
+	graph := routeMaps.find(routeKey{mapID: b.Map, speed: speed, jump: jump}, resources.Maps[b.Map])
+	graph.mu.Lock()
+	defer graph.mu.Unlock()
+	w := newWalker(graph, from)
+	if !w.moveTo(pos) {
+		return nil, from, false
+	}
+	return w.packets, types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, true
 }
 
 func (b *Bot) Position(resources *wz.Resources) (types.Point[int16], bool) {

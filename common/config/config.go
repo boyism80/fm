@@ -288,6 +288,29 @@ type Bot struct {
 	GameScriptDir  string   `yaml:"game_script_dir"`
 	ReportDir      string   `yaml:"report_dir"`
 	WzPath         string   `yaml:"wz_path"`
+	Load           BotLoad  `yaml:"load"`
+}
+
+// BotLoad is a load run: bots join at SpawnPerSecond and play on their own for DurationSec.
+type BotLoad struct {
+	SpawnPerSecond float64      `yaml:"spawn_per_second"`
+	DurationSec    int          `yaml:"duration_sec"`
+	BrainDir       string       `yaml:"brain_dir"`
+	Profiles       []BotProfile `yaml:"profiles"`
+}
+
+// BotProfile is a group of bots that start as one character; profiles that name the same crew form parties of one
+// bot from each, in order. A profile has class, level, meso, the town it starts in, items by
+// id:count, and skills by id:level.
+type BotProfile struct {
+	Count  int      `yaml:"count"`
+	Crew   string   `yaml:"crew"`
+	Class  uint16   `yaml:"class"`
+	Level  uint8    `yaml:"level"`
+	Meso   int      `yaml:"meso"`
+	Map    uint32   `yaml:"map"`
+	Items  []string `yaml:"items"`
+	Skills []string `yaml:"skills"`
 }
 
 func LoadBot(path string) (*Bot, error) {

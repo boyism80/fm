@@ -28,4 +28,8 @@ func (p *Move) Opcode() uint16 {
 }
 
 func (p *Move) Deserialize(reader *stream.StreamReader) {
+	p.Character = &dto.Character{ID: reader.ReadU32()}
+	p.StartPoint.X = reader.Read16()
+	p.StartPoint.Y = reader.Read16()
+	p.Fragments = dto.ReadMovements(reader)
 }

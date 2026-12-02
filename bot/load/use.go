@@ -1,0 +1,186 @@
+package load
+
+import (
+	"slices"
+	"time"
+
+	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/protocol/request"
+	"github.com/boyism80/fm/protocol/response"
+)
+
+// The client lets one item use through every 200 ms once the server answered the last (sub_4C76DD).
+const useGap = 200 * time.Millisecond
+
+const answerTimeout = 3 * time.Second
+
+// slotOf is the first slot of the tab holding the item, 0 when the bot has none.
+func (a *BotActor) slotOf(typ constant.InventoryType, itemID uint32) int16 {
+	var slots []int16
+	for slot, item := range a.b.Items[typ] {
+		if slot > 0 && item.ItemID == itemID && item.Count > 0 {
+			slots = append(slots, slot)
+		}
+	}
+	if len(slots) == 0 {
+		return 0
+	}
+	return slices.Min(slots)
+}
+
+func (a *BotActor) tick32() uint32 {
+	return uint32(a.now.UnixMilli())
+}
+
+// useExec drinks one potion the way the client sends it: one at a time, after the server's answer.
+type useExec struct {
+	item   uint32
+	sentAt time.Time
+}
+
+func newUseExec(a *BotActor, item uint32) *useExec {
+	return &useExec{item: item}
+}
+
+func (e *useExec) tick(a *BotActor) status {
+	if !e.sentAt.IsZero() {
+		if !a.locked {
+			return status{kind: done}
+		}
+		if a.now.Sub(e.sentAt) > answerTimeout {
+			return failWith("NO_ANSWER")
+		}
+		return status{kind: running}
+	}
+	slot := a.slotOf(constant.InventoryTypeConsume, e.item)
+	if slot == 0 {
+		return failWith("NO_ITEM")
+	}
+	if !a.lockExclusive(useGap) {
+		return status{kind: running}
+	}
+	if err := a.b.Send(&request.UseItem{Tick: a.tick32(), Slot: uint16(slot), ItemID: e.item}); err != nil {
+		return failWith("SEND")
+	}
+	e.sentAt = a.now
+	a.metrics.add(&a.metrics.Potions, 1)
+	return status{kind: running}
+}
+
+func (e *useExec) receive(*BotActor, any) {}
+func (e *useExec) stop(*BotActor)         {}
+
+// castExec casts a buff on the bot (and the party in reach) and holds for the skill's action like the client.
+type castExec struct {
+	skill  uint32
+	sentAt time.Time
+	until  time.Time
+	buffed bool
+}
+
+func newCastExec(a *BotActor, skill uint32) *castExec {
+	return &castExec{skill: skill}
+}
+
+func (e *castExec) tick(a *BotActor) status {
+	if !e.sentAt.IsZero() {
+		if a.now.Before(e.until) {
+			return status{kind: running}
+		}
+		if !e.buffed {
+			return failWith("NO_BUFF")
+		}
+		return status{kind: done}
+	}
+	d := a.skill(e.skill)
+	if d == nil {
+		return failWith("NOT_LEARNED")
+	}
+	if int(a.b.MP) < d.MPCon {
+		return failWith("NO_MP")
+	}
+	tick := a.tick32()
+	pkt := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: e.skill, SkillLevel: uint8(a.b.Skills[e.skill])}
+	if err := a.b.Send(pkt); err != nil {
+		return failWith("SEND")
+	}
+	e.sentAt = a.now
+	e.until = a.now.Add(max(a.actionDelay(e.skill, a.stats()), time.Second))
+	a.metrics.add(&a.metrics.Casts, 1)
+	return status{kind: running}
+}
+
+func (e *castExec) receive(a *BotActor, pkt any) {
+	if _, ok := pkt.(*response.UpdateSelfBuff); ok {
+		e.buffed = true
+	}
+}
+
+func (e *castExec) stop(*BotActor) {}
+
+// scrollExec reads a return scroll; it ends when the bot lands in the town.
+type scrollExec struct {
+	item   uint32
+	from   uint32
+	sentAt time.Time
+}
+
+func newScrollExec(a *BotActor, item uint32) *scrollExec {
+	return &scrollExec{item: item, from: a.b.Map}
+}
+
+func (e *scrollExec) tick(a *BotActor) status {
+	if a.b.Map != e.from {
+		return status{kind: done}
+	}
+	if !e.sentAt.IsZero() {
+		if a.now.Sub(e.sentAt) > answerTimeout {
+			return failWith("NO_WARP")
+		}
+		return status{kind: running}
+	}
+	slot := a.slotOf(constant.InventoryTypeConsume, e.item)
+	if slot == 0 {
+		return failWith("NO_ITEM")
+	}
+	if !a.lockExclusive(useGap) {
+		return status{kind: running}
+	}
+	if err := a.b.Send(&request.UseReturnScroll{Tick: a.tick32(), Slot: uint16(slot), ItemID: e.item}); err != nil {
+		return failWith("SEND")
+	}
+	e.sentAt = a.now
+	return status{kind: running}
+}
+
+func (e *scrollExec) receive(*BotActor, any) {}
+func (e *scrollExec) stop(*BotActor)         {}
+
+// reviveExec presses the client's revive button: the bot goes back to the town of the map it died in.
+type reviveExec struct {
+	sentAt time.Time
+}
+
+func newReviveExec(a *BotActor) *reviveExec {
+	return &reviveExec{}
+}
+
+func (e *reviveExec) tick(a *BotActor) status {
+	if a.b.HP > 0 {
+		return status{kind: done}
+	}
+	if !e.sentAt.IsZero() {
+		if a.now.Sub(e.sentAt) > answerTimeout {
+			return failWith("NO_REVIVE")
+		}
+		return status{kind: running}
+	}
+	if err := a.b.Send(&request.Warp{}); err != nil {
+		return failWith("SEND")
+	}
+	e.sentAt = a.now
+	return status{kind: running}
+}
+
+func (e *reviveExec) receive(*BotActor, any) {}
+func (e *reviveExec) stop(*BotActor)         {}
