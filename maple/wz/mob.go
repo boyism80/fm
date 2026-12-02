@@ -60,4 +60,6 @@ type Mob struct {
 	DamagedBySkills       []uint32
 	CP                    int
 	Point                 int
+
+	Mobile bool
 }

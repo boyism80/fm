@@ -26,6 +26,7 @@ type MobSpawn struct {
 	*BaseSpawn
 	Positions []types.Vector2[int16]
 	Notice    string
+	FieldBoss bool
 }
 
 const dropPointSearchOffset int16 = 50
@@ -122,6 +123,12 @@ type Map struct {
 	Carnival          *CarnivalField
 	Healer            *Healer
 	doorReturnPortals []Portal
+
+	MobSpawnInterval     time.Duration
+	MobLimit             int
+	SpawnPointsUnlimited bool
+	MobSpawnQuotaDivisor int
+	MobRespawnDelayRate  float64
 }
 
 func (m *Map) Limits(limit constant.FieldLimit) bool {

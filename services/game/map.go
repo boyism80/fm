@@ -63,9 +63,10 @@ type MapListener interface {
 }
 
 type MobSpawn struct {
-	Wz            *wz.MobSpawn
-	Spawned       bool
-	LastRemovedAt time.Time
+	Wz       *wz.MobSpawn
+	alive    int
+	nextAt   time.Time
+	summoned bool
 }
 
 type MapInitOpts struct {
@@ -111,6 +112,7 @@ type Map struct {
 	controllerTable     *ControllerTable
 	mobSpawns           map[uint32]*MobSpawn
 	summonedMobSpawns   []*MobSpawn
+	mobsRefilledAt      time.Time
 	reactorSpawns       map[uint32]*ReactorSpawn
 	blockedMobGen       map[uint32]struct{}
 	mobGenBlockedAll    bool
@@ -1031,11 +1033,7 @@ func (m *Map) resyncOwnerDoorPortals(owner *Character) {
 
 func (m *Map) initMobs() {
 	for spawnId, spawnWz := range m.wz.MobSpawns {
-		m.mobSpawns[spawnId] = &MobSpawn{
-			Wz:            &spawnWz,
-			Spawned:       false,
-			LastRemovedAt: time.Time{},
-		}
+		m.mobSpawns[spawnId] = &MobSpawn{Wz: &spawnWz}
 	}
 }
 
@@ -1222,8 +1220,7 @@ func (m *Map) RemoveMob(mobID uint32, animationType constant.MobDieAnimationType
 
 	mob.buffs.Clear()
 	if mob.spawn != nil {
-		mob.spawn.Spawned = false
-		mob.spawn.LastRemovedAt = clock.Now()
+		mob.spawn.removed(clock.Now(), m.GetPlayerCount(), m.wz.MobRespawnDelayRate)
 	}
 	m.controllerTable.LeaveMob(mob)
 	m.listener.OnMobRemoved(m, mob, animationType)

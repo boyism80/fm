@@ -534,7 +534,7 @@ func NewResources(wzPath string) *Resources {
 		return nil
 	}
 	for _, mob := range mobs {
-		if mob.Link == "" || len(mob.Attacks) > 0 {
+		if mob.Link == "" {
 			continue
 		}
 		link, err := strconv.ParseUint(mob.Link, 10, 32)
@@ -543,7 +543,11 @@ func NewResources(wzPath string) *Resources {
 			log.Printf("mob %d links to missing or linked mob %s", mob.ID, mob.Link)
 			continue
 		}
-		mob.Attacks = target.Attacks
+		// A linked mob takes its animations from the target, so it moves as the target does.
+		mob.Mobile = target.Mobile
+		if len(mob.Attacks) == 0 {
+			mob.Attacks = target.Attacks
+		}
 	}
 
 	err = loadResourceFiles(filepath.Join(wzPath, "Item.wz", "Consume"),

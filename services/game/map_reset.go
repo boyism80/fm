@@ -24,12 +24,10 @@ func (m *Map) Reset() {
 	m.RemoveRuntimeNpcs()
 	m.resetPortalScripts()
 	m.summonedMobSpawns = nil
+	m.mobsRefilledAt = time.Time{}
 	for _, spawn := range m.mobSpawns {
-		if spawn == nil {
-			continue
-		}
-		spawn.Spawned = false
-		spawn.LastRemovedAt = time.Time{}
+		spawn.alive = 0
+		spawn.nextAt = time.Time{}
 	}
 }
 

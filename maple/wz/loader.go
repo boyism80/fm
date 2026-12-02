@@ -1525,6 +1525,7 @@ func loadMaps(path string, mapId uint32) (*Map, error) {
 		}
 	}
 	model.addFieldBoss()
+	model.setMobRespawn()
 
 	reactors := root.find("reactor")
 	if reactors != nil {
@@ -2225,6 +2226,7 @@ func loadMob(path string) (*Mob, error) {
 	}
 
 	model.Attacks = parseMobAttacks(root)
+	model.Mobile = root.find("move") != nil || root.find("fly") != nil
 	model.PartyBonus = info.Int("partyBonusMob", 0) > 0
 	if play, ok := partyPlayMobs[model.ID]; ok {
 		model.MaxHP, model.EXP = play.maxHP, play.exp

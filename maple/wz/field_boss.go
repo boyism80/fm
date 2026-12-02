@@ -71,5 +71,6 @@ func (m *Map) addFieldBoss() {
 		BaseSpawn: &BaseSpawn{ID: boss.mobID, Position: boss.positions[0], MobTime: boss.mobTime, Team: -1},
 		Positions: boss.positions[:],
 		Notice:    boss.notice,
+		FieldBoss: true,
 	}
 }
