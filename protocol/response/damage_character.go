@@ -12,7 +12,6 @@ type DamageCharacter struct {
 	Damage      int32
 	MobID       uint32
 	Direction   uint8
-	// FakeSkillID is the skill a blocked hit (-1) shows, 0 for none.
 	FakeSkillID uint32
 }
 

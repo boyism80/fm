@@ -42,9 +42,7 @@ type Mob struct {
 	dropItemCount int
 	deathStarted  bool
 	carnivalTeam  constant.CarnivalTeam
-	// weakUntil holds the elements a skill left this mob weak to, until when; the WZ resistance is shared by the
-	// mob's kind, so it stays untouched.
-	weakUntil map[string]time.Time
+	weakUntil     map[string]time.Time
 }
 
 // Weaken leaves the mob weak to element for d, as the demons do before their poison.

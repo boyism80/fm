@@ -31,11 +31,10 @@ type MedalRanking struct {
 
 // MedalSystem keeps a copy of the boards for display; a medal is given or taken back only on internal's answer.
 type MedalSystem struct {
-	gw     GameWorld
-	client internal.InternalClient
-	mu     sync.Mutex
-	boards map[string]*MedalRanking
-	// A kind missing from the last full list had no board in this season.
+	gw          GameWorld
+	client      internal.InternalClient
+	mu          sync.Mutex
+	boards      map[string]*MedalRanking
 	listedMonth uint32
 }
 

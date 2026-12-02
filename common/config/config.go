@@ -122,23 +122,22 @@ type Login struct {
 }
 
 type Game struct {
-	Host       string           `yaml:"host"`
-	Port       int              `yaml:"port"`
-	ChannelId  int              `yaml:"channel_id"`
-	WzPath     string           `yaml:"wz_path"`
-	World      string           `yaml:"world"`
-	WorldId    int              `yaml:"world_id"`
-	MaxPlayers int              `yaml:"max_players"`
-	Rate       GameRates        `yaml:"rate"`
-	Internal   InternalEndpoint `yaml:"internal"`
-	RabbitMQ   RabbitMQEndpoint `yaml:"rabbitmq"`
-	HighRate   bool             `yaml:"high_rate"`
-	Dev        bool             `yaml:"dev"`
-	Lua        GameLuaConfig    `yaml:"lua"`
-	Duey       GameDueyConfig   `yaml:"duey"`
-	AntiCheat  GameAntiCheat    `yaml:"anticheat"`
-	// SettleIntervalSeconds is how often unsettled requests are retried; 30 when unset.
-	SettleIntervalSeconds int `yaml:"settle_interval_seconds"`
+	Host                  string           `yaml:"host"`
+	Port                  int              `yaml:"port"`
+	ChannelId             int              `yaml:"channel_id"`
+	WzPath                string           `yaml:"wz_path"`
+	World                 string           `yaml:"world"`
+	WorldId               int              `yaml:"world_id"`
+	MaxPlayers            int              `yaml:"max_players"`
+	Rate                  GameRates        `yaml:"rate"`
+	Internal              InternalEndpoint `yaml:"internal"`
+	RabbitMQ              RabbitMQEndpoint `yaml:"rabbitmq"`
+	HighRate              bool             `yaml:"high_rate"`
+	Dev                   bool             `yaml:"dev"`
+	Lua                   GameLuaConfig    `yaml:"lua"`
+	Duey                  GameDueyConfig   `yaml:"duey"`
+	AntiCheat             GameAntiCheat    `yaml:"anticheat"`
+	SettleIntervalSeconds int              `yaml:"settle_interval_seconds"`
 }
 
 type GameRates struct {
@@ -156,8 +155,7 @@ type GameDueyConfig struct {
 }
 
 type GameAntiCheat struct {
-	Threshold int `yaml:"threshold"`
-	// Action is one of log, notify, disconnect, suspend (ban the account and disconnect).
+	Threshold          int                             `yaml:"threshold"`
 	Action             string                          `yaml:"action"`
 	LagRTTMilliseconds int                             `yaml:"lag_rtt_ms"`
 	LagWeight          float64                         `yaml:"lag_weight"`

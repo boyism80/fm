@@ -16,16 +16,13 @@ type UseCashItem struct {
 	Attached     bool
 	AttachedType uint32
 	AttachedSlot uint32
-	// From and To are the stat flags of an AP reset, or the skills of an SP reset.
-	From uint32
-	To   uint32
-	// TargetType and TargetSlot name the item a karma scissors, sealing lock or incubator works on;
-	// EquipSlot is the worn equipment an item tag or magic hourglass works on.
-	TargetType uint32
-	TargetSlot uint32
-	EquipSlot  int16
-	Tick       uint32
-	Malformed  bool
+	From         uint32
+	To           uint32
+	TargetType   uint32
+	TargetSlot   uint32
+	EquipSlot    int16
+	Tick         uint32
+	Malformed    bool
 }
 
 func (*UseCashItem) Opcode() byte { return 0x3E }

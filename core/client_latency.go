@@ -5,8 +5,7 @@ import "time"
 type Latency struct {
 	Last     time.Duration
 	Smoothed time.Duration
-	// Pending is how long the unanswered ping has waited: a stall shows here before any pong arrives.
-	Pending time.Duration
+	Pending  time.Duration
 }
 
 func (l Latency) Worst() time.Duration {

@@ -26,8 +26,7 @@ type slotPlan struct {
 	limit   int16
 	slots   map[int16]*planSlot
 	blocked map[int16]struct{}
-	// full is set when the escrow's holds no longer fit, which makes newSlotPlan refuse every add to the tab.
-	full bool
+	full    bool
 }
 
 // newSlotPlan keeps room for what the escrow holds, since a cancelled room returns it: its own empty slot,

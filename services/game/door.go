@@ -42,7 +42,6 @@ type Door struct {
 	field    DoorEndpoint
 	onReturn DoorEndpoint
 	partyID  *uint32
-	// fieldRef keeps an instance field open while its door stands, so the owner can come back from town.
 	fieldRef *MapRef
 }
 

@@ -85,20 +85,18 @@ func (ld *SkillLevelData) Area(x, y int32, facingLeft bool) types.Rect[int32] {
 }
 
 type Skill struct {
-	ID           uint32
-	Class        constant.ClassType
-	MaxLevel     int
-	MasterLevel  int
-	Invisible    bool
-	TimeLimited  bool
-	CombatOrders bool
-	Charge       bool
-	ElemAttr     string
-	MobSkill     bool
-	LevelData    map[int]*SkillLevelData
-	// RequiredSkills maps each skill that must be learned first to the level it needs.
+	ID             uint32
+	Class          constant.ClassType
+	MaxLevel       int
+	MasterLevel    int
+	Invisible      bool
+	TimeLimited    bool
+	CombatOrders   bool
+	Charge         bool
+	ElemAttr       string
+	MobSkill       bool
+	LevelData      map[int]*SkillLevelData
 	RequiredSkills map[uint32]int
-	// SummonMobCount is the most mobs a summon attack hits, from summon/attack1/info; 0 for a summon without an attack.
 	SummonMobCount int
 
 	ManualCooldown bool

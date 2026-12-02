@@ -10,19 +10,17 @@ import (
 )
 
 type StateMachineGroup struct {
-	mu          sync.Mutex
-	name        string
-	scriptPath  string
-	gameWorld   GameWorld
-	props       map[string]string
-	machines    map[string]*StateMachine
-	bootMapID   uint32
-	minPlayers  int
-	exitMapID   uint32
-	machineCap  MachineCap
-	capOverride *MachineCap
-	// leavesOnParty takes a player that leaves its party out of the group's machine, as the original's leftParty did
-	// for some events and not others.
+	mu            sync.Mutex
+	name          string
+	scriptPath    string
+	gameWorld     GameWorld
+	props         map[string]string
+	machines      map[string]*StateMachine
+	bootMapID     uint32
+	minPlayers    int
+	exitMapID     uint32
+	machineCap    MachineCap
+	capOverride   *MachineCap
 	leavesOnParty bool
 }
 
@@ -265,8 +263,7 @@ type CreateOpts struct {
 	leader     *Character
 	party      *Party
 	scaleLevel int
-	// props are the machine's starting properties; they live and die with the machine, so a failed create leaves nothing behind.
-	props map[string]string
+	props      map[string]string
 }
 
 func (g *StateMachineGroup) Create(id string, opts CreateOpts) (*StateMachine, error) {

@@ -10,7 +10,6 @@ type MovePlayer struct {
 	FieldKey  uint8
 	Position  types.Vector2[int16]
 	Fragments []dto.MoveFragment
-	// One arrow key nibble per 30 ms tick of the path: left 8, right 4, up 2, down 1.
 	KeyStates []uint8
 	Bounds    types.Rect[int16]
 }

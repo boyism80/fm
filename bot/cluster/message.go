@@ -16,19 +16,16 @@ const (
 type Message struct {
 	Type string `json:"type"`
 
-	// hello
 	Token string `json:"token,omitempty"`
 	Name  string `json:"name,omitempty"`
 	Host  string `json:"host,omitempty"`
 	PID   int    `json:"pid,omitempty"`
 	Seats int    `json:"seats,omitempty"`
 
-	// welcome
 	AgentID  int    `json:"agent_id,omitempty"`
 	SeatBase int    `json:"seat_base,omitempty"`
 	Error    string `json:"error,omitempty"`
 
-	// run_suite, suite_started, suite_finished
 	Run       string `json:"run,omitempty"`
 	Bots      string `json:"bots,omitempty"`
 	Suite     string `json:"suite,omitempty"`
@@ -36,7 +33,6 @@ type Message struct {
 	TimeoutMs int    `json:"timeout_ms,omitempty"`
 	Seat      int    `json:"seat,omitempty"`
 
-	// suite_finished
 	Title    string   `json:"title,omitempty"`
 	State    string   `json:"state,omitempty"`
 	Infra    bool     `json:"infra,omitempty"`

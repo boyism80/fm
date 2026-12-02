@@ -33,8 +33,7 @@ type Run struct {
 	StartedAt  time.Time   `json:"started_at"`
 	FinishedAt time.Time   `json:"finished_at,omitzero"`
 	Suites     []*RunSuite `json:"suites"`
-	// botTags maps an agent process id to the one-letter bot prefix for this run (0..35).
-	botTags map[int]int `json:"-"`
+	botTags    map[int]int `json:"-"`
 }
 
 type RunSuite struct {

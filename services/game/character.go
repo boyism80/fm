@@ -72,36 +72,32 @@ type Character struct {
 	itemEffectID     uint32
 	chalkboard       string
 	chair            uint32
-	// berserk is the Berserk state others were last shown.
-	berserk bool
-	// fieldTeam is the coconut team the character plays for on its current map.
-	fieldTeam constant.CarnivalTeam
-	// The client puts the key of the last field it was sent into its moves, portals, attacks and loots.
-	fieldKey uint8
-	// The map's consume cooldown is shared by the use window and the pet's auto potion.
-	nextConsumeAt  time.Time
-	lastHeal       lastHeal
-	buffs          *Buffs
-	cheat          *CheatTracker
-	debuffs        *Debuffs
-	summons        *Summons
-	pets           *Pets
-	mount          *Mount
-	doors          *Doors
-	party          *PartyMembership
-	guild          *GuildMembership
-	buddies        *BuddyList
-	family         *Family
-	messenger      *Messenger
-	notes          *Notes
-	gm             GMMode
-	stateMachine   *StateMachine
-	carnival       *CarnivalMembership
-	dojo           *Dojo
-	lieDetector    *LieDetector
-	savedLocations *SavedLocations
-	records        *Records
-	session        session
+	berserk          bool
+	fieldTeam        constant.CarnivalTeam
+	fieldKey         uint8
+	nextConsumeAt    time.Time
+	lastHeal         lastHeal
+	buffs            *Buffs
+	cheat            *CheatTracker
+	debuffs          *Debuffs
+	summons          *Summons
+	pets             *Pets
+	mount            *Mount
+	doors            *Doors
+	party            *PartyMembership
+	guild            *GuildMembership
+	buddies          *BuddyList
+	family           *Family
+	messenger        *Messenger
+	notes            *Notes
+	gm               GMMode
+	stateMachine     *StateMachine
+	carnival         *CarnivalMembership
+	dojo             *Dojo
+	lieDetector      *LieDetector
+	savedLocations   *SavedLocations
+	records          *Records
+	session          session
 }
 
 type session struct {

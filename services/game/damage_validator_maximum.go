@@ -63,8 +63,7 @@ type damageModifiers struct {
 	Double              bool
 	Sealed              bool
 	GM                  bool
-	// MortalBlow is the mob HP percent under which a physical hit may reach mortalBlowDamage.
-	MortalBlow float64
+	MortalBlow          float64
 }
 
 // attack is one hit bounded by a conservative per-hit maximum from
@@ -72,20 +71,17 @@ type damageModifiers struct {
 // bounds may include combinations the client's shared stream cannot produce.
 // The damage reported in a packet is never an input.
 type attack struct {
-	kind      attackKind
-	stats     damageStats
-	modifiers damageModifiers
-	skill     constant.SkillID
-	elemAttr  string
-	data      *wz.SkillLevelData
-	mob       *Mob
-	target    int
-	targets   int
-	hit       int
-	hits      int
-	// The attack action is not decoded, so the maximum covers every weapon
-	// action. skillCritical takes the skill's own critical action instead of
-	// the passive critical.
+	kind          attackKind
+	stats         damageStats
+	modifiers     damageModifiers
+	skill         constant.SkillID
+	elemAttr      string
+	data          *wz.SkillLevelData
+	mob           *Mob
+	target        int
+	targets       int
+	hit           int
+	hits          int
 	skillCritical bool
 	charge        uint32
 	projectile    uint32

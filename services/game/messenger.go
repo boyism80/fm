@@ -25,12 +25,11 @@ type MessengerEvent struct {
 }
 
 type Messenger struct {
-	owner   *Character
-	roomID  uint32
-	pending bool
-	joining uint32
-	queued  []MessengerEvent
-	// lookChanged holds a look change made while a join waits, shared once the owner is in the room.
+	owner       *Character
+	roomID      uint32
+	pending     bool
+	joining     uint32
+	queued      []MessengerEvent
 	lookChanged bool
 }
 

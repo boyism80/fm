@@ -24,10 +24,8 @@ type NpcSpawn struct {
 
 type MobSpawn struct {
 	*BaseSpawn
-	// Positions, when set, are the points each spawn picks from at random instead of Position.
 	Positions []types.Vector2[int16]
-	// Notice is sent to the map each time this spawn brings its mob.
-	Notice string
+	Notice    string
 }
 
 const dropPointSearchOffset int16 = 50
@@ -71,18 +69,17 @@ const (
 )
 
 type Map struct {
-	ID           uint32
-	Name         string
-	Version      int
-	Cloud        int
-	ReturnMapId  int
-	ForcedReturn uint32
-	TimeLimit    time.Duration
-	LevelLimit   uint8
-	DecHP        int
-	DecInterval  time.Duration
-	ProtectItem  uint32
-	// OnFirstUserEnter and OnUserEnter name scripts under script/map_enter.
+	ID               uint32
+	Name             string
+	Version          int
+	Cloud            int
+	ReturnMapId      int
+	ForcedReturn     uint32
+	TimeLimit        time.Duration
+	LevelLimit       uint8
+	DecHP            int
+	DecInterval      time.Duration
+	ProtectItem      uint32
 	OnFirstUserEnter string
 	OnUserEnter      string
 	FieldLimit       constant.FieldLimit
@@ -92,8 +89,7 @@ type Map struct {
 	FreeMarket        bool
 	MessageBoxBlocked bool
 	MoveBlocked       bool
-	// KeepsExpOnDeath marks event and carnival maps, where dying costs no EXP.
-	KeepsExpOnDeath bool
+	KeepsExpOnDeath   bool
 
 	VRTop             int
 	VRLeft            int

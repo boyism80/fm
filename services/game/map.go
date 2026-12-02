@@ -102,36 +102,35 @@ func ParseMapInitOptsLua(tbl *lua.LTable) MapInitOpts {
 }
 
 type Map struct {
-	wz                *wz.Map
-	id                uint32
-	instance          *instanceState
-	activated         bool
-	objects           map[constant.ObjectType]map[uint32]Object
-	sections          *sectionGrid
-	controllerTable   *ControllerTable
-	mobSpawns         map[uint32]*MobSpawn
-	summonedMobSpawns []*MobSpawn
-	reactorSpawns     map[uint32]*ReactorSpawn
-	blockedMobGen     map[uint32]struct{}
-	mobGenBlockedAll  bool
-	reactorGenBlocked bool
-	listener          MapListener
-	mobListener       MobListener
-	sequence          uint32
-	availableOIDs     []uint32
-	gameWorld         GameWorld
-	actorPID          *actor.PID
-	stateMachine      *StateMachine
-	luaRoot           *lua.LState
-	propertyMutex     sync.RWMutex
-	properties        map[string]interface{}
-	portals           map[uint8]*Portal
-	portalsByName     map[string]*Portal
-	song              mapSong
-	weather           mapWeather
-	healer            mapHealer
-	nextTeam          constant.CarnivalTeam
-	// nextEnvironmentHurt is when the map's decHP next falls on its players; zero while nobody is there.
+	wz                  *wz.Map
+	id                  uint32
+	instance            *instanceState
+	activated           bool
+	objects             map[constant.ObjectType]map[uint32]Object
+	sections            *sectionGrid
+	controllerTable     *ControllerTable
+	mobSpawns           map[uint32]*MobSpawn
+	summonedMobSpawns   []*MobSpawn
+	reactorSpawns       map[uint32]*ReactorSpawn
+	blockedMobGen       map[uint32]struct{}
+	mobGenBlockedAll    bool
+	reactorGenBlocked   bool
+	listener            MapListener
+	mobListener         MobListener
+	sequence            uint32
+	availableOIDs       []uint32
+	gameWorld           GameWorld
+	actorPID            *actor.PID
+	stateMachine        *StateMachine
+	luaRoot             *lua.LState
+	propertyMutex       sync.RWMutex
+	properties          map[string]interface{}
+	portals             map[uint8]*Portal
+	portalsByName       map[string]*Portal
+	song                mapSong
+	weather             mapWeather
+	healer              mapHealer
+	nextTeam            constant.CarnivalTeam
 	nextEnvironmentHurt time.Time
 }
 
