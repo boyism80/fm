@@ -64,8 +64,10 @@ func (act *Action) executor(a *BotActor) executor {
 		return newUseExec(a, act.Item)
 	case "cast":
 		return newCastExec(a, act.Skill)
-	case "buy":
+	case "buy", "sell":
 		return newShopExec(a, act)
+	case "ride", "talk":
+		return newTalkExec(a, act)
 	case "scroll":
 		return newScrollExec(a, act.Item)
 	case "revive":

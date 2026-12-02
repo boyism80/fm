@@ -2,6 +2,7 @@ package load
 
 import (
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/boyism80/fm/maple/wz"
@@ -27,6 +28,7 @@ type ground struct {
 	weak     map[string]float64
 	immune   map[string]float64
 	decHP    int
+	mobs     map[uint32]int
 }
 
 // Shops in buildings this many portals from a town count as the town's shops.
@@ -39,12 +41,21 @@ type shop struct {
 	items map[uint32]int
 }
 
+// taxi is the driver of a town and the map it stands in. A player knows a taxi by its name; where it goes the
+// driver tells when clicked.
+type taxi struct {
+	npc   uint32
+	mapID uint32
+}
+
 // World is what every bot knows of the game before playing: hunting grounds, towns and their shops, return
 // scrolls, and the portal ways between maps. It is built once from WZ and only read afterwards.
 type World struct {
 	wz      *wz.Resources
 	grounds []ground
 	shops   map[uint32][]shop
+	taxis   map[uint32]taxi
+	npcs    map[uint32]uint32
 	towns   map[uint32]uint32
 	scrolls map[uint32]uint32
 	nearest uint32
@@ -61,7 +72,7 @@ type routeStep struct {
 }
 
 func NewWorld(resources *wz.Resources) *World {
-	w := &World{wz: resources, shops: make(map[uint32][]shop), towns: make(map[uint32]uint32), scrolls: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool)}
+	w := &World{wz: resources, shops: make(map[uint32][]shop), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), scrolls: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool)}
 	for id, item := range resources.Items {
 		consume, ok := item.(*wz.Consume)
 		if !ok || consume.MoveTo <= 0 || consume.GetPrice() <= 0 {
@@ -76,6 +87,13 @@ func NewWorld(resources *wz.Resources) *World {
 		to := uint32(consume.MoveTo)
 		if old, ok := w.scrolls[to]; !ok || id < old {
 			w.scrolls[to] = id
+		}
+	}
+	for _, m := range resources.Maps {
+		for _, sp := range m.NpcSpawns {
+			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
+				w.npcs[sp.ID] = m.ID
+			}
 		}
 	}
 	for _, m := range resources.Maps {
@@ -107,6 +125,9 @@ func (w *World) collectShops(town uint32) {
 			w.towns[cur] = town
 		}
 		for _, sp := range m.NpcSpawns {
+			if strings.Contains(w.wz.Strings.NpcStrings[sp.ID]["name"], "택시") {
+				w.taxis[town] = taxi{npc: sp.ID, mapID: cur}
+			}
 			s := w.wz.Shops[sp.ID]
 			if s == nil {
 				continue
@@ -144,13 +165,14 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 	if len(w.shops[town]) == 0 {
 		return ground{}, false
 	}
-	g := ground{mapID: m.ID, town: town, minLevel: 999, weak: map[string]float64{}, immune: map[string]float64{}, decHP: m.DecHP}
+	g := ground{mapID: m.ID, town: town, minLevel: 999, weak: map[string]float64{}, immune: map[string]float64{}, decHP: m.DecHP, mobs: map[uint32]int{}}
 	for _, sp := range m.MobSpawns {
 		mob := w.wz.Monsters[sp.ID]
 		if mob == nil || mob.Boss || sp.MobTime > 0 {
 			continue
 		}
 		g.spawns++
+		g.mobs[sp.ID]++
 		g.level += float64(mob.Level)
 		g.minLevel, g.maxLevel = min(g.minLevel, int(mob.Level)), max(g.maxLevel, int(mob.Level))
 		g.exp += float64(mob.EXP)
@@ -184,6 +206,22 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 		return ground{}, false
 	}
 	return g, true
+}
+
+// rideFrom is the taxi the bot can walk to from a map that drives toward map to: a taxi drives between the towns
+// of its own land, so the walk from its stand must reach to as well. The taxi of the town the bot is in comes first.
+func (w *World) rideFrom(from, to uint32) (taxi, bool) {
+	reach := w.reachable(from)
+	serves := func(t taxi) bool { return reach[t.mapID] && w.reachable(t.mapID)[to] }
+	if t, ok := w.taxis[w.towns[from]]; ok && serves(t) {
+		return t, true
+	}
+	for _, t := range w.taxis {
+		if serves(t) {
+			return t, true
+		}
+	}
+	return taxi{}, false
 }
 
 // route is the next portal on the shortest walk of plain portals from one map to another.

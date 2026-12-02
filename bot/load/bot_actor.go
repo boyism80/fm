@@ -65,6 +65,7 @@ type BotActor struct {
 	fails   map[string]failure
 	events  []string
 
+	progress  progress
 	crew      *crew
 	party     partyStep
 	mobs      *mobControl
@@ -88,6 +89,7 @@ func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile,
 		fails:   make(map[string]failure),
 		buffs:   make(map[uint32]time.Time),
 	}
+	a.progress = newProgress()
 	a.mobs = newMobControl(a)
 	a.body = newBody(a)
 	return a
@@ -168,11 +170,16 @@ func (a *BotActor) receive(msg *packetReceived) {
 		return
 	}
 	a.now = time.Now()
+	level, exp := a.b.Level, a.b.EXP
 	a.b.Update(pkt)
+	a.earned(pkt, level, exp)
 	switch p := pkt.(type) {
 	case *response.UpdateSelfBuff:
 		if p.BuffID > 0 {
 			a.buffs[uint32(p.BuffID)] = a.now.Add(p.Duration)
+			if a.b.Skills[uint32(p.BuffID)] == 0 {
+				a.metrics.add(&a.metrics.MateBuffs, 1)
+			}
 		}
 	case *response.Notice:
 		a.setupStep(p.Message)
@@ -205,6 +212,7 @@ func (a *BotActor) tick() {
 	}
 	a.publish()
 	a.formParty()
+	a.spendPoints()
 	a.mobs.tick()
 	a.body.tick()
 	if a.exec != nil {

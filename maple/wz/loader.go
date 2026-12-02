@@ -2070,6 +2070,7 @@ func loadMob(path string) (*Mob, error) {
 	model.MaxMP = info.Int("maxMP", 0)
 	model.MPRecovery = info.Int("mpRecovery", 0)
 	model.Speed = int16(info.Int("speed", 0))
+	model.FlySpeed = int16(info.Int("flySpeed", 0))
 	model.PADamage = info.Int("PADamage", 0)
 	model.PDDamage = info.Int("PDDamage", 0)
 	model.MADamage = info.Int("MADamage", 0)
@@ -2226,7 +2227,15 @@ func loadMob(path string) (*Mob, error) {
 	}
 
 	model.Attacks = parseMobAttacks(root)
-	model.Mobile = root.find("move") != nil || root.find("fly") != nil
+	for i, slot := range model.Skills {
+		if motion := root.find("skill" + strconv.Itoa(slot.Action)); motion != nil {
+			for _, frame := range motion.Canvases {
+				model.Skills[i].Duration += frame.Int("delay", 0)
+			}
+		}
+	}
+	model.Fly = root.find("fly") != nil
+	model.Mobile = root.find("move") != nil || model.Fly
 	model.PartyBonus = info.Int("partyBonusMob", 0) > 0
 	if play, ok := partyPlayMobs[model.ID]; ok {
 		model.MaxHP, model.EXP = play.maxHP, play.exp
@@ -2445,6 +2454,43 @@ func loadGlobalDrops(path string) ([]GlobalDrop, error) {
 	}
 
 	return drops, nil
+}
+
+// loadStandardPDD reads the defense each class branch is expected to have by level. A level the file skips takes the
+// value of the last level it lists, and a level before the first listed one has none (the client's sub_658437).
+func loadStandardPDD(path string) ([][]int, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	var root node
+	if err := xml.NewDecoder(file).Decode(&root); err != nil {
+		return nil, err
+	}
+	table := make([][]int, 6)
+	for branch := range table {
+		table[branch] = make([]int, 201)
+		levels := root.find(strconv.Itoa(branch))
+		if levels == nil {
+			continue
+		}
+		listed := make(map[int]int, len(levels.Ints))
+		for _, f := range levels.Ints {
+			if level, err := strconv.Atoi(f.Name); err == nil {
+				listed[level] = f.Value
+			}
+		}
+		last := 0
+		for level := range table[branch] {
+			if v, ok := listed[level]; ok && v > 0 {
+				last = v
+			}
+			table[branch][level] = last
+		}
+	}
+	return table, nil
 }
 
 func loadExpTable(path string) ([]uint32, error) {

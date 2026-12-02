@@ -1,6 +1,6 @@
 -- Load bot brain: decide(s) picks one action from the snapshot s and returns it with the branch that chose it.
 -- Globals are this bot's memory; world queries (grounds, route, shops, scroll_to, item, skill, zone, spot,
--- blocked, log) come from Go. The tree is documented in docs/bot-brain.ko.md.
+-- return_map, blocked, log) come from Go. The tree is documented in docs/bot-brain.ko.md.
 
 local NEAREST_TOWN_SCROLL = 2030000
 
@@ -36,12 +36,33 @@ local PARTY_BUFFS = {
     [4201003] = true, -- Haste (dagger)
 }
 
-local RALLY_REACH = 120
+-- How a party buff gathers the party, by the variant under trial (docs/bot-history.ko.md 2026-12-03):
+-- gather waits up to 10 s for mates within 120, wide waits up to 5 s for mates within 250, none casts at once.
+-- none earned the most exp in the 5-minute comparison and is the default.
+local RALLIES = {
+    gather = { reach = 120, wait = 10 },
+    wide = { reach = 250, wait = 5 },
+    none = { reach = 0, wait = 0 },
+}
+local RALLY = RALLIES[VARIANT] or RALLIES.none
+local RALLY_REACH = RALLY.reach
+local RIDE_STEPS = 12  -- a walk longer than this many portals takes a taxi instead
+local TAXI_FARE = 1200 -- the dearest fare of a town taxi
+-- Ships a player knows: who sells the ticket (and which line of its list), who lets the bot board, the tickets
+-- below and from level 30, and where the ship lands.
+local FERRIES = {
+    { seller = 1032007, boarder = 1032008, tickets = { 4031044, 4031045 }, min_level = 15, waiting = 101000301, deck = 200090010, cabin = 200090011, dest = 200000100 },
+    { seller = 2012000, seller_option = 1, usher = 2012006, usher_option = 1, boarder = 2012001, tickets = { 4031046, 4031047 }, min_level = 0, waiting = 200000112, deck = 200090000, cabin = 200090001, dest = 101000300 },
+}
+local VOYAGE_STEPS = 30   -- a voyage weighs like a walk of this many portals
+local VOYAGE_LIMIT = 1500 -- seconds a voyage may take before the bot stops waiting for it
+local SELL_AT = 8         -- free etc or equipment slots below this sell the loot in town
 
 -- Memory of this bot.
 ground = nil                                     -- the hunting ground it chose
 deaths = {}                                      -- map -> deaths there
 supply = { hp = 40, mp = 40, projectiles = 800 } -- how much it carries out, raised when it dies short of potions
+aboard = nil                                     -- the ship the bot boarded, and since when
 last_hunt = nil                                  -- map of the last hunt, for the death review
 
 local function ratio(a, b)
@@ -134,9 +155,24 @@ local function attacks(s, g)
     return ids
 end
 
--- How well the bot does on a ground: kills it can make against the hits it takes, the element of its best
--- attack, and the deaths it had there.
-local function score_ground(s, g)
+-- The taxi the bot can take from map `from` to the town of map `to`, with the ride: a taxi drives only on its own
+-- land, the bot pays the fare, and a ride that failed lately waits.
+local function cab_to(s, from, to, dest_town)
+    local cab = taxi(from, to)
+    if cab == nil or dest_town == nil or town_of(from) == dest_town or s.meso < TAXI_FARE then
+        return nil
+    end
+    local go = { kind = "ride", npc = cab.npc, map = dest_town }
+    if blocked(go) then
+        return nil
+    end
+    return cab, go
+end
+
+-- How well the bot does on a ground: the exp its swings earn there against the best ground it could pick (Go
+-- weighs how often its attack lands and how much of a mob's HP it takes), the hits it takes, the element of its
+-- best attack, and the deaths it had there.
+local function score_ground(s, g, top_yield)
     if blocked({ kind = "hunt", map = g.map }) then
         return nil
     end
@@ -148,7 +184,10 @@ local function score_ground(s, g)
     if touch * 4 > s.max_hp then
         return nil
     end
-    local score = g.exp / math.max(g.hp, 1) * 100 - touch / s.max_hp * 50 + g.spawns * 0.2
+    if g.yield <= 0 then
+        return nil
+    end
+    local score = g.yield / top_yield * 30 - touch / s.max_hp * 50 + g.spawns * 0.2
     score = score - math.max(0, level_gap) * 2 - math.max(0, -level_gap - 5)
     if s.skills[HEAL] ~= nil then
         score = score + g.undead * 20
@@ -160,24 +199,91 @@ local function score_ground(s, g)
         end
     end
     score = score - (deaths[g.map] or 0) * 15
-    local _, steps = route(s.map, g.map)
-    if steps == nil then
+    local from = g.home or s.map
+    local _, steps = route(from, g.map)
+    if g.voyage then
+        steps = VOYAGE_STEPS
+    elseif steps == nil then
         return nil
+    else
+        if cab_to(s, from, g.map, g.town) ~= nil then
+            steps = math.min(steps, RIDE_STEPS)
+        end
     end
     score = score - steps * 0.5
     return score
 end
 
-local function choose_ground(s)
-    local best, best_score = nil, nil
+-- Where the walk to a ship ends: its boarding clerk, or the usher who takes the bot to the clerk's platform.
+local function ferry_gate(f)
+    return npc_map(f.usher or f.boarder)
+end
+
+-- The ship that takes the bot from where it is toward map `to`, when the walk does not reach it.
+local function ferry_to(s, to)
+    for _, f in ipairs(FERRIES) do
+        if s.level >= f.min_level and route(s.map, ferry_gate(f)) ~= nil and route(f.dest, to) ~= nil then
+            return f
+        end
+    end
+    return nil
+end
+
+-- The map a nearest-town scroll takes the bot to, when it is out of town and carries one.
+local function scroll_home(s)
+    if town_of(s.map) ~= nil or count(s, NEAREST_TOWN_SCROLL) == 0 then
+        return nil
+    end
+    return return_map(s.map)
+end
+
+-- Grounds the bot can walk to, grounds a nearest-town scroll opens when the walk leads nowhere useful, and grounds
+-- across the sea, which weigh a voyage more.
+local function candidates(s)
+    local list, seen = {}, {}
     for _, g in ipairs(grounds(s.level - 15, s.level + 3, s.map)) do
-        local sc = score_ground(s, g)
+        seen[g.map] = true
+        list[#list + 1] = g
+    end
+    local home = scroll_home(s)
+    if home ~= nil then
+        for _, g in ipairs(grounds(s.level - 15, s.level + 3, home)) do
+            if not seen[g.map] then
+                seen[g.map] = true
+                g.home = home
+                list[#list + 1] = g
+            end
+        end
+    end
+    for _, f in ipairs(FERRIES) do
+        if s.level >= f.min_level and route(s.map, ferry_gate(f)) ~= nil then
+            for _, g in ipairs(grounds(s.level - 15, s.level + 3, f.dest)) do
+                if not seen[g.map] and route(f.dest, g.map) ~= nil then
+                    seen[g.map] = true
+                    g.voyage = true
+                    list[#list + 1] = g
+                end
+            end
+        end
+    end
+    return list
+end
+
+local function choose_ground(s)
+    local list, top_yield = candidates(s), 0
+    for _, g in ipairs(list) do
+        top_yield = math.max(top_yield, g.yield)
+    end
+    local best, best_score = nil, nil
+    for _, g in ipairs(list) do
+        local sc = score_ground(s, g, top_yield)
         if sc ~= nil and (best_score == nil or sc > best_score) then
             best, best_score = g, sc
         end
     end
     if best ~= nil then
-        log(string.format("ground %d lv%.1f score %.1f", best.map, best.level, best_score))
+        log(string.format("ground %d lv%.1f yield %.2f/%.2f score %.1f", best.map, best.level, best.yield, top_yield,
+            best_score))
     end
     return best
 end
@@ -199,7 +305,9 @@ local function shopping(s, town)
     local sold = {}
     for _, sh in ipairs(shops(town)) do
         for id, price in pairs(sh.items) do
-            sold[id] = { npc = sh.npc, map = sh.map, price = price }
+            if price > 0 then
+                sold[id] = { npc = sh.npc, map = sh.map, price = price }
+            end
         end
     end
     if count(s, NEAREST_TOWN_SCROLL) < 2 and sold[NEAREST_TOWN_SCROLL] ~= nil then
@@ -245,20 +353,92 @@ local function needs_town(s)
     if needs_projectiles(s) and s.projectiles < 50 then
         return "projectiles"
     end
-    if s.free_etc < 2 or s.free_use < 1 then
+    if s.free_etc < 2 or s.free_equip < 2 or s.free_use < 1 then
         return "full"
     end
     return nil
 end
 
--- One step toward map `to`: a portal on the way, or a return scroll when no walk leads there.
-local function travel(s, to, why)
-    local portal = route(s.map, to)
+-- The next portal of the walk to map `to`, unless no walk leads there or that portal failed lately; with the
+-- number of portals the walk takes.
+local function walk(s, to)
+    local portal, steps = route(s.map, to)
     local step = { kind = "portal", map = s.map, portal = portal }
-    if portal ~= nil and not blocked(step) then
+    if portal == nil or blocked(step) then
+        return nil
+    end
+    return step, steps
+end
+
+-- A taxi to the town of map `to` when the walk there is long; a taxi drives only on its own land: walk to the
+-- driver first.
+local function ride(s, to, dest_town, why)
+    local cab, go = cab_to(s, s.map, to, dest_town)
+    if cab == nil then
+        return nil
+    end
+    if s.map ~= cab.map then
+        local step = walk(s, cab.map)
+        if step == nil then
+            return nil
+        end
+        return step, why .. ".to_taxi"
+    end
+    return go, why .. ".taxi"
+end
+
+-- A ship toward map `to`: buy the ticket of the bot's level at the seller, have the usher take the bot to the
+-- platform where the station has one, then board at the clerk; the bot then waits aboard until the ship lands.
+local function voyage(s, to, why)
+    local f = ferry_to(s, to)
+    if f == nil then
+        return nil
+    end
+    local ticket = s.level < 30 and f.tickets[1] or f.tickets[2]
+    local talk, via
+    if count(s, ticket) == 0 then
+        talk, via = { kind = "talk", npc = f.seller, item = ticket, count = f.seller_option }, why .. ".ticket"
+    elseif f.usher ~= nil and route(s.map, npc_map(f.boarder)) == nil then
+        talk, via = { kind = "talk", npc = f.usher, count = f.usher_option }, why .. ".usher"
+    else
+        talk, via = { kind = "talk", npc = f.boarder, count = 1 }, why .. ".board"
+    end
+    if blocked(talk) then
+        return { kind = "hold" }, via .. ".wait"
+    end
+    local at = npc_map(talk.npc)
+    if s.map ~= at then
+        local step = walk(s, at)
+        if step == nil then
+            return nil
+        end
+        return step, via .. ".walk"
+    end
+    if talk.npc == f.boarder then
+        aboard = { ferry = f, station = at, since = os.time() }
+    end
+    return talk, via
+end
+
+-- One step toward map `to` of town `dest_town`: a portal on the way, a taxi when the walk is long, or a return
+-- scroll when neither leads there.
+local function travel(s, to, why, dest_town)
+    dest_town = dest_town or town_of(to)
+    local step, steps = walk(s, to)
+    if step ~= nil and steps > RIDE_STEPS then
+        local act, via = ride(s, to, dest_town, why)
+        if act ~= nil then
+            return act, via
+        end
+    end
+    if step ~= nil then
         return step, why .. ".walk"
     end
-    if town_of(s.map) == nil and count(s, NEAREST_TOWN_SCROLL) > 0 then
+    local act, via = voyage(s, to, why)
+    if act ~= nil then
+        return act, via
+    end
+    if scroll_home(s) ~= nil then
         return { kind = "scroll", item = NEAREST_TOWN_SCROLL }, why .. ".scroll"
     end
     local scroll = scroll_to(to)
@@ -313,13 +493,13 @@ end
 -- A party buff waits until the mates in the map stand near; the call ends on its own after a while.
 local function cast_party_buff(s, id)
     local here = mates_here(s)
-    if #here == 0 then
+    if #here == 0 or RALLY.wait == 0 then
         return { kind = "cast", skill = id }, "buff"
     end
     call_rally()
     local rally = s.party.rally
     for _, m in ipairs(here) do
-        if not near(s, m.x, m.y) and (rally == nil or rally.age < 10) then
+        if not near(s, m.x, m.y) and (rally == nil or rally.age < RALLY.wait) then
             return { kind = "hold" }, "rally.wait"
         end
     end
@@ -333,6 +513,11 @@ function decide(s)
     if s.dead then
         return { kind = "revive" }, "dead"
     end
+    -- A new level changes which grounds suit the character; the leader or a solo bot looks again.
+    if s.events.levelup and (s.party == nil or s.party.leader) then
+        log("level " .. s.level .. ": choose the ground again")
+        ground = nil
+    end
 
     -- Survive first.
     if s.hp < s.max_hp * 0.5 then
@@ -345,6 +530,20 @@ function decide(s)
         local id = pick_potion(s, "mp", s.max_mp - s.mp)
         if id ~= nil then
             return { kind = "use", item = id }, "survive.mp"
+        end
+    end
+
+    -- Aboard a ship the bot waits until it lands, in the cabin once it sails: a Balrog may board the deck on the
+    -- way. Anywhere off the ship and its station the voyage is over, landed or not (a death on the deck sends the
+    -- bot back to the town it left).
+    if aboard ~= nil then
+        local f = aboard.ferry
+        if os.time() - aboard.since > VOYAGE_LIMIT or (s.map ~= aboard.station and s.map ~= f.waiting and s.map ~= f.deck and s.map ~= f.cabin) then
+            aboard = nil
+        elseif s.map == f.deck and walk(s, f.cabin) ~= nil then
+            return walk(s, f.cabin), "voyage.cabin"
+        elseif s.map ~= aboard.station then
+            return { kind = "hold" }, "voyage.aboard"
         end
     end
 
@@ -400,6 +599,17 @@ function decide(s)
 
     -- Supplies: shop in the town the bot is in for what is short, walking to the shop's building first.
     local town = town_of(s.map)
+    if town ~= nil and (s.free_etc < SELL_AT or s.free_equip < SELL_AT) then
+        for _, shop in ipairs(shops(town)) do
+            local sell = { kind = "sell", npc = shop.npc }
+            if not blocked(sell) then
+                if s.map ~= shop.map then
+                    return travel(s, shop.map, "supply.sell")
+                end
+                return sell, "supply.sell"
+            end
+        end
+    end
     if town ~= nil then
         local wants, sold = shopping(s, town)
         for _, w in ipairs(wants) do
@@ -413,25 +623,47 @@ function decide(s)
             end
         end
         if s.weapon_type == 47 and s.projectiles < supply.projectiles then
-            for id, entry in pairs(sold) do
-                local recharge = { kind = "buy", npc = entry.npc }
-                if math.floor(id / 10000) == 207 and not blocked(recharge) then
-                    if s.map ~= entry.map then
-                        return travel(s, entry.map, "supply.recharge")
+            -- A shop recharges every star it lists; full slots take no recharge, and only a shop that prices a star
+            -- sells a new set of it. The nearest shop that does what the bot needs is used.
+            local near, near_steps, near_star = nil, nil, nil
+            for _, sh in ipairs(shops(town)) do
+                local star = nil
+                for id, price in pairs(sh.items) do
+                    if math.floor(id / 10000) == 207 and (s.projectile_room > 0 or price > 0) then
+                        if star == nil or (price > 0 and (sh.items[star] <= 0 or price < sh.items[star])) then
+                            star = id
+                        end
                     end
-                    return recharge, "supply.recharge"
                 end
+                local _, steps = route(s.map, sh.map)
+                local act = { kind = "buy", npc = sh.npc }
+                if s.projectile_room == 0 then
+                    act.item, act.count = star, 1
+                end
+                if star ~= nil and steps ~= nil and not blocked(act) and (near_steps == nil or steps < near_steps) then
+                    near, near_steps, near_star = sh, steps, star
+                end
+            end
+            if near ~= nil then
+                local act = { kind = "buy", npc = near.npc }
+                if s.projectile_room == 0 then
+                    act.item, act.count = near_star, 1
+                end
+                if s.map ~= near.map then
+                    return travel(s, near.map, "supply.recharge")
+                end
+                return act, "supply.recharge"
             end
         end
     end
 
     local why = needs_town(s)
     if why ~= nil and town == nil then
-        return travel(s, ground.town, "town." .. why)
+        return travel(s, ground.town, "town." .. why, ground.town)
     end
 
     if s.map ~= ground.map then
-        return travel(s, ground.map, "go")
+        return travel(s, ground.map, "go", ground.town)
     end
 
     if s.events.empty then

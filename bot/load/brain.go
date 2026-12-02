@@ -16,13 +16,15 @@ import (
 )
 
 // Brain is the decision script every bot runs: `decide(s)` turns a snapshot of the bot into one action and the
-// branch that chose it. Each bot runs it in its own Lua state, so a global in the script is that bot's memory.
+// branch that chose it. Each bot runs it in its own Lua state, so a global in the script is that bot's memory. The
+// variant names the version of the script under trial, which the script reads as VARIANT.
 type Brain struct {
-	proto *lua.FunctionProto
-	world *World
+	proto   *lua.FunctionProto
+	world   *World
+	variant string
 }
 
-func NewBrain(dir string, world *World) (*Brain, error) {
+func NewBrain(dir, variant string, world *World) (*Brain, error) {
 	path := filepath.Join(dir, "brain.lua")
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -36,22 +38,39 @@ func NewBrain(dir string, world *World) (*Brain, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Brain{proto: proto, world: world}, nil
+	return &Brain{proto: proto, world: world, variant: variant}, nil
 }
 
 // state makes the Lua state of one bot with the world queries the script may call.
 func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	L := lua.NewState(lua.Options{CallStackSize: 64, RegistrySize: 1024 * 4})
 	w := br.world
+	L.SetGlobal("VARIANT", lua.LString(br.variant))
 	L.SetGlobal("grounds", L.NewFunction(func(L *lua.LState) int {
 		lo, hi := L.CheckInt(1), L.CheckInt(2)
-		reach := w.reachable(uint32(L.CheckInt(3)))
+		from := uint32(L.CheckInt(3))
+		reach := w.reachable(from)
+		s, skill := a.stats(), a.strongest()
+		yields := make(map[uint32]float64)
 		t := L.NewTable()
 		for _, g := range w.grounds {
-			if g.level < float64(lo) || g.level > float64(hi) || !reach[g.mapID] {
+			if g.level < float64(lo) || g.level > float64(hi) {
 				continue
 			}
+			if !reach[g.mapID] {
+				continue
+			}
+			var yield float64
+			for id, n := range g.mobs {
+				y, ok := yields[id]
+				if !ok {
+					y = s.yield(a, w.wz.Monsters[id], skill)
+					yields[id] = y
+				}
+				yield += y * float64(n)
+			}
 			row := L.NewTable()
+			row.RawSetString("yield", lua.LNumber(yield/float64(g.spawns)))
 			row.RawSetString("map", lua.LNumber(g.mapID))
 			row.RawSetString("town", lua.LNumber(g.town))
 			row.RawSetString("level", lua.LNumber(g.level))
@@ -97,6 +116,22 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(t)
 		return 1
 	}))
+	L.SetGlobal("taxi", L.NewFunction(func(L *lua.LState) int {
+		t, ok := w.rideFrom(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)))
+		if !ok {
+			L.Push(lua.LNil)
+			return 1
+		}
+		row := L.NewTable()
+		row.RawSetString("npc", lua.LNumber(t.npc))
+		row.RawSetString("map", lua.LNumber(t.mapID))
+		L.Push(row)
+		return 1
+	}))
+	L.SetGlobal("npc_map", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(w.npcs[uint32(L.CheckInt(1))]))
+		return 1
+	}))
 	L.SetGlobal("town_of", L.NewFunction(func(L *lua.LState) int {
 		town, ok := w.towns[uint32(L.CheckInt(1))]
 		if !ok {
@@ -112,6 +147,15 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			id = w.nearest
 		}
 		L.Push(lua.LNumber(id))
+		return 1
+	}))
+	L.SetGlobal("return_map", L.NewFunction(func(L *lua.LState) int {
+		m := w.wz.Maps[uint32(L.CheckInt(1))]
+		if m == nil || m.ReturnMapId <= 0 || w.wz.Maps[uint32(m.ReturnMapId)] == nil {
+			L.Push(lua.LNil)
+			return 1
+		}
+		L.Push(lua.LNumber(m.ReturnMapId))
 		return 1
 	}))
 	L.SetGlobal("item", L.NewFunction(func(L *lua.LState) int {
@@ -280,8 +324,10 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "eva", float64(st.eva))
 	set(s, "weapon_type", float64(st.weaponType))
 	set(s, "projectiles", float64(min(a.projectiles(), 1<<30)))
+	set(s, "projectile_room", float64(a.projectileRoom()))
 	set(s, "free_use", float64(a.freeSlots(constant.InventoryTypeConsume)))
 	set(s, "free_etc", float64(a.freeSlots(constant.InventoryTypeETC)))
+	set(s, "free_equip", float64(a.freeSlots(constant.InventoryTypeEquipment)))
 	set(s, "mobs", float64(len(b.Mobs)))
 	s.RawSetString("town", lua.LBool(a.wz.Maps[b.Map] != nil && a.wz.Maps[b.Map].IsTown))
 	s.RawSetString("ranged", lua.LBool(a.ranged()))

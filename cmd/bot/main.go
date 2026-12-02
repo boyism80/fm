@@ -129,7 +129,7 @@ func runLoad(cfg *config.Bot) int {
 	if resources == nil {
 		return 2
 	}
-	brain, err := load.NewBrain(cfg.Load.BrainDir, load.NewWorld(resources))
+	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, load.NewWorld(resources))
 	if err != nil {
 		log.Printf("load: brain: %v", err)
 		return 2

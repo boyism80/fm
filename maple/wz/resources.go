@@ -52,6 +52,7 @@ type node struct {
 	Doubles  []floatField  `xml:"double"`
 	Vectors  []vectorField `xml:"vector"`
 	Uols     []stringField `xml:"uol"`
+	Canvases []node        `xml:"canvas"`
 }
 
 func (n *node) IntOK(name string) (int, bool) {
@@ -177,6 +178,7 @@ type Resources struct {
 	MobSkills               map[uint32]map[uint8]*MobSkillLevelData
 	Strings                 *StringData
 	ExpTable                []uint32
+	StandardPDD             [][]int
 	ActionDelays            map[string]int
 	Shops                   map[uint32]*Shop
 	Commodities             map[uint32]*Commodity
@@ -545,7 +547,7 @@ func NewResources(wzPath string) *Resources {
 			continue
 		}
 		// A linked mob takes its animations from the target, so it moves as the target does.
-		mob.Mobile = target.Mobile
+		mob.Mobile, mob.Fly = target.Mobile, target.Fly
 		if len(mob.Attacks) == 0 {
 			mob.Attacks = target.Attacks
 		}
@@ -842,6 +844,11 @@ func NewResources(wzPath string) *Resources {
 
 	expTable := getHardcodedExpTable()
 
+	standardPDD, err := loadStandardPDD(filepath.Join(wzPath, "Base.wz", "StandardPDD.img.xml"))
+	if err != nil {
+		log.Printf("Failed to load StandardPDD.img.xml: %v", err)
+	}
+
 	actionDelays, err := loadActionDelays(filepath.Join(wzPath, "Character.wz", "00002000.img.xml"))
 	if err != nil {
 		log.Printf("Failed to load character actions: %v", err)
@@ -864,6 +871,7 @@ func NewResources(wzPath string) *Resources {
 		GlobalDrops:       globalDrops,
 		Strings:           stringData,
 		ExpTable:          expTable,
+		StandardPDD:       standardPDD,
 		ActionDelays:      actionDelays,
 		Skills:            skills,
 		MobSkills:         mobSkills,

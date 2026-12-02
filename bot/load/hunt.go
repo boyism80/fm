@@ -161,7 +161,7 @@ func (e *huntExec) limits(a *BotActor) (status, bool) {
 	if v, ok := e.act.Until["projectiles"]; ok && float64(a.projectiles()) < v {
 		return status{kind: done}, true
 	}
-	if v, ok := e.act.Until["free_slots"]; ok && float64(a.freeSlots(constant.InventoryTypeETC)) < v {
+	if v, ok := e.act.Until["free_slots"]; ok && float64(min(a.freeSlots(constant.InventoryTypeEquipment), a.freeSlots(constant.InventoryTypeETC))) < v {
 		return status{kind: done}, true
 	}
 	return status{}, false
@@ -268,15 +268,20 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 	pairs := make([]dto.AttackPair, 0, len(targets))
 	for _, oid := range targets {
 		model := a.wz.Monsters[a.b.Mobs[oid].MobId]
+		lo, hi := s.physicalAim(model)
+		if magic {
+			lo, hi = s.magicAim(model)
+		}
 		damages := make([]dto.DamagePair, hits)
 		for i := range damages {
 			switch {
 			case skill == healSkill:
 				damages[i].Damage = s.heal(a, model, data, len(targets))
+			case a.roll(lo, hi) < avoid(model):
 			case magic:
-				damages[i].Damage = s.magic(a, model, data, a.wz.Skills[skill].ElemAttr)
+				damages[i].Damage = uint32(s.magic(model, data, a.wz.Skills[skill].ElemAttr, a.roll))
 			default:
-				damages[i].Damage = s.physical(a, model, data)
+				damages[i].Damage = uint32(s.physical(a, model, skill, a.roll))
 			}
 		}
 		pairs = append(pairs, dto.AttackPair{OID: oid, DamagePairs: damages})
@@ -303,6 +308,8 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 		return failWith("SEND")
 	}
 	a.metrics.add(&a.metrics.Attacks, 1)
+	a.struck(targets)
+	a.mobs.hit(pairs)
 	e.nextSwing = a.now.Add(a.actionDelay(skill, s))
 	return status{kind: running}
 }
@@ -417,6 +424,21 @@ func (a *BotActor) projectiles() int {
 	return total
 }
 
+// projectileRoom is how many more the shop's recharge can put in the slots of what the weapon fires.
+func (a *BotActor) projectileRoom() int {
+	wt := a.stats().weaponType
+	room := 0
+	for _, item := range a.b.Items[constant.InventoryTypeConsume] {
+		if !projectileFor(wt, item.ItemID) {
+			continue
+		}
+		if model := a.wz.Items[item.ItemID]; model != nil {
+			room += max(int(model.GetCapacity())-int(item.Count), 0)
+		}
+	}
+	return room
+}
+
 func projectileFor(weaponType int, itemID uint32) bool {
 	switch weaponType {
 	case 45:
@@ -495,9 +517,10 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16]) (uint32, types.Point
 }
 
 func (e *huntExec) receive(a *BotActor, pkt any) {
-	if _, ok := pkt.(*response.DieMob); ok {
-		e.lastKill, e.laps = a.now, 0
-		a.metrics.add(&a.metrics.Kills, 1)
+	if p, ok := pkt.(*response.DieMob); ok {
+		if _, mine := a.progress.struck[p.OID]; mine {
+			e.lastKill, e.laps = a.now, 0
+		}
 	}
 }
 

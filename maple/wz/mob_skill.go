@@ -9,10 +9,11 @@ import (
 )
 
 type MobSkillSlot struct {
-	Slot    int
-	SkillID uint32
-	Level   uint8
-	Action  int
+	Slot     int
+	SkillID  uint32
+	Level    uint8
+	Action   int
+	Duration int
 }
 
 type MobAttack struct {
@@ -29,6 +30,7 @@ type MobAttack struct {
 	RangeR       int
 	RangeBounds  types.Rect[int32]
 	HasRange     bool
+	Duration     int
 }
 
 type MobSkillLevelData struct {
@@ -140,6 +142,9 @@ func parseMobAttacks(root node) []MobAttack {
 		attack := parseMobAttackInfo(index, info)
 		if attack == nil {
 			continue
+		}
+		for _, frame := range ch.Canvases {
+			attack.Duration += frame.Int("delay", 0)
 		}
 		out = append(out, *attack)
 	}

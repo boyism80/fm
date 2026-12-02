@@ -390,7 +390,8 @@ func (g *routeMap) actions(n int) []moveAction {
 }
 
 // try carries out act on walkers standing at its start and a few pixels to either side, since the bot stops a
-// little off where it walks to; the edge holds only when all of them end on the same chain or rope.
+// little off where it walks to; the edge holds only when all of them end on the same chain or rope. A run jump
+// leaves where the running bot passes its takeoff, wherever it started, so the takeoff stays.
 func (g *routeMap) try(n int, act moveAction) (moveEdge, bool) {
 	node := g.nodes[n]
 	var edge moveEdge
@@ -405,7 +406,6 @@ func (g *routeMap) try(n int, act moveAction) (moveEdge, bool) {
 		} else {
 			span := g.chains[node.chain]
 			at.x = min(max(at.x+off, span.left), span.right)
-			at.takeoff = min(max(at.takeoff+off, span.left), span.right)
 			fh, ok := g.footholdAt(node.chain, at.x)
 			if !ok {
 				return moveEdge{}, false

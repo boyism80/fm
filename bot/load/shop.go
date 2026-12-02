@@ -7,21 +7,18 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
-	"github.com/boyism80/fm/types"
 )
 
-// A player clicks an NPC from this close.
-const npcReach = 100
-
-// shopExec walks to the shop NPC, opens the shop, recharges every throwing star or bullet slot, buys what the
-// brain asked for, and closes the shop. Each transaction waits for the server's confirm, as the client does.
+// shopExec walks to the shop NPC, opens the shop, and either sells the loot (etc items and equipment not worn)
+// or recharges every throwing star or bullet slot and buys what the brain asked for, then closes the shop. Each transaction waits for the server's confirm, as the client does.
 type shopExec struct {
-	act     *Action
-	walk    *moveExec
-	clicked time.Time
-	shop    *wz.Shop
-	queue   []request.ShopTransaction
-	sentAt  time.Time
+	act       *Action
+	approach  npcApproach
+	clicked   time.Time
+	shop      *wz.Shop
+	queue     []request.ShopTransaction
+	sentAt    time.Time
+	confirmed int
 }
 
 func newShopExec(a *BotActor, act *Action) *shopExec {
@@ -29,23 +26,9 @@ func newShopExec(a *BotActor, act *Action) *shopExec {
 }
 
 func (e *shopExec) tick(a *BotActor) status {
-	oid, ok := a.b.FindNPC(e.act.NPC)
-	if !ok {
-		return failWith("NO_NPC")
-	}
-	npc := a.b.NPCs[oid]
-	me, _ := a.b.Position(a.wz)
-
 	if e.clicked.IsZero() {
-		if absDiff(me.X, npc.Position.X) > npcReach || absDiff(me.Y, npc.Cy) > 60 {
-			if e.walk == nil {
-				e.walk = newMoveExec(a, types.Point[int16]{X: npc.Position.X, Y: npc.Cy})
-			}
-			st := e.walk.tick(a)
-			if st.kind == done {
-				e.walk = nil
-				return status{kind: running}
-			}
+		oid, st, near := e.approach.tick(a, e.act.NPC)
+		if !near {
 			return st
 		}
 		if err := a.b.Send(&request.NpcClick{OID: oid}); err != nil {
@@ -71,6 +54,9 @@ func (e *shopExec) tick(a *BotActor) status {
 	}
 	if len(e.queue) == 0 {
 		e.close(a)
+		if e.confirmed == 0 {
+			return failWith("NOTHING_TO_TRADE")
+		}
 		return status{kind: done}
 	}
 	tx := e.queue[0]
@@ -82,8 +68,24 @@ func (e *shopExec) tick(a *BotActor) status {
 	return status{kind: running}
 }
 
-// plan lists the transactions once the shop is open: recharges first, then the purchase in slot-sized lots.
+// plan lists the transactions once the shop is open: the loot to sell, or recharges first and then the purchase
+// in slot-sized lots.
 func (e *shopExec) plan(a *BotActor) {
+	if e.act.Kind == "sell" {
+		for _, t := range []constant.InventoryType{constant.InventoryTypeEquipment, constant.InventoryTypeETC} {
+			for slot, item := range a.b.Items[t] {
+				model := a.wz.Items[item.ItemID]
+				if slot <= 0 || model == nil || model.GetPrice() <= 0 {
+					continue
+				}
+				if model.GetTraits()&(constant.ItemTraitQuest|constant.ItemTraitNotSale) != 0 {
+					continue
+				}
+				e.queue = append(e.queue, &request.SellTransaction{Slot: slot, ItemID: item.ItemID, Quantity: max(item.Count, 1)})
+			}
+		}
+		return
+	}
 	wt := a.stats().weaponType
 	if wt == 47 || wt == 49 {
 		for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
@@ -131,7 +133,12 @@ func (e *shopExec) receive(a *BotActor, pkt any) {
 		e.plan(a)
 	case *response.ConfirmShopTransaction:
 		e.sentAt = time.Time{}
-		a.metrics.add(&a.metrics.Purchases, 1)
+		e.confirmed++
+		if e.act.Kind == "sell" {
+			a.metrics.add(&a.metrics.Sales, 1)
+		} else {
+			a.metrics.add(&a.metrics.Purchases, 1)
+		}
 	}
 }
 
@@ -139,7 +146,5 @@ func (e *shopExec) stop(a *BotActor) {
 	if e.shop != nil {
 		e.close(a)
 	}
-	if e.walk != nil {
-		e.walk.stop(a)
-	}
+	e.approach.stop(a)
 }

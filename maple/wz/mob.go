@@ -20,6 +20,7 @@ type Mob struct {
 	MaxMP                 int
 	MPRecovery            int
 	Speed                 int16
+	FlySpeed              int16
 	PADamage              int
 	PDDamage              int
 	MADamage              int
@@ -62,4 +63,5 @@ type Mob struct {
 	Point                 int
 
 	Mobile bool
+	Fly    bool
 }

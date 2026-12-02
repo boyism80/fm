@@ -4,8 +4,10 @@ import (
 	"time"
 
 	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
+	"github.com/boyism80/fm/types"
 )
 
 // The client gives a hit this long before the next one lands (sub_7ADF5D sets +0x16D4 to 1500).
@@ -18,10 +20,18 @@ const regenInterval = 10 * time.Second
 // regenerating while it stands.
 type body struct {
 	a          *BotActor
+	blows      []blow
 	invincible time.Time
 	hpRegenAt  time.Time
 	mpRegenAt  time.Time
 	dead       bool
+}
+
+// blow is a mob attack under way that lands at a moment, on the character if it still stands in its range.
+type blow struct {
+	oid    uint32
+	attack *wz.MobAttack
+	lands  time.Time
 }
 
 func newBody(a *BotActor) *body {
@@ -30,10 +40,28 @@ func newBody(a *BotActor) *body {
 
 func (bd *body) warped() {
 	bd.invincible = time.Time{}
+	bd.blows = nil
+}
+
+// struckBy remembers a mob attack that started, to judge when it lands as the client does on its hit frame.
+func (bd *body) struckBy(oid uint32, attack *wz.MobAttack, lands time.Time) {
+	bd.blows = append(bd.blows, blow{oid: oid, attack: attack, lands: lands})
 }
 
 func (bd *body) receive(pkt any) {
 	switch p := pkt.(type) {
+	case *response.MoveMob:
+		mob, ok := bd.a.b.Mobs[p.OID]
+		if !ok || p.CenterSplit < 0 {
+			return
+		}
+		model := bd.a.wz.Monsters[mob.MobId]
+		if model == nil {
+			return
+		}
+		if at := model.Attack(int(p.CenterSplit>>1) - mobAttackAction); at != nil {
+			bd.struckBy(p.OID, at, bd.a.now.Add(time.Duration(at.AttackAfter)*time.Millisecond))
+		}
 	case *response.UpdateStats:
 		if _, ok := p.Stats[constant.StatHP]; !ok {
 			return
@@ -53,6 +81,7 @@ func (bd *body) tick() {
 	if bd.dead || bd.a.b.HP == 0 {
 		return
 	}
+	bd.land()
 	bd.touch()
 	bd.regenerate()
 }
@@ -77,7 +106,7 @@ func (bd *body) touch() {
 			continue
 		}
 		bd.invincible = a.now.Add(invincibleAfterHit)
-		damage := a.stats().touchDamage(a, model)
+		damage := a.stats().mobHit(a, model, nil)
 		var dir uint8
 		if dx < 0 {
 			dir = 1
@@ -96,6 +125,54 @@ func (bd *body) touch() {
 		}
 		return
 	}
+}
+
+// land reports the mob attacks whose moment came while the character stands in their range and is not
+// invincible from the last hit; the others missed it.
+func (bd *body) land() {
+	a := bd.a
+	me, ok := a.b.Position(a.wz)
+	if !ok {
+		return
+	}
+	left := bd.blows[:0]
+	for _, bl := range bd.blows {
+		if a.now.Before(bl.lands) {
+			left = append(left, bl)
+			continue
+		}
+		mob, ok := a.b.Mobs[bl.oid]
+		if !ok || a.now.Before(bd.invincible) {
+			continue
+		}
+		pos := types.Point[int16]{X: mob.Position.X, Y: mob.Position.Y}
+		if !covers(bl.attack, pos, me, mob.Stance%2 == 1) {
+			continue
+		}
+		model := a.wz.Monsters[mob.MobId]
+		if model == nil {
+			continue
+		}
+		bd.invincible = a.now.Add(invincibleAfterHit)
+		damage := a.stats().mobHit(a, model, bl.attack)
+		var dir uint8
+		if me.X < pos.X {
+			dir = 1
+		}
+		_ = a.b.Send(&request.Damaged{
+			UpdateTick: uint32(a.now.UnixMilli()),
+			Type:       constant.IncomingHitType(bl.attack.Index - 1),
+			Damage:     int32(damage),
+			MobID:      mob.MobId,
+			OID:        bl.oid,
+			Direction:  dir,
+		})
+		a.metrics.add(&a.metrics.AttackHits, 1)
+		if damage > 0 {
+			a.event("hit")
+		}
+	}
+	bd.blows = left
 }
 
 func (bd *body) regenerate() {

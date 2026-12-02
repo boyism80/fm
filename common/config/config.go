@@ -296,6 +296,7 @@ type BotLoad struct {
 	SpawnPerSecond float64      `yaml:"spawn_per_second"`
 	DurationSec    int          `yaml:"duration_sec"`
 	BrainDir       string       `yaml:"brain_dir"`
+	Variant        string       `yaml:"variant"`
 	Profiles       []BotProfile `yaml:"profiles"`
 }
 
