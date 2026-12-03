@@ -49,7 +49,8 @@ func (m *Map) initPortals() {
 			script: cp.ScriptName,
 		}
 		m.portals[id] = p
-		if cp.Name != "" {
+		// Several portals may share a name (spawn points); the original server takes the one of the lowest id.
+		if old, ok := m.portalsByName[cp.Name]; cp.Name != "" && (!ok || id < old.wz.ID) {
 			m.portalsByName[cp.Name] = p
 		}
 	}
