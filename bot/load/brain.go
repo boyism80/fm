@@ -370,6 +370,16 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 		}
 	}
 	s.RawSetString("items", items)
+	// What the loot the bot carries sells for: its etc items and the equipment it does not wear.
+	loot := 0
+	for _, tab := range []constant.InventoryType{constant.InventoryTypeETC, constant.InventoryTypeEquipment} {
+		for slot, it := range b.Items[tab] {
+			if model := a.wz.Items[it.ItemID]; slot > 0 && model != nil {
+				loot += int(model.GetPrice()) * int(it.Count)
+			}
+		}
+	}
+	set(s, "loot", float64(loot))
 
 	skills := L.NewTable()
 	for id, lv := range b.Skills {

@@ -39,6 +39,7 @@ local RALLY_REACH = RALLY.reach
 local TAXI_TALK = 5    -- seconds the talk with a taxi driver takes
 local TAXI_FARE = 1200 -- the dearest fare of a town taxi
 local SCROLL_USE = 1   -- seconds reading a return scroll and the warp take
+local MESO_RATE = 5    -- meso a second a bot earns hunting before its own trips tell (measured 2026-12-03)
 -- Ships a player knows: who sells the ticket (and which line of its list), who lets the bot board, the tickets
 -- below and from level 30, and where the ship lands.
 local FERRIES = {
@@ -61,6 +62,8 @@ deaths = {}                                      -- map -> deaths there that sho
 supply = { hp = 40, mp = 40, projectiles = 800 } -- how much it carries out, raised when it dies short of potions
 aboard = nil                                     -- the ship the bot boarded, and since when
 out_since = nil                                  -- when the bot last started hunting on what it bought in town
+out_worth = nil                                  -- what its meso and loot were worth then
+earned = { worth = 0, seconds = 0 }              -- the meso and loot it gained hunting and the seconds it hunted
 
 local function ratio(a, b)
     if b <= 0 then
@@ -152,6 +155,24 @@ local function attacks(s, g)
     return ids
 end
 
+-- A trip out ends, by coming back to town or by dying: the meso it picked up and what its loot sells for count
+-- toward what it earns.
+local function end_trip(s)
+    if out_since ~= nil then
+        earned.worth = earned.worth + s.meso + s.loot - out_worth
+        earned.seconds = earned.seconds + os.time() - out_since
+    end
+    out_since, out_worth = nil, nil
+end
+
+-- Meso a second the bot earns hunting: what a fare or a scroll costs it in time.
+local function meso_rate()
+    if earned.seconds == 0 then
+        return MESO_RATE
+    end
+    return earned.worth / earned.seconds
+end
+
 -- The taxi the bot can take from map `from` to the town of map `to`, with the ride: a taxi drives only on its own
 -- land, the bot pays the fare, and a ride that failed lately waits.
 local function cab_to(s, from, to, dest_town)
@@ -173,9 +194,10 @@ end
 
 -- How long the way from map `from` to map `to` takes, and how the bot goes there: by walking; by a taxi, through
 -- the walk to the driver, the talk, and the walk from the town it drops the bot in; or by a return scroll the bot
--- carries, read where it stands, and the walk from the scroll's town. Nil means walking.
+-- carries, read where it stands, and the walk from the scroll's town. Nil means walking. A fare or a scroll costs
+-- the seconds the bot hunts to earn its price.
 local function trip(s, from, to, dest_town)
-    local best, how = walk_time(from, to), nil
+    local best, how, rate = walk_time(from, to), nil, meso_rate()
     local function consider(seconds, means)
         if seconds ~= nil and (best == nil or seconds < best) then
             best, how = seconds, means
@@ -185,7 +207,7 @@ local function trip(s, from, to, dest_town)
     if cab ~= nil then
         local to_cab, from_town = walk_time(from, cab.map), walk_time(dest_town, to)
         if to_cab ~= nil and from_town ~= nil then
-            consider(to_cab + TAXI_TALK + from_town, { cab = cab })
+            consider(to_cab + TAXI_TALK + from_town + TAXI_FARE / rate, { cab = cab })
         end
     end
     if from == s.map then
@@ -194,7 +216,7 @@ local function trip(s, from, to, dest_town)
             if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
                 local after = walk_time(town, to)
                 if after ~= nil then
-                    consider(SCROLL_USE + after, { scroll = id })
+                    consider(SCROLL_USE + item(id).price / rate + after, { scroll = id })
                 end
             end
         end
@@ -653,7 +675,7 @@ end
 -- potions that fast is not worth the supply). Running out after a long trip means carrying more next time.
 local function review_death(s)
     local lasted = out_since ~= nil and os.time() - out_since or nil
-    out_since = nil
+    end_trip(s)
     local left = potion_count(s, "hp")
     if left > 5 or (lasted ~= nil and lasted < SHORT_TRIP) then
         if s.party ~= nil then
@@ -810,7 +832,7 @@ function decide(s)
     if town == nil then
         errand = nil
     else
-        out_since = nil
+        end_trip(s)
         local act, via = errands(s, town)
         if act ~= nil then
             return act, via
@@ -829,7 +851,9 @@ function decide(s)
     if s.events.empty then
         log("ground " .. ground.map .. " empty")
     end
-    out_since = out_since or os.time()
+    if out_since == nil then
+        out_since, out_worth = os.time(), s.meso + s.loot
+    end
     local lo, hi = zone(ground.map, s.party_index, s.party_size)
     local limits = { hp = 0.5, free_slots = 2 }
     if potion_count(s, "mp") > 0 then
