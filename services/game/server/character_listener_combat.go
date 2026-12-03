@@ -177,9 +177,10 @@ func (l *CharacterListenerImpl) OnDebuffRemoved(ch *game.Character, flags []cons
 
 func (l *CharacterListenerImpl) OnUpdateSkill(ch *game.Character, skillID uint32, level int32, masterLevel int32) {
 	ch.Send(&response.UpdateSkills{
-		SkillID:     skillID,
-		Level:       level,
-		MasterLevel: masterLevel,
+		UnlockAction: true,
+		SkillID:      skillID,
+		Level:        level,
+		MasterLevel:  masterLevel,
 	}, types.SEND_POLICY_ENCRYPT)
 }
 

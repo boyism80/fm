@@ -206,6 +206,10 @@ func (a *BotActor) receive(msg *packetReceived) {
 		if p.UnlockAction {
 			a.locked = false
 		}
+	case *response.UpdateSkills:
+		if p.UnlockAction {
+			a.locked = false
+		}
 	}
 	a.receiveParty(pkt)
 	a.mobs.receive(pkt)

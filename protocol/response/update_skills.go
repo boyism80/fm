@@ -5,9 +5,10 @@ import (
 )
 
 type UpdateSkills struct {
-	SkillID     uint32
-	Level       int32
-	MasterLevel int32
+	UnlockAction bool
+	SkillID      uint32
+	Level        int32
+	MasterLevel  int32
 }
 
 func (p *UpdateSkills) Opcode() uint16 {
@@ -15,7 +16,7 @@ func (p *UpdateSkills) Opcode() uint16 {
 }
 
 func (p *UpdateSkills) Serialize(writer *stream.StreamWriter) error {
-	writer.WriteU8(1)
+	writer.WriteBoolean(p.UnlockAction)
 	writer.WriteU16(1)
 	writer.WriteU32(p.SkillID)
 	writer.WriteU32(uint32(p.Level))
@@ -25,7 +26,7 @@ func (p *UpdateSkills) Serialize(writer *stream.StreamWriter) error {
 }
 
 func (p *UpdateSkills) Deserialize(reader *stream.StreamReader) {
-	reader.ReadU8()
+	p.UnlockAction = reader.ReadBool()
 	reader.ReadU16()
 	p.SkillID = reader.ReadU32()
 	p.Level = int32(reader.ReadU32())
