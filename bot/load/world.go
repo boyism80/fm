@@ -61,12 +61,14 @@ type taxi struct {
 // fareRow is a row of a taxi script's routes: { map, fare, beginner fare }.
 var fareRow = regexp.MustCompile(`\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}`)
 
-// World is what every bot knows of the game before playing: hunting grounds, towns and their shops, return
-// scrolls, and the portal ways between maps. It is built once from WZ and only read afterwards.
+// World is what every bot knows of the game before playing: hunting grounds, towns and their shops, the lowest price
+// a shop sells each item for, return scrolls, and the portal ways between maps. It is built once from WZ and the
+// scripts and only read afterwards.
 type World struct {
 	wz      *wz.Resources
 	grounds []ground
 	shops   map[uint32][]shop
+	prices  map[uint32]int
 	taxis   map[uint32]taxi
 	npcs    map[uint32]uint32
 	towns   map[uint32]uint32
@@ -98,7 +100,7 @@ type routeStep struct {
 }
 
 func NewWorld(resources *wz.Resources, scripts string) *World {
-	w := &World{wz: resources, shops: make(map[uint32][]shop), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
+	w := &World{wz: resources, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
@@ -171,6 +173,9 @@ func (w *World) collectShops(town uint32) {
 			sh := shop{npc: s.NpcID, mapID: cur, items: make(map[uint32]int, len(s.Items))}
 			for _, it := range s.Items {
 				sh.items[it.ItemID] = it.Price
+				if old, ok := w.prices[it.ItemID]; it.Price > 0 && (!ok || it.Price < old) {
+					w.prices[it.ItemID] = it.Price
+				}
 			}
 			w.shops[town] = append(w.shops[town], sh)
 		}

@@ -131,6 +131,15 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(t)
 		return 1
 	}))
+	L.SetGlobal("price", L.NewFunction(func(L *lua.LState) int {
+		price, ok := w.prices[uint32(L.CheckInt(1))]
+		if !ok {
+			L.Push(lua.LNil)
+			return 1
+		}
+		L.Push(lua.LNumber(price))
+		return 1
+	}))
 	L.SetGlobal("taxi", L.NewFunction(func(L *lua.LState) int {
 		t, ok := w.rideFrom(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)))
 		if !ok {
