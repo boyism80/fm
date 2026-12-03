@@ -112,6 +112,7 @@ var decoders = func() []decoder {
 		newDecoder[response.Ping](nil),
 		newDecoder[response.Warp](func(body []byte) bool { return len(body) > 5 && body[5] == 0 }),
 		newDecoder[response.FieldRelocate](nil),
+		newDecoder[response.ShipState](nil),
 		newDecoder[response.LieDetectorQuestion](func(body []byte) bool {
 			return len(body) > 0 && pconst.LieDetectorResult(body[0]) == pconst.LieDetectorResultQuestion
 		}),

@@ -10,6 +10,7 @@ import (
 
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/types"
 	lua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
@@ -348,6 +349,7 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	s.RawSetString("ranged", lua.LBool(a.ranged()))
 	s.RawSetString("soul_arrow", lua.LBool(a.soulArrow()))
 	s.RawSetString("dead", lua.LBool(b.HP == 0))
+	s.RawSetString("docked", lua.LBool(b.Ship == response.ShipStateDocked))
 	size := 1
 	if a.crew != nil {
 		size = a.crew.size

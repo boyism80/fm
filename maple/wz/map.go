@@ -69,6 +69,7 @@ var moveBlockedMapRanges = [][2]uint32{
 type FieldType int
 
 const (
+	FieldTypeContiMove             FieldType = 2
 	FieldTypeCoconut               FieldType = 4
 	FieldTypeMonsterCarnival       FieldType = 10
 	FieldTypeMonsterCarnivalRevive FieldType = 11
@@ -91,6 +92,7 @@ type Map struct {
 	OnUserEnter      string
 	FieldLimit       constant.FieldLimit
 	FieldType        FieldType
+	ShipKind         int // shipObj/shipKind of a ship field: 0 at a station, 1 on board
 
 	Continent         uint32
 	FreeMarket        bool

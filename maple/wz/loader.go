@@ -1100,6 +1100,9 @@ func loadMaps(path string, mapId uint32) (*Map, error) {
 	if root.find("clock") != nil {
 		model.HasClock = true
 	}
+	if ship := root.find("shipObj"); ship != nil {
+		model.ShipKind = ship.Int("shipKind", 0)
+	}
 
 	portals := root.find("portal")
 	if portals != nil {

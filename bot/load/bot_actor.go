@@ -10,6 +10,7 @@ import (
 	"github.com/boyism80/fm/bot/conn"
 	"github.com/boyism80/fm/common/config"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
 	lua "github.com/yuin/gopher-lua"
 )
@@ -191,6 +192,10 @@ func (a *BotActor) receive(msg *packetReceived) {
 		a.mobs.clear()
 		a.body.warped()
 		a.locked = false
+		// A ship field asks the state of its ship as it starts (0x50B83B), and shows the ship from the answer.
+		if m := a.wz.Maps[a.b.Map]; m != nil && m.FieldType == wz.FieldTypeContiMove && m.ShipKind <= 1 {
+			_ = a.b.Send(&request.ShipObject{MapID: a.b.Map, Kind: uint8(m.ShipKind)})
+		}
 		a.event("warp")
 	case *response.InventoryOperation:
 		if p.FromDrop {

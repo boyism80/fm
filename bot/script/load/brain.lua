@@ -442,6 +442,10 @@ local function voyage(s, to, why)
         return step, via .. ".walk"
     end
     if talk.npc == f.boarder then
+        -- A player boards when the station shows the ship in, not on the clerk's word that it is not.
+        if not s.docked then
+            return { kind = "hold" }, via .. ".dock"
+        end
         aboard = { ferry = f, station = at, since = os.time() }
     end
     return talk, via

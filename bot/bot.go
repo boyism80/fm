@@ -36,6 +36,7 @@ type Bot struct {
 	Gen            int
 	Map            uint32
 	FieldKey       uint8
+	Ship           uint16 // the ship state the field last showed (response.ShipState*), 0 before it shows one
 	Spawn          uint8
 	Moved          *types.Point[int16]
 	Stance         uint8
@@ -256,8 +257,10 @@ func (b *Bot) Update(pkt any) {
 		if p.Result == pconst.TeleportStoneResultList {
 			b.Stones[p.VIP] = p.Maps
 		}
+	case *response.ShipState:
+		b.Ship = p.State
 	case *response.Warp:
-		b.FieldKey = p.FieldKey
+		b.FieldKey, b.Ship = p.FieldKey, 0
 		if p.Character != nil {
 			b.Map, b.Spawn, b.HP = p.Character.Map, p.Character.SpawnPoint, p.Character.Hp
 		}
