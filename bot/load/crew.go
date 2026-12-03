@@ -18,12 +18,14 @@ const partyRetry = 5 * time.Second
 const rallyLimit = 15 * time.Second
 
 // crew is what the bots of one party share as players share it by talking: who is in, where each one is, the
-// ground the leader chose, and a call to gather for party buffs. Each bot actor writes only its own mate.
+// ground the leader chose, the maps members found too hard, and a call to gather for party buffs. Each bot actor
+// writes only its own mate.
 type crew struct {
 	mu      sync.Mutex
 	size    int
 	partyID uint32
 	ground  uint32
+	hard    map[uint32]int
 	mates   map[int]*mate
 	rally   *rally
 }
@@ -48,7 +50,7 @@ type rally struct {
 }
 
 func newCrew(size int) *crew {
-	return &crew{size: size, mates: make(map[int]*mate)}
+	return &crew{size: size, hard: make(map[uint32]int), mates: make(map[int]*mate)}
 }
 
 // partyStep plays the party window of the client: the leader creates the party and invites each mate once it is
@@ -136,6 +138,11 @@ func (a *BotActor) partyTable(L *lua.LState) lua.LValue {
 	t := L.NewTable()
 	t.RawSetString("leader", lua.LBool(a.member == 0))
 	t.RawSetString("ground", lua.LNumber(c.ground))
+	hard := L.NewTable()
+	for mapID, n := range c.hard {
+		hard.RawSetInt(int(mapID), lua.LNumber(n))
+	}
+	t.RawSetString("hard", hard)
 	t.RawSetString("joined", lua.LBool(c.mates[a.member] != nil && c.mates[a.member].joined))
 	mates := L.NewTable()
 	for i, m := range c.mates {
@@ -164,8 +171,17 @@ func (a *BotActor) partyTable(L *lua.LState) lua.LValue {
 	return t
 }
 
-// partyCalls are what the brain may tell its party: the ground to hunt, and a call to gather or its end.
+// partyCalls are what the brain may tell its party: the ground to hunt, a map found too hard, and a call to gather
+// or its end.
 func (a *BotActor) partyCalls(L *lua.LState) {
+	L.SetGlobal("tell_hard", L.NewFunction(func(L *lua.LState) int {
+		if a.crew != nil {
+			a.crew.mu.Lock()
+			a.crew.hard[uint32(L.CheckInt(1))]++
+			a.crew.mu.Unlock()
+		}
+		return 0
+	}))
 	L.SetGlobal("lead_to", L.NewFunction(func(L *lua.LState) int {
 		if a.crew != nil {
 			a.crew.mu.Lock()

@@ -668,7 +668,13 @@ func (w *walker) moveTo(target types.Point[int16]) bool {
 		}
 		switch here := w.g.nodes[w.node()]; {
 		case end.chain >= 0 && here.chain == end.chain:
-			return w.walkTo(tx) && w.settle()
+			if !w.walkTo(tx) {
+				return false
+			}
+			if w.fh != 0 {
+				return w.settle()
+			}
+			continue
 		case end.chain < 0 && w.rope == end.rope.ID:
 			return w.climbTo(ty) && w.settle()
 		}
@@ -753,6 +759,11 @@ func (w *walker) do(act moveAction) bool {
 	default:
 		if !w.walkTo(act.x) {
 			return false
+		}
+		// Speed the bot landed with can carry it off the floor before it gets there, as it does a player; it lands
+		// and the route is searched again from there.
+		if w.fh == 0 {
+			return w.land()
 		}
 	}
 
@@ -841,16 +852,21 @@ func (w *walker) node() int {
 	return -1
 }
 
-// walkTo walks along the chain to x and stops there. A conveyor never lets the bot stand still, so on one it only
-// needs to be at x.
+// walkTo walks along the chain to x and stops there, or stops early once it leaves the floor; it reports false once
+// the walk runs out of time. A conveyor never lets the bot stand still, so on one it only needs to be at x.
 func (w *walker) walkTo(x float64) bool {
 	for math.Abs(x-w.x) > 2 || w.speed != 0 && w.g.footholds[w.fh].Force == 0 {
 		if w.fh == 0 {
-			return false
+			return true
 		}
+		// The key is let go once holding it this tick would leave the bot stopping past x: judged before the push,
+		// the bot overshoots a short walk and swings around x until its time runs out.
 		dir := cmp.Compare(x-w.x, 0)
-		stop := w.speed * w.speed / (2 * w.g.walkDrag() / shoeMass)
-		if math.Abs(x-w.x) <= 2 || cmp.Compare(w.speed, 0) == dir && math.Abs(x-w.x) <= stop {
+		force, limit := w.g.walkPower()
+		const t = moveTick / 1000.0
+		next := min(max(w.speed+float64(dir)*force/shoeMass*t, -limit), limit)
+		stop := w.x + (w.speed+next)/2*t + math.Copysign(next*next/(2*w.g.walkDrag()/shoeMass), next)
+		if math.Abs(x-w.x) <= 2 || float64(dir)*(stop-x) > 2 {
 			dir = 0
 		}
 		if !w.step(dir, 0, false) {
@@ -991,10 +1007,7 @@ func (w *walker) hold(rope wz.LadderRope) {
 func (w *walker) walk(input int) {
 	const t = moveTick / 1000.0
 	fh := w.g.footholds[w.fh]
-	force, limit := walkForce*w.g.fs, walkSpeed*w.g.speed
-	if w.g.swim {
-		force, limit = force*swimSpeedDec, limit*swimSpeedDec
-	}
+	force, limit := w.g.walkPower()
 	push := float64(input) * force
 	if conveyor := math.Abs(math.Trunc(fh.Force)); conveyor > 0 {
 		switch {
@@ -1154,6 +1167,15 @@ func (w *walker) swim(input, vertical int) (float64, float64) {
 func (g *routeMap) reach() float64 {
 	rise := jumpSpeed * g.jump
 	return rise*rise/(2*gravityAcc) + 13
+}
+
+// walkPower is the push of the arrow key on a floor of the map and the walking speed it reaches.
+func (g *routeMap) walkPower() (float64, float64) {
+	force, limit := walkForce*g.fs, walkSpeed*g.speed
+	if g.swim {
+		return force * swimSpeedDec, limit * swimSpeedDec
+	}
+	return force, limit
 }
 
 // walkDrag is the friction of walking: the map's fs within the physics limits, halved when below 1.

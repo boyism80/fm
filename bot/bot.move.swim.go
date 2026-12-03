@@ -31,7 +31,13 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 	for w.spent <= w.limit {
 		switch {
 		case end.chain >= 0 && w.fh != 0 && w.g.chainOf[w.fh] == end.chain:
-			return w.walkTo(tx) && w.settle()
+			if !w.walkTo(tx) {
+				return false
+			}
+			if w.fh != 0 {
+				return w.settle()
+			}
+			continue
 		case end.chain < 0 && w.rope == end.rope.ID:
 			return w.climbTo(ty) && w.settle()
 		case w.rope != 0:

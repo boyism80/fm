@@ -90,6 +90,20 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(t)
 		return 1
 	}))
+	L.SetGlobal("walk_time", L.NewFunction(func(L *lua.LState) int {
+		from, to := uint32(L.CheckInt(1)), uint32(L.CheckInt(2))
+		start := w.arrival(from, "sp")
+		if from == a.b.Map {
+			start, _ = a.b.Position(w.wz)
+		}
+		d, ok := w.walkTime(a.b, from, start, to)
+		if !ok {
+			L.Push(lua.LNil)
+			return 1
+		}
+		L.Push(lua.LNumber(d.Seconds()))
+		return 1
+	}))
 	L.SetGlobal("route", L.NewFunction(func(L *lua.LState) int {
 		step, ok := w.route(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)))
 		if !ok {
@@ -242,6 +256,7 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	t.RawSetString("attack_count", lua.LNumber(d.AttackCount))
 	t.RawSetString("time", lua.LNumber(d.Time.Seconds()))
 	t.RawSetString("attack", lua.LBool(sk.Attack))
+	t.RawSetString("party", lua.LBool(sk.PartyArea))
 	t.RawSetString("elem", lua.LString(sk.ElemAttr))
 	return t
 }

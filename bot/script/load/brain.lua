@@ -1,5 +1,5 @@
 -- Load bot brain: decide(s) picks one action from the snapshot s and returns it with the branch that chose it.
--- Globals are this bot's memory; world queries (grounds, route, shops, scroll_to, item, skill, zone, spot,
+-- Globals are this bot's memory; world queries (grounds, route, walk_time, shops, scroll_to, item, skill, zone, spot,
 -- return_map, blocked, log) come from Go. The tree is documented in docs/bot-brain.ko.md.
 
 local NEAREST_TOWN_SCROLL = 2030000
@@ -26,16 +26,6 @@ local BUFFS = {
 
 local HEAL = 2301002
 
--- Buffs that reach party members standing in the skill's area, so the party gathers before they are cast.
-local PARTY_BUFFS = {
-    [1301007] = true, -- Hyper Body
-    [2101001] = true, -- Meditation (F/P)
-    [2201001] = true, -- Meditation (I/L)
-    [2301004] = true, -- Bless
-    [4101004] = true, -- Haste (claw)
-    [4201003] = true, -- Haste (dagger)
-}
-
 -- How a party buff gathers the party, by the variant under trial (docs/bot-history.ko.md 2026-12-03):
 -- gather waits up to 10 s for mates within 120, wide waits up to 5 s for mates within 250, none casts at once.
 -- none earned the most exp in the 5-minute comparison and is the default.
@@ -46,7 +36,7 @@ local RALLIES = {
 }
 local RALLY = RALLIES[VARIANT] or RALLIES.none
 local RALLY_REACH = RALLY.reach
-local RIDE_STEPS = 12  -- a walk longer than this many portals takes a taxi instead
+local TAXI_TALK = 5    -- seconds the talk with a taxi driver takes
 local TAXI_FARE = 1200 -- the dearest fare of a town taxi
 -- Ships a player knows: who sells the ticket (and which line of its list), who lets the bot board, the tickets
 -- below and from level 30, and where the ship lands.
@@ -54,16 +44,22 @@ local FERRIES = {
     { seller = 1032007, boarder = 1032008, tickets = { 4031044, 4031045 }, min_level = 15, waiting = 101000301, deck = 200090010, cabin = 200090011, dest = 200000100 },
     { seller = 2012000, seller_option = 1, usher = 2012006, usher_option = 1, boarder = 2012001, tickets = { 4031046, 4031047 }, min_level = 0, waiting = 200000112, deck = 200090000, cabin = 200090001, dest = 101000300 },
 }
-local VOYAGE_STEPS = 30   -- a voyage weighs like a walk of this many portals
+-- Seconds from reaching a ship's gate to landing: a ship leaves every 15 minutes, so the bot waits half that on
+-- average, then sails 10 minutes (script/state_machine/Boats.lua).
+local VOYAGE_SECONDS = 450 + 600
+-- Seconds of hunting a ground choice is weighed over: a ground that takes t seconds to reach loses t of them. 20
+-- minutes beat 10 minutes and 0.5 points a portal in the 8-minute comparison (docs/bot-history.ko.md 2026-12-03).
+local HORIZON = 1200
 local VOYAGE_LIMIT = 1500 -- seconds a voyage may take before the bot stops waiting for it
 local SELL_AT = 8         -- free etc or equipment slots below this sell the loot in town
+local SHORT_TRIP = 300    -- seconds; potions that run out sooner than this mean the ground burns them too fast
 
 -- Memory of this bot.
 ground = nil                                     -- the hunting ground it chose
-deaths = {}                                      -- map -> deaths there
+deaths = {}                                      -- map -> deaths there that showed it too hard, when solo
 supply = { hp = 40, mp = 40, projectiles = 800 } -- how much it carries out, raised when it dies short of potions
 aboard = nil                                     -- the ship the bot boarded, and since when
-last_hunt = nil                                  -- map of the last hunt, for the death review
+out_since = nil                                  -- when the bot last started hunting on what it bought in town
 
 local function ratio(a, b)
     if b <= 0 then
@@ -169,6 +165,38 @@ local function cab_to(s, from, to, dest_town)
     return cab, go
 end
 
+-- Where the walk to a ship ends: its boarding clerk, or the usher who takes the bot to the clerk's platform.
+local function ferry_gate(f)
+    return npc_map(f.usher or f.boarder)
+end
+
+-- How long the way from map `from` to map `to` takes, and the taxi when riding is quicker than walking: the walk to
+-- the driver, the talk, and the walk from the town it drops the bot in.
+local function trip(s, from, to, dest_town)
+    local walking = walk_time(from, to)
+    local cab = cab_to(s, from, to, dest_town)
+    if cab == nil then
+        return walking
+    end
+    local to_cab, from_town = walk_time(from, cab.map), walk_time(dest_town, to)
+    if to_cab == nil or from_town == nil then
+        return walking
+    end
+    local riding = to_cab + TAXI_TALK + from_town
+    if walking ~= nil and walking <= riding then
+        return walking
+    end
+    return riding, cab
+end
+
+-- How many deaths showed a map too hard: the bot's own when solo, every member's in a party.
+local function hardness(s, map)
+    if s.party ~= nil then
+        return s.party.hard[map] or 0
+    end
+    return deaths[map] or 0
+end
+
 -- How well the bot does on a ground: the exp its swings earn there against the best ground it could pick (Go
 -- weighs how often its attack lands and how much of a mob's HP it takes), the hits it takes, the element of its
 -- best attack, and the deaths it had there.
@@ -198,25 +226,21 @@ local function score_ground(s, g, top_yield)
             score = score + (g.weak[sk.elem] or 0) * 10 - (g.immune[sk.elem] or 0) * 15
         end
     end
-    score = score - (deaths[g.map] or 0) * 15
-    local from = g.home or s.map
-    local _, steps = route(from, g.map)
-    if g.voyage then
-        steps = VOYAGE_STEPS
-    elseif steps == nil then
-        return nil
+    score = score - hardness(s, g.map) * 15
+    local seconds
+    if g.voyage ~= nil then
+        local to_gate, from_dock = walk_time(s.map, ferry_gate(g.voyage)), walk_time(g.voyage.dest, g.map)
+        if to_gate == nil or from_dock == nil then
+            return nil
+        end
+        seconds = to_gate + VOYAGE_SECONDS + from_dock
     else
-        if cab_to(s, from, g.map, g.town) ~= nil then
-            steps = math.min(steps, RIDE_STEPS)
+        seconds = trip(s, g.home or s.map, g.map, g.town)
+        if seconds == nil then
+            return nil
         end
     end
-    score = score - steps * 0.5
-    return score
-end
-
--- Where the walk to a ship ends: its boarding clerk, or the usher who takes the bot to the clerk's platform.
-local function ferry_gate(f)
-    return npc_map(f.usher or f.boarder)
+    return score - g.yield / top_yield * 30 * math.min(seconds / HORIZON, 1)
 end
 
 -- The ship that takes the bot from where it is toward map `to`, when the walk does not reach it.
@@ -260,7 +284,7 @@ local function candidates(s)
             for _, g in ipairs(grounds(s.level - 15, s.level + 3, f.dest)) do
                 if not seen[g.map] and route(f.dest, g.map) ~= nil then
                     seen[g.map] = true
-                    g.voyage = true
+                    g.voyage = f
                     list[#list + 1] = g
                 end
             end
@@ -282,6 +306,7 @@ local function choose_ground(s)
         end
     end
     if best ~= nil then
+        best.hard = hardness(s, best.map)
         log(string.format("ground %d lv%.1f yield %.2f/%.2f score %.1f", best.map, best.level, best.yield, top_yield,
             best_score))
     end
@@ -316,14 +341,16 @@ local function shopping(s, town)
     for _, stat in ipairs({ "hp", "mp" }) do
         local have = potion_count(s, stat)
         if have < supply[stat] then
-            local best, best_gain = nil, 0
+            -- The potion that restores the most in all for the money left, so carrying more never leaves the bot
+            -- buying nothing.
+            local best, best_total = nil, 0
             for id, entry in pairs(sold) do
                 local it = item(id)
                 if it ~= nil and it.move_to <= 0 then
-                    local gain = it[stat]
                     local other = stat == "hp" and it.mp or it.hp
-                    if gain > best_gain and other == 0 and entry.price * supply[stat] <= budget then
-                        best, best_gain = id, gain
+                    local total = it[stat] * math.min(supply[stat] - have, math.floor(budget / entry.price))
+                    if other == 0 and total > best_total then
+                        best, best_total = id, total
                     end
                 end
             end
@@ -424,8 +451,9 @@ end
 -- scroll when neither leads there.
 local function travel(s, to, why, dest_town)
     dest_town = dest_town or town_of(to)
-    local step, steps = walk(s, to)
-    if step ~= nil and steps > RIDE_STEPS then
+    local step = walk(s, to)
+    local _, cab = trip(s, s.map, to, dest_town)
+    if cab ~= nil then
         local act, via = ride(s, to, dest_town, why)
         if act ~= nil then
             return act, via
@@ -448,18 +476,25 @@ local function travel(s, to, why, dest_town)
     return { kind = "hold" }, why .. ".stuck"
 end
 
--- A death means the ground was too hard or the bot went out short; remember which.
+-- A death means the map was too hard or the bot went out short; remember which. Dying with potions left, or after
+-- the potions bought in town ran out within SHORT_TRIP, marks the map where it died too hard (a ground that burns
+-- potions that fast is not worth the supply). Running out after a long trip means carrying more next time.
 local function review_death(s)
-    if last_hunt == nil then
-        return
-    end
-    if potion_count(s, "hp") > 5 then
-        deaths[last_hunt] = (deaths[last_hunt] or 0) + 1
-        log("died with potions on " .. last_hunt .. ": ground too hard")
-        ground = nil
-    else
+    local lasted = out_since ~= nil and os.time() - out_since or nil
+    out_since = nil
+    local left = potion_count(s, "hp")
+    if left > 5 or (lasted ~= nil and lasted < SHORT_TRIP) then
+        if s.party ~= nil then
+            tell_hard(s.map)
+        else
+            deaths[s.map] = (deaths[s.map] or 0) + 1
+        end
+        log(string.format("died on %d after %ss with %d potions: too hard", s.map, tostring(lasted), left))
+    elseif lasted ~= nil then
         supply.hp = math.min(supply.hp + 30, 300)
-        log("died out of potions: carry " .. supply.hp)
+        log(string.format("died on %d out of potions after %ds: carry %d", s.map, lasted, supply.hp))
+    else
+        log(string.format("died on %d on the way with %d potions", s.map, left))
     end
 end
 
@@ -562,13 +597,13 @@ function decide(s)
         local left = s.buffs[id] or 0
         local sk = skill(id)
         local cast = { kind = "cast", skill = id }
-        if (BUFFS[id] or PARTY_BUFFS[id]) and sk ~= nil and left < 5 and s.mp > sk.mp + 10 and not blocked(cast) then
-            if PARTY_BUFFS[id] then
+        if BUFFS[id] and sk ~= nil and left < 5 and s.mp > sk.mp + 10 and not blocked(cast) then
+            if sk.party then
                 return cast_party_buff(s, id)
             end
             return cast, "buff"
         end
-        if PARTY_BUFFS[id] and left < 5 then
+        if BUFFS[id] and sk ~= nil and sk.party and left < 5 then
             calling = true
         end
     end
@@ -587,7 +622,7 @@ function decide(s)
                 return { kind = "hold" }, "party.unknown_ground"
             end
         end
-    elseif ground == nil or blocked({ kind = "hunt", map = ground.map }) then
+    elseif ground == nil or blocked({ kind = "hunt", map = ground.map }) or hardness(s, ground.map) > ground.hard then
         ground = choose_ground(s)
         if ground == nil then
             return { kind = "hold" }, "no_ground"
@@ -599,6 +634,9 @@ function decide(s)
 
     -- Supplies: shop in the town the bot is in for what is short, walking to the shop's building first.
     local town = town_of(s.map)
+    if town ~= nil then
+        out_since = nil
+    end
     if town ~= nil and (s.free_etc < SELL_AT or s.free_equip < SELL_AT) then
         for _, shop in ipairs(shops(town)) do
             local sell = { kind = "sell", npc = shop.npc }
@@ -669,7 +707,7 @@ function decide(s)
     if s.events.empty then
         log("ground " .. ground.map .. " empty")
     end
-    last_hunt = ground.map
+    out_since = out_since or os.time()
     local lo, hi = zone(ground.map, s.party_index, s.party_size)
     local limits = { hp = 0.5, free_slots = 2 }
     if potion_count(s, "mp") > 0 then

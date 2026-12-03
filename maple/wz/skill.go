@@ -93,6 +93,7 @@ type Skill struct {
 	TimeLimited    bool
 	CombatOrders   bool
 	Charge         bool
+	PartyArea      bool
 	ElemAttr       string
 	MobSkill       bool
 	LevelData      map[int]*SkillLevelData

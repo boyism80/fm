@@ -481,9 +481,9 @@ func (b *Bot) setItem(typ constant.InventoryType, slot int16, item dto.Item) {
 	tab[slot] = entry
 }
 
-// moveStats are the speed and jump the client moves the character with: 100 with the bonus of what it wears and
+// MoveStats are the speed and jump the client moves the character with: 100 with the bonus of what it wears and
 // of its buffs, within the client's limits.
-func (b *Bot) moveStats() (speed, jump int) {
+func (b *Bot) MoveStats() (speed, jump int) {
 	speed, jump = 100, 100
 	for slot, item := range b.Items[constant.InventoryTypeEquipment] {
 		if slot < 0 {
@@ -545,7 +545,7 @@ func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16]) ([]Outbound
 	if !known {
 		return nil, from, false
 	}
-	speed, jump := b.moveStats()
+	speed, jump := b.MoveStats()
 	graph := routeMaps.find(routeKey{mapID: b.Map, speed: speed, jump: jump}, resources.Maps[b.Map])
 	graph.mu.Lock()
 	defer graph.mu.Unlock()
@@ -554,6 +554,23 @@ func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16]) ([]Outbound
 		return nil, from, false
 	}
 	return w.packets, types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, true
+}
+
+// WalkTime is how long the client takes to walk between two points of a map at the base speed and jump, or false
+// where the map leaves no walk there.
+func WalkTime(resources *wz.Resources, mapID uint32, from, to types.Point[int16]) (time.Duration, bool) {
+	m := resources.Maps[mapID]
+	if m == nil {
+		return 0, false
+	}
+	graph := routeMaps.find(routeKey{mapID: mapID, speed: 100, jump: 100}, m)
+	graph.mu.Lock()
+	defer graph.mu.Unlock()
+	w := newWalker(graph, from)
+	if !w.moveTo(to) {
+		return 0, false
+	}
+	return time.Duration(w.spent) * time.Millisecond, true
 }
 
 func (b *Bot) Position(resources *wz.Resources) (types.Point[int16], bool) {

@@ -105,7 +105,9 @@ func (a *BotActor) Receive(ctx actor.Context) {
 	case *entered:
 		a.enter(msg.err)
 	case *packetReceived:
+		start := time.Now()
 		a.receive(msg)
+		a.metrics.spent(&a.metrics.ReadTime, start)
 	case *disconnected:
 		if msg.gen != a.b.Gen {
 			return
@@ -115,7 +117,9 @@ func (a *BotActor) Receive(ctx actor.Context) {
 		a.close()
 		ctx.Stop(a.self)
 	case *ticked:
+		start := time.Now()
 		a.tick()
+		a.metrics.spent(&a.metrics.TickTime, start)
 	case *actor.Stopping:
 		a.close()
 	}
@@ -241,7 +245,10 @@ func (a *BotActor) tick() {
 func (a *BotActor) decide() {
 	events := a.events
 	a.events = nil
+	start := time.Now()
 	next, via := a.brain.Decide(a, events)
+	a.metrics.spent(&a.metrics.DecideTime, start)
+	a.metrics.add(&a.metrics.Decisions, 1)
 	if next == nil {
 		a.exec, a.action = nil, nil
 		return

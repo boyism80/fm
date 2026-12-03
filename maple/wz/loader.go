@@ -2598,6 +2598,7 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			Class:     constant.ClassType(skillID / 10000),
 			LevelData: make(map[int]*SkillLevelData),
 			Charge:    skillChild.find("keydown") != nil,
+			PartyArea: skillChild.find("affected") != nil,
 		}
 
 		for _, strField := range skillChild.Strings {
@@ -2831,7 +2832,13 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			skill.FourthClass = block%10 == 2 && skill.ID < 90000000 && !skill.Beginner
 		}
 		skill.Distributable = !skill.Beginner || slices.Contains([]uint32{1000, 1001, 1002}, skill.ID%10000)
+		// A skill that affects the party around its user (WZ affected) gives magic attack as mad too (Meditation); one
+		// with a hit effect also strikes (Heal).
+		buff := skill.PartyArea && skillChild.find("hit") == nil
 		for _, data := range skill.LevelData {
+			if buff {
+				break
+			}
 			if data.Damage > 0 || data.MAD > 0 || data.FixDamage > 0 || data.AttackCount > 0 || data.BulletCount > 0 || data.MobCount > 0 {
 				skill.Attack = true
 				break

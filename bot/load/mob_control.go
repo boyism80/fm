@@ -18,6 +18,15 @@ const mobFlush = 500 * time.Millisecond
 
 const mobWalkSpeed = 125.0
 
+// A flying mob steers on an axis while its point is this far, has arrived within flyArrive, hovers up to flyHover
+// over a foothold, and aims anew when the character it chases is flyFollow from its point (MobVecFly_PickTarget).
+const (
+	flyNear   = 10
+	flyArrive = 11
+	flyHover  = 50
+	flyFollow = 150
+)
+
 // A mob's attack action is its attack number (from 0) plus this, and a granted skill's is its motion plus 21
 // (Mob_CanUseSkill 0x5AEA31, Mob_UseGrantedSkill 0x5B1992).
 const mobAttackAction = 12
@@ -36,8 +45,12 @@ type controlled struct {
 	lane    *lane
 	x       float64
 	y       float64
-	up      bool
-	area    types.Rect[int16]
+	sky     *sky
+	group   *skyGroup
+	tx      float64
+	ty      float64
+	flying  bool
+	flights int
 	fh      int16
 	left    bool
 	walking bool
@@ -83,8 +96,8 @@ func (mc *mobControl) receive(pkt any) {
 		if p.Aggro {
 			mc.provoke(c)
 		}
-		if model.Fly && m != nil {
-			c.area = m.Footholds.Bounds
+		if model.Fly {
+			c.sky = skies.find(m)
 		} else {
 			c.lane = lanes.find(m, pos)
 		}
@@ -227,44 +240,30 @@ func (mc *mobControl) provoke(c *controlled) {
 	c.chase = mc.a.now.Add(chaseBase + time.Duration(mc.a.rng.Int64N(int64(chaseRandom))))
 }
 
-// fly moves a flying mob by one tick: it flies or hovers for a random while in the map's area, toward the bot it
-// chases when aggressive. It stands on no foothold, and its path goes out every flush however it moved, as the
-// client sends a flying mob's path without waiting for a landing (MovePath_ShouldFlush 0x5C7864).
+// fly moves a flying mob by one tick toward the point it flies to, and picks the next point on arrival like the
+// client (MobVecFly_PickTarget 0x7FE15D). It stands on no foothold, and its path goes out every flush however it
+// moved, as the client sends a flying mob's path without waiting for a landing (MovePath_ShouldFlush 0x5C7864).
 func (mc *mobControl) fly(c *controlled, me types.Point[int16]) {
-	a := mc.a
-	if !a.now.Before(c.until) {
-		c.walking = !c.walking || c.aggro
-		c.until = a.now.Add(time.Duration(1000+a.rng.IntN(2000)) * time.Millisecond)
-		if c.walking {
-			c.left, c.up = a.rng.IntN(2) == 0, a.rng.IntN(2) == 0
-		}
+	if c.flying && c.aggro && (math.Abs(float64(me.X)-c.tx) > flyFollow || math.Abs(float64(me.Y)-c.ty) > flyFollow) {
+		c.flying = false
+	}
+	if !c.flying {
+		mc.pickFlight(c, me)
 	}
 	speed := mobWalkSpeed * float64(min(max(100+int(c.wz.FlySpeed), 10), 140)) / 100
 	var vx, vy float64
-	if c.aggro {
-		dx, dy := float64(me.X)-c.x, float64(me.Y)-50-c.y
-		if d := math.Hypot(dx, dy); d > 20 {
-			vx, vy = dx/d*speed, dy/d*speed
-			c.left = dx < 0
-		}
-	} else if c.walking {
-		vx, vy = speed*0.8, speed*0.6
-		if c.left {
-			vx = -vx
-		}
-		if c.up {
-			vy = -vy
-		}
+	if dx := c.tx - c.x; math.Abs(dx) >= flyNear {
+		vx = math.Copysign(speed, dx)
+		c.left = dx < 0
+	}
+	if dy := c.ty - c.y; math.Abs(dy) >= flyNear {
+		vy = math.Copysign(speed, dy)
 	}
 	dt := tickInterval.Seconds()
-	x, y := c.x+vx*dt, c.y+vy*dt
-	if x < float64(c.area.Left) || x > float64(c.area.Right) {
-		x, c.left = math.Min(math.Max(x, float64(c.area.Left)), float64(c.area.Right)), !c.left
+	c.x, c.y = c.x+vx*dt, c.y+vy*dt
+	if math.Abs(c.tx-c.x) <= flyArrive && math.Abs(c.ty-c.y) <= flyArrive {
+		c.flying = false
 	}
-	if y < float64(c.area.Top) || y > float64(c.area.Bottom) {
-		y, c.up = math.Min(math.Max(y, float64(c.area.Top)), float64(c.area.Bottom)), !c.up
-	}
-	c.x, c.y = x, y
 	stance := uint8(constant.StanceStandingRight)
 	if vx != 0 || vy != 0 {
 		stance = constant.StanceWalkRight
@@ -290,6 +289,43 @@ func (mc *mobControl) fly(c *controlled, me types.Point[int16]) {
 		return
 	}
 	mc.send(c, pos, 0, stance)
+}
+
+// pickFlight picks the next point a flying mob flies to. A chase aims around the character and ends after a number
+// of points; a wander picks a zmass group, then a point just above one of its footholds, and keeps to the group for
+// a number of points that grows with its width. Chase and wander count down the same number.
+func (mc *mobControl) pickFlight(c *controlled, me types.Point[int16]) {
+	a := mc.a
+	c.flying = true
+	if c.aggro {
+		if c.flights <= 0 {
+			c.flights = 60 + a.rng.IntN(60)
+		}
+		c.tx = float64(int(me.X) + a.rng.IntN(240) - 120)
+		c.ty = float64(int(me.Y) + a.rng.IntN(80) - 40)
+		if c.flights--; c.flights <= 0 {
+			c.aggro = false
+		}
+		return
+	}
+	if c.sky == nil || len(c.sky.groups) == 0 {
+		c.tx, c.ty = c.x, c.y
+		return
+	}
+	if c.flights <= 0 || c.group == nil {
+		c.group = c.sky.groups[a.rng.IntN(len(c.sky.groups))]
+		c.flights = (c.group.width + a.rng.IntN(200) + 40) >> 3
+	}
+	fh := c.group.footholds[a.rng.IntN(len(c.group.footholds))]
+	dx, dy := float64(fh.X2-fh.X1), float64(fh.Y2-fh.Y1)
+	length := math.Hypot(dx, dy)
+	r := 0.0
+	if length >= 1 {
+		r = float64(a.rng.IntN(int(length))) / length
+	}
+	c.tx = float64(fh.X1) + dx*r
+	c.ty = float64(fh.Y1) + dy*r + float64(a.rng.IntN(60)) - flyHover
+	c.flights--
 }
 
 // step moves one mob by one tick: walk or rest for a random while, toward the bot it chases when aggressive,
@@ -466,4 +502,57 @@ func (lc *laneCache) find(m *wz.Map, pos types.Point[int16]) *lane {
 		lc.lanes[laneKey{mapID: m.ID, fh: f.ID}] = l
 	}
 	return l
+}
+
+// sky is the zmass groups of a map's footholds a flying mob wanders over.
+type sky struct {
+	groups []*skyGroup
+}
+
+type skyGroup struct {
+	footholds []wz.Foothold
+	width     int
+}
+
+type skyCache struct {
+	mu   sync.Mutex
+	maps map[uint32]*sky
+}
+
+var skies = &skyCache{maps: make(map[uint32]*sky)}
+
+// find returns the sky of a map, shared by every bot since maps do not change.
+func (sc *skyCache) find(m *wz.Map) *sky {
+	if m == nil || m.Footholds == nil {
+		return nil
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if s, ok := sc.maps[m.ID]; ok {
+		return s
+	}
+	var all []wz.Foothold
+	m.Footholds.QueryRange(m.Footholds.Bounds, &all)
+	byMass := make(map[int16]*skyGroup)
+	lo, hi := make(map[int16]int16), make(map[int16]int16)
+	s := &sky{}
+	for _, f := range all {
+		if f.Wall {
+			continue
+		}
+		g, ok := byMass[f.ZMass]
+		if !ok {
+			g = &skyGroup{}
+			byMass[f.ZMass] = g
+			s.groups = append(s.groups, g)
+			lo[f.ZMass], hi[f.ZMass] = f.X1, f.X2
+		}
+		g.footholds = append(g.footholds, f)
+		lo[f.ZMass], hi[f.ZMass] = min(lo[f.ZMass], f.X1, f.X2), max(hi[f.ZMass], f.X1, f.X2)
+	}
+	for mass, g := range byMass {
+		g.width = int(hi[mass]) - int(lo[mass])
+	}
+	sc.maps[m.ID] = s
+	return s
 }

@@ -4,7 +4,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
 )
@@ -31,6 +33,9 @@ type ground struct {
 	mobs     map[uint32]int
 }
 
+// How long a warp through a portal takes, from the request to standing in the next map.
+const warpTime = 500 * time.Millisecond
+
 // Shops in buildings this many portals from a town count as the town's shops.
 const townReach = 2
 
@@ -41,8 +46,8 @@ type shop struct {
 	items map[uint32]int
 }
 
-// taxi is the driver of a town and the map it stands in. A player knows a taxi by its name; where it goes the
-// driver tells when clicked.
+// taxi is the driver standing in a town and the map it stands in. A player knows a taxi by its name; where it goes
+// the driver tells when clicked.
 type taxi struct {
 	npc   uint32
 	mapID uint32
@@ -60,19 +65,33 @@ type World struct {
 	scrolls map[uint32]uint32
 	nearest uint32
 
-	mu     sync.Mutex
-	routes map[[2]uint32]routeStep
-	reach  map[uint32]map[uint32]bool
+	mu        sync.Mutex
+	routes    map[[2]uint32]routeStep
+	reach     map[uint32]map[uint32]bool
+	crossings map[crossing]walk
+}
+
+// crossing is a walk across one map between two points.
+type crossing struct {
+	mapID    uint32
+	from, to types.Point[int16]
+}
+
+// walk is how long a crossing takes, and whether the client's walk gets there at all.
+type walk struct {
+	time time.Duration
+	ok   bool
 }
 
 type routeStep struct {
 	portal string
 	steps  int
+	path   []wz.Portal
 	ok     bool
 }
 
 func NewWorld(resources *wz.Resources) *World {
-	w := &World{wz: resources, shops: make(map[uint32][]shop), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), scrolls: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool)}
+	w := &World{wz: resources, shops: make(map[uint32][]shop), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), scrolls: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
 	for id, item := range resources.Items {
 		consume, ok := item.(*wz.Consume)
 		if !ok || consume.MoveTo <= 0 || consume.GetPrice() <= 0 {
@@ -96,8 +115,9 @@ func NewWorld(resources *wz.Resources) *World {
 			}
 		}
 	}
+	// WZ marks the buildings of a town as towns too; a town is the one its own return scroll leads to.
 	for _, m := range resources.Maps {
-		if m.IsTown {
+		if m.IsTown && uint32(m.ReturnMapId) == m.ID {
 			w.collectShops(m.ID)
 		}
 	}
@@ -110,7 +130,8 @@ func NewWorld(resources *wz.Resources) *World {
 	return w
 }
 
-// collectShops finds the shops of a town: in the town and in the buildings a few portals from it.
+// collectShops finds the shops of a town: in the town and in the buildings a few portals from it, leaving out the
+// buildings WZ gives to another town.
 func (w *World) collectShops(town uint32) {
 	depth := map[uint32]int{town: 0}
 	queue := []uint32{town}
@@ -125,7 +146,7 @@ func (w *World) collectShops(town uint32) {
 			w.towns[cur] = town
 		}
 		for _, sp := range m.NpcSpawns {
-			if strings.Contains(w.wz.Strings.NpcStrings[sp.ID]["name"], "택시") {
+			if cur == town && strings.Contains(w.wz.Strings.NpcStrings[sp.ID]["name"], "택시") {
 				w.taxis[town] = taxi{npc: sp.ID, mapID: cur}
 			}
 			s := w.wz.Shops[sp.ID]
@@ -146,7 +167,8 @@ func (w *World) collectShops(town uint32) {
 				continue
 			}
 			next := uint32(p.TargetMapId)
-			if _, seen := depth[next]; seen || w.wz.Maps[next] == nil || len(w.wz.Maps[next].MobSpawns) > 0 {
+			nm := w.wz.Maps[next]
+			if _, seen := depth[next]; seen || nm == nil || len(nm.MobSpawns) > 0 || (nm.IsTown && nm.ReturnMapId != noReturnMap && uint32(nm.ReturnMapId) != town) {
 				continue
 			}
 			depth[next] = depth[cur] + 1
@@ -278,8 +300,8 @@ func (w *World) reachable(from uint32) map[uint32]bool {
 
 func (w *World) search(from, to uint32) routeStep {
 	type visit struct {
-		first string
-		steps int
+		prev   uint32
+		portal wz.Portal
 	}
 	seen := map[uint32]visit{from: {}}
 	queue := []uint32{from}
@@ -298,18 +320,73 @@ func (w *World) search(from, to uint32) routeStep {
 			if _, done := seen[next]; done || w.wz.Maps[next] == nil {
 				continue
 			}
-			v := visit{first: seen[cur].first, steps: seen[cur].steps + 1}
-			if cur == from {
-				v.first = p.Name
+			seen[next] = visit{prev: cur, portal: p}
+			if next != to {
+				queue = append(queue, next)
+				continue
 			}
-			if next == to {
-				return routeStep{portal: v.first, steps: v.steps, ok: true}
+			var path []wz.Portal
+			for at := to; at != from; at = seen[at].prev {
+				path = append(path, seen[at].portal)
 			}
-			seen[next] = v
-			queue = append(queue, next)
+			slices.Reverse(path)
+			return routeStep{portal: path[0].Name, steps: len(path), path: path, ok: true}
 		}
 	}
 	return routeStep{}
+}
+
+// walkTime is how long the bot takes from a point of map `from` to map `to` by the walk route finds: the client's
+// walk across each map, faster by the bot's speed, and the warp at each portal. A map the walk cannot cross on the
+// way leaves no walk, as the bot's move fails there too.
+func (w *World) walkTime(b *bot.Bot, from uint32, start types.Point[int16], to uint32) (time.Duration, bool) {
+	step, ok := w.route(from, to)
+	if !ok {
+		return 0, false
+	}
+	var spent time.Duration
+	at, pos := from, start
+	for _, p := range step.path {
+		c := w.cross(crossing{mapID: at, from: pos, to: p.Position})
+		if !c.ok {
+			return 0, false
+		}
+		spent += c.time
+		at = uint32(p.TargetMapId)
+		pos = w.arrival(at, p.Target)
+	}
+	speed, _ := b.MoveStats()
+	return spent*100/time.Duration(speed) + warpTime*time.Duration(len(step.path)), true
+}
+
+// cross is how the client walks across a map at the base speed.
+func (w *World) cross(c crossing) walk {
+	w.mu.Lock()
+	known, ok := w.crossings[c]
+	w.mu.Unlock()
+	if ok {
+		return known
+	}
+	var result walk
+	result.time, result.ok = bot.WalkTime(w.wz, c.mapID, c.from, c.to)
+	w.mu.Lock()
+	w.crossings[c] = result
+	w.mu.Unlock()
+	return result
+}
+
+// arrival is where a portal into a map leaves the bot: the portal of the target name, or the spawn point.
+func (w *World) arrival(mapID uint32, target string) types.Point[int16] {
+	m := w.wz.Maps[mapID]
+	if m == nil {
+		return types.Point[int16]{}
+	}
+	for _, p := range m.Portals {
+		if p.Name == target {
+			return p.Position
+		}
+	}
+	return w.spot(mapID)
 }
 
 // zone is the x range of the i-th of n parts of a map, each part holding about as many spawn points.
