@@ -36,16 +36,17 @@ local RALLIES = {
 }
 local RALLY = RALLIES[VARIANT] or RALLIES.none
 local RALLY_REACH = RALLY.reach
-local TAXI_TALK = 5    -- seconds the talk with a taxi driver takes
-local TAXI_FARE = 1200 -- the dearest fare of a town taxi
-local SCROLL_USE = 1   -- seconds reading a return scroll and the warp take
-local MESO_RATE = 5    -- meso a second a bot earns hunting before its own trips tell (measured 2026-12-03)
+local TAXI_TALK = 5  -- seconds the talk with a taxi driver takes
+local SCROLL_USE = 1 -- seconds reading a return scroll and the warp take
+local MESO_RATE = 5  -- meso a second a bot earns hunting before its own trips tell (measured 2026-12-03)
 -- Ships a player knows: who sells the ticket (and which line of its list), who lets the bot board, the tickets
 -- below and from level 30, and where the ship lands.
 local FERRIES = {
     { seller = 1032007, boarder = 1032008, tickets = { 4031044, 4031045 }, min_level = 15, waiting = 101000301, deck = 200090010, cabin = 200090011, dest = 200000100 },
     { seller = 2012000, seller_option = 1, usher = 2012006, usher_option = 1, boarder = 2012001, tickets = { 4031046, 4031047 }, min_level = 0, waiting = 200000112, deck = 200090000, cabin = 200090001, dest = 101000300 },
 }
+-- Drivers who ask first what the bot wants, and the line of that menu that leads to their list of towns.
+local TAXI_MENU = { [1002000] = 2 }
 -- Seconds from reaching a ship's gate to landing: a ship leaves every 15 minutes, so the bot waits half that on
 -- average, then sails 10 minutes (script/state_machine/Boats.lua).
 local VOYAGE_SECONDS = 450 + 600
@@ -174,13 +175,17 @@ local function meso_rate()
 end
 
 -- The taxi the bot can take from map `from` to the town of map `to`, with the ride: a taxi drives only on its own
--- land, the bot pays the fare, and a ride that failed lately waits.
+-- land to the towns its list shows, the bot pays the fare, and a ride that failed lately waits.
 local function cab_to(s, from, to, dest_town)
     local cab = taxi(from, to)
-    if cab == nil or dest_town == nil or town_of(from) == dest_town or s.meso < TAXI_FARE then
+    if cab == nil or dest_town == nil or town_of(from) == dest_town then
         return nil
     end
-    local go = { kind = "ride", npc = cab.npc, map = dest_town }
+    cab.fare = cab.fares[dest_town]
+    if cab.fare == nil or s.meso < cab.fare then
+        return nil
+    end
+    local go = { kind = "ride", npc = cab.npc, map = dest_town, count = TAXI_MENU[cab.npc] }
     if blocked(go) then
         return nil
     end
@@ -207,7 +212,7 @@ local function trip(s, from, to, dest_town)
     if cab ~= nil then
         local to_cab, from_town = walk_time(from, cab.map), walk_time(dest_town, to)
         if to_cab ~= nil and from_town ~= nil then
-            consider(to_cab + TAXI_TALK + from_town + TAXI_FARE / rate, { cab = cab })
+            consider(to_cab + TAXI_TALK + from_town + cab.fare / rate, { cab = cab })
         end
     end
     if from == s.map then

@@ -2,8 +2,11 @@ package load
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
-	"strings"
+	"strconv"
 	"sync"
 	"time"
 
@@ -47,12 +50,16 @@ type shop struct {
 	items map[uint32]int
 }
 
-// taxi is the driver standing in a town and the map it stands in. A player knows a taxi by its name; where it goes
-// the driver tells when clicked.
+// taxi is the driver standing in a town and the map it stands in, and what its list shows for each town it drives
+// to: the full fare and a beginner's.
 type taxi struct {
 	npc   uint32
 	mapID uint32
+	fares map[uint32][2]int
 }
+
+// fareRow is a row of a taxi script's routes: { map, fare, beginner fare }.
+var fareRow = regexp.MustCompile(`\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}`)
 
 // World is what every bot knows of the game before playing: hunting grounds, towns and their shops, return
 // scrolls, and the portal ways between maps. It is built once from WZ and only read afterwards.
@@ -90,7 +97,7 @@ type routeStep struct {
 	ok     bool
 }
 
-func NewWorld(resources *wz.Resources) *World {
+func NewWorld(resources *wz.Resources, scripts string) *World {
 	w := &World{wz: resources, shops: make(map[uint32][]shop), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
@@ -103,6 +110,33 @@ func NewWorld(resources *wz.Resources) *World {
 	for _, m := range resources.Maps {
 		if m.IsTown && uint32(m.ReturnMapId) == m.ID {
 			w.collectShops(m.ID)
+		}
+	}
+	// A town's taxi is the driver standing in it whose list shows other towns; its script builds the list from rows of
+	// { map, fare, beginner fare }. The name does not tell: Lith Harbor's driver has none of a taxi, and the deluxe
+	// taxis of Lith Harbor and Ellinia drive only to the Ant Tunnel.
+	for _, m := range resources.Maps {
+		if !m.IsTown || uint32(m.ReturnMapId) != m.ID {
+			continue
+		}
+		for _, sp := range m.NpcSpawns {
+			data, err := os.ReadFile(filepath.Join(scripts, "npc", strconv.Itoa(int(sp.ID))+".lua"))
+			if err != nil {
+				continue
+			}
+			fares := make(map[uint32][2]int)
+			for _, row := range fareRow.FindAllStringSubmatch(string(data), -1) {
+				to, _ := strconv.Atoi(row[1])
+				full, _ := strconv.Atoi(row[2])
+				beginner, _ := strconv.Atoi(row[3])
+				if town := resources.Maps[uint32(to)]; town != nil && town.IsTown && uint32(town.ReturnMapId) == town.ID && town.ID != m.ID {
+					fares[town.ID] = [2]int{full, beginner}
+				}
+			}
+			if len(fares) > 0 {
+				w.taxis[m.ID] = taxi{npc: sp.ID, mapID: m.ID, fares: fares}
+				break
+			}
 		}
 	}
 	for _, m := range resources.Maps {
@@ -130,9 +164,6 @@ func (w *World) collectShops(town uint32) {
 			w.towns[cur] = town
 		}
 		for _, sp := range m.NpcSpawns {
-			if cur == town && strings.Contains(w.wz.Strings.NpcStrings[sp.ID]["name"], "택시") {
-				w.taxis[town] = taxi{npc: sp.ID, mapID: cur}
-			}
 			s := w.wz.Shops[sp.ID]
 			if s == nil {
 				continue

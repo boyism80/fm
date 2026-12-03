@@ -18,7 +18,7 @@ const talkTimeout = 10 * time.Second
 const talkTail = time.Second
 
 // talkExec talks to an NPC as a player does to a taxi driver, a ticket seller, or a boarding clerk: walks to it,
-// clicks, goes on through its words, picks the destination it offers (the town map, or the option the brain
+// clicks, goes on through its words, picks the destination it offers (the town map, or on a menu the option the brain
 // counted), says yes, and is done when the bot lands in another map or gets the item it went for. A talk whose
 // last words came without either was declined, as a clerk declines before the ship is ready.
 type talkExec struct {
@@ -96,16 +96,17 @@ func (e *talkExec) receive(a *BotActor, pkt any) {
 	}
 }
 
-// option is the list entry naming the destination map, or the entry the brain counted (from 1).
+// option is the list entry naming the destination map; a list naming none is a menu, and the bot takes the entry the
+// brain counted (from 1).
 func (e *talkExec) option(options []string) (int, bool) {
-	if e.act.Count > 0 {
-		return e.act.Count - 1, e.act.Count <= len(options)
-	}
 	dest := fmt.Sprintf("#m%d#", e.act.Map)
 	for i, text := range options {
 		if strings.Contains(text, dest) {
 			return i, true
 		}
+	}
+	if e.act.Count > 0 {
+		return e.act.Count - 1, e.act.Count <= len(options)
 	}
 	return 0, false
 }
