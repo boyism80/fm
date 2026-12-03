@@ -2094,34 +2094,13 @@ local command_funcs = {
             end
 
             local skill_id = tonumber(target)
-            local skill_wz = nil
             if skill_id == nil then
-                skill_wz = name2skill(target)
-                if skill_wz == nil then
+                local wz = name2skill(target)
+                if wz == nil then
                     me:message("존재하지 않는 스킬입니다: " .. target)
                     return true
                 end
-                skill_id = skill_wz:id()
-            end
-
-            if skill_wz ~= nil then
-                if level > skill_wz:max_level() then
-                    level = skill_wz:max_level()
-                end
-            end
-
-            if master_level == nil then
-                if skill_wz ~= nil then
-                    master_level = skill_wz:max_level()
-                else
-                    master_level = level
-                end
-            end
-            if master_level < level then
-                master_level = level
-            end
-            if skill_wz ~= nil and master_level > skill_wz:max_level() then
-                master_level = skill_wz:max_level()
+                skill_id = wz:id()
             end
 
             local skill = me:skill(skill_id)
@@ -2133,6 +2112,9 @@ local command_funcs = {
                 return true
             end
 
+            local max_level = skill:wz():max_level()
+            level = math.min(level, max_level)
+            master_level = math.min(math.max(master_level or max_level, level), max_level)
             skill:level(level, master_level)
             me:message(string.format("스킬레벨 설정: %d -> level %d, master %d", skill_id, level, master_level))
             return true
