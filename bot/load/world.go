@@ -1,6 +1,7 @@
 package load
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -62,8 +63,6 @@ type World struct {
 	taxis   map[uint32]taxi
 	npcs    map[uint32]uint32
 	towns   map[uint32]uint32
-	scrolls map[uint32]uint32
-	nearest uint32
 
 	mu        sync.Mutex
 	routes    map[[2]uint32]routeStep
@@ -92,23 +91,7 @@ type routeStep struct {
 }
 
 func NewWorld(resources *wz.Resources) *World {
-	w := &World{wz: resources, shops: make(map[uint32][]shop), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), scrolls: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
-	for id, item := range resources.Items {
-		consume, ok := item.(*wz.Consume)
-		if !ok || consume.MoveTo <= 0 || consume.GetPrice() <= 0 {
-			continue
-		}
-		if consume.MoveTo == wz.ConsumeMoveToReturnMap {
-			if w.nearest == 0 || id < w.nearest {
-				w.nearest = id
-			}
-			continue
-		}
-		to := uint32(consume.MoveTo)
-		if old, ok := w.scrolls[to]; !ok || id < old {
-			w.scrolls[to] = id
-		}
-	}
+	w := &World{wz: resources, shops: make(map[uint32][]shop), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
@@ -362,6 +345,27 @@ func (w *World) search(from, to uint32) routeStep {
 	}
 }
 
+// scrollTown is the town a return scroll takes the bot to from map `from`: the map's return map for a nearest-town
+// scroll, else the town it names, which the server allows only on the land of `from` (the land the walk from that
+// town links to).
+func (w *World) scrollTown(item, from uint32) (uint32, bool) {
+	consume, ok := w.wz.Items[item].(*wz.Consume)
+	m := w.wz.Maps[from]
+	if !ok || consume.MoveTo <= 0 || m == nil {
+		return 0, false
+	}
+	town := uint32(consume.MoveTo)
+	if consume.MoveTo == wz.ConsumeMoveToReturnMap {
+		town = uint32(m.ReturnMapId)
+	} else if !w.reachable(town)[from] {
+		return 0, false
+	}
+	if town == from || w.wz.Maps[town] == nil {
+		return 0, false
+	}
+	return town, true
+}
+
 // leads is the map a portal takes a walking bot to, unless it runs a script or goes nowhere.
 func (w *World) leads(p wz.Portal) (uint32, bool) {
 	if p.ScriptName != "" || p.TargetMapId < 0 || p.TargetMapId == noReturnMap || p.Name == "" {
@@ -410,15 +414,16 @@ func (w *World) cross(c crossing) walk {
 	return result
 }
 
-// arrival is where a portal into a map leaves the bot: the portal of the target name, or the spawn point.
+// arrival is where a portal into a map leaves the bot: the first portal of the target name, as several may share it,
+// or the spot a warp with no such portal leaves it on.
 func (w *World) arrival(mapID uint32, target string) types.Point[int16] {
 	m := w.wz.Maps[mapID]
 	if m == nil {
 		return types.Point[int16]{}
 	}
-	for _, p := range m.Portals {
-		if p.Name == target {
-			return p.Position
+	for _, id := range slices.Sorted(maps.Keys(m.Portals)) {
+		if m.Portals[id].Name == target {
+			return m.Portals[id].Position
 		}
 	}
 	return w.spot(mapID)
@@ -448,14 +453,11 @@ func (w *World) zone(mapID uint32, i, n int) (int16, int16) {
 	return lo, hi
 }
 
-// spot is a point to stand on in a map: the first spawn point, or the first portal when it has none.
+// spot is where a warp into a map with no portal named leaves the bot, as a return scroll does: portal 0.
 func (w *World) spot(mapID uint32) types.Point[int16] {
 	m := w.wz.Maps[mapID]
 	if m == nil {
 		return types.Point[int16]{}
 	}
-	for _, p := range m.Portals {
-		return p.Position
-	}
-	return types.Point[int16]{}
+	return m.Portals[0].Position
 }

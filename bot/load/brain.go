@@ -156,12 +156,13 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(lua.LNumber(town))
 		return 1
 	}))
-	L.SetGlobal("scroll_to", L.NewFunction(func(L *lua.LState) int {
-		id, ok := w.scrolls[uint32(L.CheckInt(1))]
+	L.SetGlobal("scroll_town", L.NewFunction(func(L *lua.LState) int {
+		town, ok := w.scrollTown(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)))
 		if !ok {
-			id = w.nearest
+			L.Push(lua.LNil)
+			return 1
 		}
-		L.Push(lua.LNumber(id))
+		L.Push(lua.LNumber(town))
 		return 1
 	}))
 	L.SetGlobal("return_map", L.NewFunction(func(L *lua.LState) int {

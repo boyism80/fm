@@ -1,5 +1,5 @@
 -- Load bot brain: decide(s) picks one action from the snapshot s and returns it with the branch that chose it.
--- Globals are this bot's memory; world queries (grounds, route, walk_time, shops, scroll_to, item, skill, zone, spot,
+-- Globals are this bot's memory; world queries (grounds, route, walk_time, shops, scroll_town, item, skill, zone, spot,
 -- return_map, blocked, log) come from Go. The tree is documented in docs/bot-brain.ko.md.
 
 local NEAREST_TOWN_SCROLL = 2030000
@@ -38,6 +38,7 @@ local RALLY = RALLIES[VARIANT] or RALLIES.none
 local RALLY_REACH = RALLY.reach
 local TAXI_TALK = 5    -- seconds the talk with a taxi driver takes
 local TAXI_FARE = 1200 -- the dearest fare of a town taxi
+local SCROLL_USE = 1   -- seconds reading a return scroll and the warp take
 -- Ships a player knows: who sells the ticket (and which line of its list), who lets the bot board, the tickets
 -- below and from level 30, and where the ship lands.
 local FERRIES = {
@@ -170,23 +171,35 @@ local function ferry_gate(f)
     return npc_map(f.usher or f.boarder)
 end
 
--- How long the way from map `from` to map `to` takes, and the taxi when riding is quicker than walking: the walk to
--- the driver, the talk, and the walk from the town it drops the bot in.
+-- How long the way from map `from` to map `to` takes, and how the bot goes there: by walking; by a taxi, through
+-- the walk to the driver, the talk, and the walk from the town it drops the bot in; or by a return scroll the bot
+-- carries, read where it stands, and the walk from the scroll's town. Nil means walking.
 local function trip(s, from, to, dest_town)
-    local walking = walk_time(from, to)
+    local best, how = walk_time(from, to), nil
+    local function consider(seconds, means)
+        if seconds ~= nil and (best == nil or seconds < best) then
+            best, how = seconds, means
+        end
+    end
     local cab = cab_to(s, from, to, dest_town)
-    if cab == nil then
-        return walking
+    if cab ~= nil then
+        local to_cab, from_town = walk_time(from, cab.map), walk_time(dest_town, to)
+        if to_cab ~= nil and from_town ~= nil then
+            consider(to_cab + TAXI_TALK + from_town, { cab = cab })
+        end
     end
-    local to_cab, from_town = walk_time(from, cab.map), walk_time(dest_town, to)
-    if to_cab == nil or from_town == nil then
-        return walking
+    if from == s.map then
+        for id, n in pairs(s.items) do
+            local town = n > 0 and scroll_town(id, from) or nil
+            if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
+                local after = walk_time(town, to)
+                if after ~= nil then
+                    consider(SCROLL_USE + after, { scroll = id })
+                end
+            end
+        end
     end
-    local riding = to_cab + TAXI_TALK + from_town
-    if walking ~= nil and walking <= riding then
-        return walking
-    end
-    return riding, cab
+    return best, how
 end
 
 -- How many deaths showed a map too hard: the bot's own when solo, every member's in a party.
@@ -235,7 +248,7 @@ local function score_ground(s, g, top_yield)
         end
         seconds = to_gate + VOYAGE_SECONDS + from_dock
     else
-        seconds = trip(s, g.home or s.map, g.map, g.town)
+        seconds = trip(s, s.map, g.map, g.town)
         if seconds == nil then
             return nil
         end
@@ -261,21 +274,22 @@ local function scroll_home(s)
     return return_map(s.map)
 end
 
--- Grounds the bot can walk to, grounds a nearest-town scroll opens when the walk leads nowhere useful, and grounds
--- across the sea, which weigh a voyage more.
+-- Grounds the bot can walk to, grounds the towns of the return scrolls it carries open, and grounds across the sea,
+-- which weigh a voyage more.
 local function candidates(s)
     local list, seen = {}, {}
     for _, g in ipairs(grounds(s.level - 15, s.level + 3, s.map)) do
         seen[g.map] = true
         list[#list + 1] = g
     end
-    local home = scroll_home(s)
-    if home ~= nil then
-        for _, g in ipairs(grounds(s.level - 15, s.level + 3, home)) do
-            if not seen[g.map] then
-                seen[g.map] = true
-                g.home = home
-                list[#list + 1] = g
+    for id, n in pairs(s.items) do
+        local town = n > 0 and scroll_town(id, s.map) or nil
+        if town ~= nil then
+            for _, g in ipairs(grounds(s.level - 15, s.level + 3, town)) do
+                if not seen[g.map] then
+                    seen[g.map] = true
+                    list[#list + 1] = g
+                end
             end
         end
     end
@@ -451,18 +465,21 @@ local function voyage(s, to, why)
     return talk, via
 end
 
--- One step toward map `to` of town `dest_town`: a portal on the way, a taxi when the walk is long, or a return
--- scroll when neither leads there.
+-- One step toward map `to` of town `dest_town` by the quickest way the bot has: a return scroll, a taxi, or a portal
+-- on the walk; a ship when none leads there, and a nearest-town scroll out when nothing does.
 local function travel(s, to, why, dest_town)
     dest_town = dest_town or town_of(to)
-    local step = walk(s, to)
-    local _, cab = trip(s, s.map, to, dest_town)
-    if cab ~= nil then
+    local _, how = trip(s, s.map, to, dest_town)
+    if how ~= nil and how.scroll ~= nil then
+        return { kind = "scroll", map = s.map, item = how.scroll }, why .. ".scroll"
+    end
+    if how ~= nil and how.cab ~= nil then
         local act, via = ride(s, to, dest_town, why)
         if act ~= nil then
             return act, via
         end
     end
+    local step = walk(s, to)
     if step ~= nil then
         return step, why .. ".walk"
     end
@@ -471,11 +488,7 @@ local function travel(s, to, why, dest_town)
         return act, via
     end
     if scroll_home(s) ~= nil then
-        return { kind = "scroll", item = NEAREST_TOWN_SCROLL }, why .. ".scroll"
-    end
-    local scroll = scroll_to(to)
-    if scroll ~= 0 and count(s, scroll) > 0 then
-        return { kind = "scroll", item = scroll }, why .. ".scroll_to"
+        return { kind = "scroll", map = s.map, item = NEAREST_TOWN_SCROLL }, why .. ".scroll_out"
     end
     return { kind = "hold" }, why .. ".stuck"
 end
