@@ -1336,12 +1336,12 @@ func loadMaps(path string, mapId uint32) (*Map, error) {
 					if forbid, ok := findIntValue("forbidFallDown"); ok {
 						foothold.ForbidFallDown = forbid != 0
 					}
+					if b := foothold.Bounds(); len(buffer) == 0 {
+						bound = b
+					} else {
+						bound = types.Rect[int16]{Left: min(bound.Left, b.Left), Top: min(bound.Top, b.Top), Right: max(bound.Right, b.Right), Bottom: max(bound.Bottom, b.Bottom)}
+					}
 					buffer = append(buffer, foothold)
-
-					bound.Left = min(bound.Left, foothold.X1)
-					bound.Right = max(bound.Right, foothold.X2)
-					bound.Top = min(bound.Top, foothold.Y1)
-					bound.Bottom = max(bound.Bottom, foothold.Y2)
 				}
 			}
 		}
