@@ -168,7 +168,7 @@ end
 -- Whether item `id` is what the bot's bow or crossbow shoots.
 local function shoots(s, id)
     return (s.weapon_type == 45 and math.floor(id / 1000) == 2060) or
-    (s.weapon_type == 46 and math.floor(id / 1000) == 2061)
+        (s.weapon_type == 46 and math.floor(id / 1000) == 2061)
 end
 
 -- What it costs at the shops to fill what the bot carries out from nothing: two nearest-town scrolls, its supply of
@@ -315,7 +315,8 @@ local function score_ground(s, g, top_yield)
     score = score - hardness(s, g.map) * 15
     local seconds
     if g.voyage ~= nil then
-        local to_gate, from_dock = walk_time(s.map, ferry_gate(g.voyage)), walk_time(g.voyage.dest, g.map)
+        local gate = ferry_gate(g.voyage)
+        local to_gate, from_dock = trip(s, s.map, gate, town_of(gate)), trip(s, g.voyage.dest, g.map, g.town)
         if to_gate == nil or from_dock == nil then
             return nil
         end
@@ -502,6 +503,9 @@ local function ride(s, to, dest_town, why)
     return go, why .. ".taxi"
 end
 
+-- The way to a ship's gate takes whatever the bot has, so a voyage and a trip call each other.
+local travel
+
 -- A ship toward map `to`: buy the ticket of the bot's level at the seller, have the usher take the bot to the
 -- platform where the station has one, then board at the clerk; the bot then waits aboard until the ship lands.
 local function voyage(s, to, why)
@@ -523,11 +527,7 @@ local function voyage(s, to, why)
     end
     local at = npc_map(talk.npc)
     if s.map ~= at then
-        local step = walk(s, at)
-        if step == nil then
-            return nil
-        end
-        return step, via .. ".walk"
+        return travel(s, at, via, town_of(at))
     end
     if talk.npc == f.boarder then
         -- A player knows the timetable: the clerk takes tickets for a while after the ship docks, and the bot waits
@@ -542,7 +542,7 @@ end
 
 -- One step toward map `to` of town `dest_town` by the quickest way the bot has: a return scroll, a taxi, or a portal
 -- on the walk; a ship when none leads there, and a nearest-town scroll out when nothing does.
-local function travel(s, to, why, dest_town)
+function travel(s, to, why, dest_town)
     dest_town = dest_town or town_of(to)
     local _, how = trip(s, s.map, to, dest_town)
     if how ~= nil and how.scroll ~= nil then
