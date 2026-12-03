@@ -7,12 +7,14 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
+	"github.com/robfig/cron/v3"
 )
 
 // Maps whose return map is this have none.
@@ -58,18 +60,44 @@ type taxi struct {
 	fares map[uint32][2]int
 }
 
+// timetable is when a line's ship docks, how long after that the clerk takes tickets, when it leaves, and how
+// long it sails.
+type timetable struct {
+	docks  cron.Schedule
+	entry  time.Duration
+	leaves time.Duration
+	sails  time.Duration
+}
+
+// sailing is the ship a bot reaching the gate at `at` can board: when boarding opens and when the ship lands.
+func (t timetable) sailing(at time.Time) (time.Time, time.Time) {
+	dock := t.docks.Next(at.Add(-t.entry))
+	return dock, dock.Add(t.leaves + t.sails)
+}
+
+// The timetable a ship line's script keeps: the dock cron and the milliseconds to the end of boarding, the
+// takeoff, and the landing.
+var (
+	dockCron   = regexp.MustCompile(`local DOCK_CRON = "([^"]+)"`)
+	entryMs    = regexp.MustCompile(`local STOP_ENTRY_MS = (\d+)`)
+	takeoffMs  = regexp.MustCompile(`local TAKEOFF_MS = (\d+)`)
+	sailMs     = regexp.MustCompile(`local SAIL_MS = (\d+)`)
+	cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+)
+
 // fareRow is a row of a taxi script's routes: { map, fare, beginner fare }.
 var fareRow = regexp.MustCompile(`\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}`)
 
 // World is what every bot knows of the game before playing: hunting grounds, towns and their shops, the lowest price
-// a shop sells each item for, return scrolls, and the portal ways between maps. It is built once from WZ and the
-// scripts and only read afterwards.
+// a shop sells each item for, return scrolls, ship timetables, and the portal ways between maps. It is built once
+// from WZ and the scripts and only read afterwards.
 type World struct {
 	wz      *wz.Resources
 	grounds []ground
 	shops   map[uint32][]shop
 	prices  map[uint32]int
 	taxis   map[uint32]taxi
+	lines   map[string]timetable
 	npcs    map[uint32]uint32
 	towns   map[uint32]uint32
 
@@ -100,7 +128,7 @@ type routeStep struct {
 }
 
 func NewWorld(resources *wz.Resources, scripts string) *World {
-	w := &World{wz: resources, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
+	w := &World{wz: resources, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
@@ -140,6 +168,28 @@ func NewWorld(resources *wz.Resources, scripts string) *World {
 				break
 			}
 		}
+	}
+	// A ship line is a state machine script that keeps its own timetable; the server runs its cron on local time.
+	files, _ := filepath.Glob(filepath.Join(scripts, "state_machine", "*.lua"))
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		text := string(data)
+		cronRow, entry, takeoff, sail := dockCron.FindStringSubmatch(text), entryMs.FindStringSubmatch(text), takeoffMs.FindStringSubmatch(text), sailMs.FindStringSubmatch(text)
+		if cronRow == nil || entry == nil || takeoff == nil || sail == nil {
+			continue
+		}
+		docks, err := cronParser.Parse(cronRow[1])
+		if err != nil {
+			continue
+		}
+		ms := func(row []string) time.Duration {
+			n, _ := strconv.Atoi(row[1])
+			return time.Duration(n) * time.Millisecond
+		}
+		w.lines[strings.TrimSuffix(filepath.Base(file), ".lua")] = timetable{docks: docks, entry: ms(entry), leaves: ms(takeoff), sails: ms(sail)}
 	}
 	for _, m := range resources.Maps {
 		if g, ok := w.summarize(m); ok {

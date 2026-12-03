@@ -37,19 +37,17 @@ local RALLIES = {
 local RALLY = RALLIES[VARIANT] or RALLIES.none
 local RALLY_REACH = RALLY.reach
 local TAXI_TALK = 5  -- seconds the talk with a taxi driver takes
+local BOARDING = 10  -- seconds from the gate to the boarding clerk's last word: the walk across the station and the talk
 local SCROLL_USE = 1 -- seconds reading a return scroll and the warp take
 local MESO_RATE = 5  -- meso a second a bot earns hunting before its own trips tell (measured 2026-12-03)
--- Ships a player knows: who sells the ticket (and which line of its list), who lets the bot board, the tickets
--- below and from level 30, and where the ship lands.
+-- Ships a player knows: the line whose timetable they keep, who sells the ticket (and which line of its list), who
+-- lets the bot board, the tickets below and from level 30, and where the ship lands.
 local FERRIES = {
-    { seller = 1032007, boarder = 1032008, tickets = { 4031044, 4031045 }, min_level = 15, waiting = 101000301, deck = 200090010, cabin = 200090011, dest = 200000100 },
-    { seller = 2012000, seller_option = 1, usher = 2012006, usher_option = 1, boarder = 2012001, tickets = { 4031046, 4031047 }, min_level = 0, waiting = 200000112, deck = 200090000, cabin = 200090001, dest = 101000300 },
+    { line = "Boats", seller = 1032007, boarder = 1032008, tickets = { 4031044, 4031045 }, min_level = 15, waiting = 101000301, deck = 200090010, cabin = 200090011, dest = 200000100 },
+    { line = "Boats", seller = 2012000, seller_option = 1, usher = 2012006, usher_option = 1, boarder = 2012001, tickets = { 4031046, 4031047 }, min_level = 0, waiting = 200000112, deck = 200090000, cabin = 200090001, dest = 101000300 },
 }
 -- Drivers who ask first what the bot wants, and the line of that menu that leads to their list of towns.
 local TAXI_MENU = { [1002000] = 2 }
--- Seconds from reaching a ship's gate to landing: a ship leaves every 15 minutes, so the bot waits half that on
--- average, then sails 10 minutes (script/state_machine/Boats.lua).
-local VOYAGE_SECONDS = 450 + 600
 -- Seconds of hunting a ground choice is weighed over: a ground that takes t seconds to reach loses t of them. 20
 -- minutes beat 10 minutes and 0.5 points a portal in the 8-minute comparison (docs/bot-history.ko.md 2026-12-03).
 local HORIZON = 1200
@@ -321,7 +319,8 @@ local function score_ground(s, g, top_yield)
         if to_gate == nil or from_dock == nil then
             return nil
         end
-        seconds = to_gate + VOYAGE_SECONDS + from_dock
+        local _, lands = sailing(g.voyage.line, to_gate)
+        seconds = lands + from_dock
     else
         seconds = trip(s, s.map, g.map, g.town)
         if seconds == nil then
@@ -531,8 +530,9 @@ local function voyage(s, to, why)
         return step, via .. ".walk"
     end
     if talk.npc == f.boarder then
-        -- A player boards when the station shows the ship in, not on the clerk's word that it is not.
-        if not s.docked then
+        -- A player knows the timetable: the clerk takes tickets for a while after the ship docks, and the bot waits
+        -- at the gate until the clerk will still take its ticket when the talk ends.
+        if sailing(f.line, BOARDING) > 0 then
             return { kind = "hold" }, via .. ".dock"
         end
         aboard = { ferry = f, station = at, since = os.time() }
