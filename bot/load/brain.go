@@ -371,7 +371,11 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "eva", float64(st.eva))
 	set(s, "weapon_type", float64(st.weaponType))
 	set(s, "projectiles", float64(min(a.projectiles(), 1<<30)))
-	set(s, "projectile_room", float64(a.projectileRoom()))
+	recharges := L.NewTable()
+	for id, room := range a.recharges() {
+		recharges.RawSetInt(int(id), lua.LNumber(room))
+	}
+	s.RawSetString("recharges", recharges)
 	set(s, "free_use", float64(a.freeSlots(constant.InventoryTypeConsume)))
 	set(s, "free_etc", float64(a.freeSlots(constant.InventoryTypeETC)))
 	set(s, "free_equip", float64(a.freeSlots(constant.InventoryTypeEquipment)))

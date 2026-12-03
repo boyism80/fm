@@ -602,24 +602,25 @@ local function plan_errands(s, town, tried)
         trade(entry.map, { kind = "buy", npc = entry.npc, item = w.item, count = w.count }, "buy")
     end
     if s.weapon_type == 47 and s.projectiles < supply.projectiles then
-        -- A shop recharges every star it lists; full slots take no recharge, and only a shop that prices a star
-        -- sells a new set of it. The nearest shop that does what the bot needs is used.
+        -- A shop recharges the stars it lists, and only slots short of full; with no slot to recharge, a shop that
+        -- prices a star sells a new set of it. The nearest shop that does what the bot needs is used.
         local near, near_steps, near_act = nil, nil, nil
         for _, sh in ipairs(shops(town)) do
-            local star = nil
-            for id, price in pairs(sh.items) do
-                if math.floor(id / 10000) == 207 and (s.projectile_room > 0 or price > 0) then
-                    if star == nil or (price > 0 and (sh.items[star] <= 0 or price < sh.items[star])) then
-                        star = id
+            local act = { kind = "buy", npc = sh.npc }
+            local can = false
+            for id in pairs(s.recharges) do
+                can = can or sh.items[id] ~= nil
+            end
+            if next(s.recharges) == nil then
+                for id, price in pairs(sh.items) do
+                    if math.floor(id / 10000) == 207 and price > 0 and (act.item == nil or price < sh.items[act.item]) then
+                        act.item, act.count = id, 1
                     end
                 end
+                can = act.item ~= nil
             end
             local _, steps = route(s.map, sh.map)
-            local act = { kind = "buy", npc = sh.npc }
-            if s.projectile_room == 0 then
-                act.item, act.count = star, 1
-            end
-            if star ~= nil and steps ~= nil and not tried[trade_key(act)] and not blocked(act) and (near_steps == nil or steps < near_steps) then
+            if can and steps ~= nil and not tried[trade_key(act)] and not blocked(act) and (near_steps == nil or steps < near_steps) then
                 near, near_steps, near_act = sh, steps, act
             end
         end

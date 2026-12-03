@@ -424,16 +424,16 @@ func (a *BotActor) projectiles() int {
 	return total
 }
 
-// projectileRoom is how many more the shop's recharge can put in the slots of what the weapon fires.
-func (a *BotActor) projectileRoom() int {
+// recharges is how many more the shop's recharge can put in, by each kind the weapon fires that has room.
+func (a *BotActor) recharges() map[uint32]int {
 	wt := a.stats().weaponType
-	room := 0
+	room := make(map[uint32]int)
 	for _, item := range a.b.Items[constant.InventoryTypeConsume] {
 		if !projectileFor(wt, item.ItemID) {
 			continue
 		}
-		if model := a.wz.Items[item.ItemID]; model != nil {
-			room += max(int(model.GetCapacity())-int(item.Count), 0)
+		if model := a.wz.Items[item.ItemID]; model != nil && int(item.Count) < int(model.GetCapacity()) {
+			room[item.ItemID] += int(model.GetCapacity()) - int(item.Count)
 		}
 	}
 	return room
