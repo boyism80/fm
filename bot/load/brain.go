@@ -299,6 +299,7 @@ func parseAction(t *lua.LTable) *Action {
 		Count:  int(num("count")),
 		Skill:  uint32(num("skill")),
 		Until:  make(map[string]float64),
+		Order:  int(num("order")),
 	}
 	if list, ok := t.RawGetString("skills").(*lua.LTable); ok {
 		list.ForEach(func(_, v lua.LValue) { act.Skills = append(act.Skills, uint32(lua.LVAsNumber(v))) })
@@ -402,6 +403,7 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 		last.RawSetString("kind", lua.LString(a.last.kind))
 		last.RawSetString("ok", lua.LBool(a.last.ok))
 		last.RawSetString("why", lua.LString(a.last.why))
+		set(last, "order", float64(a.last.order))
 		set(last, "ago", a.now.Sub(a.last.at).Seconds())
 		s.RawSetString("last", last)
 	}

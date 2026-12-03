@@ -34,10 +34,11 @@ type ticked struct{}
 
 // result is how the last action ended, for the brain to read.
 type result struct {
-	kind string
-	ok   bool
-	why  string
-	at   time.Time
+	kind  string
+	order int
+	ok    bool
+	why   string
+	at    time.Time
 }
 
 // BotActor plays one bot: it owns the bot state, runs one action at a time, and keeps the routines a client runs
@@ -232,13 +233,13 @@ func (a *BotActor) tick() {
 			}
 		case done:
 			a.metrics.add(&a.metrics.ActionsDone, 1)
-			a.last = result{kind: a.action.Kind, ok: true, at: a.now}
+			a.last = result{kind: a.action.Kind, order: a.action.Order, ok: true, at: a.now}
 			a.exec, a.action = nil, nil
 		case failed:
 			a.metrics.add(&a.metrics.ActionsFailed, 1)
 			a.metrics.failed(a.action.Kind + ":" + st.reason)
 			a.fail(a.action.key(), st.reason)
-			a.last = result{kind: a.action.Kind, why: st.reason, at: a.now}
+			a.last = result{kind: a.action.Kind, order: a.action.Order, why: st.reason, at: a.now}
 			a.exec, a.action = nil, nil
 		}
 	}

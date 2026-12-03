@@ -29,7 +29,8 @@ type executor interface {
 	stop(a *BotActor)
 }
 
-// Action is what the brain decided, in the brain's words; its executor is made when it starts.
+// Action is what the brain decided, in the brain's words; its executor is made when it starts. Order is the number
+// of the brain's order the action runs, 0 for none, and the action's result carries it back.
 type Action struct {
 	Kind   string
 	Map    uint32
@@ -42,6 +43,7 @@ type Action struct {
 	Skills []uint32
 	Zone   []int16
 	Until  map[string]float64
+	Order  int
 }
 
 func (act *Action) key() string {

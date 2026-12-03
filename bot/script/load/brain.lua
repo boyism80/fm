@@ -493,6 +493,161 @@ local function travel(s, to, why, dest_town)
     return { kind = "hold" }, why .. ".stuck"
 end
 
+-- Town errands are lists of orders, as fb's crew orders: a walk to each shop and the trades there, each needing that
+-- walk. An order runs only when the orders it needs are done; one that fails or is skipped skips the orders that need
+-- it, and is not planned again in the same visit. A list that ends is planned once more for what is still short, and
+-- the visit's errands are over when that plan is empty.
+errand = nil -- { town, orders, tried, over } of the town the bot is in
+local order_seq = 0
+
+local function trade_key(act)
+    return act.kind .. ":" .. (act.npc or 0) .. ":" .. (act.item or 0)
+end
+
+-- The orders of what the bot should do in town now: sell when the bags fill, buy what is short, recharge stars.
+local function plan_errands(s, town, tried)
+    local trades = {}
+    local function trade(map, act, why)
+        if not tried[trade_key(act)] and not blocked(act) then
+            trades[#trades + 1] = { map = map, act = act, why = why }
+            return true
+        end
+        return false
+    end
+    if s.free_etc < SELL_AT or s.free_equip < SELL_AT then
+        for _, shop in ipairs(shops(town)) do
+            if trade(shop.map, { kind = "sell", npc = shop.npc }, "sell") then
+                break
+            end
+        end
+    end
+    local wants, sold = shopping(s, town)
+    for _, w in ipairs(wants) do
+        local entry = sold[w.item]
+        trade(entry.map, { kind = "buy", npc = entry.npc, item = w.item, count = w.count }, "buy")
+    end
+    if s.weapon_type == 47 and s.projectiles < supply.projectiles then
+        -- A shop recharges every star it lists; full slots take no recharge, and only a shop that prices a star
+        -- sells a new set of it. The nearest shop that does what the bot needs is used.
+        local near, near_steps, near_act = nil, nil, nil
+        for _, sh in ipairs(shops(town)) do
+            local star = nil
+            for id, price in pairs(sh.items) do
+                if math.floor(id / 10000) == 207 and (s.projectile_room > 0 or price > 0) then
+                    if star == nil or (price > 0 and (sh.items[star] <= 0 or price < sh.items[star])) then
+                        star = id
+                    end
+                end
+            end
+            local _, steps = route(s.map, sh.map)
+            local act = { kind = "buy", npc = sh.npc }
+            if s.projectile_room == 0 then
+                act.item, act.count = star, 1
+            end
+            if star ~= nil and steps ~= nil and not tried[trade_key(act)] and not blocked(act) and (near_steps == nil or steps < near_steps) then
+                near, near_steps, near_act = sh, steps, act
+            end
+        end
+        if near ~= nil then
+            trade(near.map, near_act, "recharge")
+        end
+    end
+
+    -- One walk to each shop, in the order its first trade comes, and the trades there after it.
+    local orders, walks = {}, {}
+    local function add(o)
+        order_seq = order_seq + 1
+        o.id, o.state = order_seq, "pending"
+        orders[#orders + 1] = o
+        return o.id
+    end
+    for _, t in ipairs(trades) do
+        if walks[t.map] == nil then
+            walks[t.map] = add({ walk = t.map, why = t.why })
+            for _, u in ipairs(trades) do
+                if u.map == t.map then
+                    add({ act = u.act, at = u.map, needs = { walks[t.map] }, why = u.why })
+                end
+            end
+        end
+    end
+    return orders
+end
+
+-- An order's result comes back with its number on the action that ran it.
+local function settle_errand(s)
+    local last = s.last
+    if errand == nil or last == nil or last.order == 0 then
+        return
+    end
+    for _, o in ipairs(errand.orders) do
+        if o.id == last.order and o.state == "pending" then
+            o.state = last.ok and "done" or "failed"
+            if not last.ok then
+                errand.tried[trade_key(o.act)] = true
+            end
+        end
+    end
+end
+
+-- The next action of the errand list, or nil when every order is over. A trade the bot comes back to from elsewhere
+-- walks to its shop again; trades done stay done.
+local function run_errands(s)
+    local by_id = {}
+    for _, o in ipairs(errand.orders) do
+        by_id[o.id] = o
+    end
+    for _, o in ipairs(errand.orders) do
+        if o.state == "pending" then
+            for _, n in ipairs(o.needs or {}) do
+                local need = by_id[n].state
+                if need == "failed" or need == "skipped" then
+                    o.state = "skipped"
+                    errand.tried[trade_key(o.act)] = true
+                end
+            end
+        end
+        if o.state == "pending" and o.walk ~= nil then
+            if s.map == o.walk then
+                o.state = "done"
+            else
+                local act, via = travel(s, o.walk, "supply." .. o.why)
+                if via ~= "supply." .. o.why .. ".stuck" then
+                    return act, via
+                end
+                o.state = "failed"
+            end
+        elseif o.state == "pending" then
+            if s.map ~= o.at then
+                by_id[o.needs[1]].state = "pending"
+                return run_errands(s)
+            end
+            local act = { order = o.id }
+            for k, v in pairs(o.act) do
+                act[k] = v
+            end
+            return act, "supply." .. o.why
+        end
+    end
+    return nil
+end
+
+-- What the bot does in the town it is in: the errand list of this visit, planned as it comes in.
+local function errands(s, town)
+    if errand == nil or errand.town ~= town then
+        errand = { town = town, tried = {}, orders = plan_errands(s, town, {}) }
+    end
+    while not errand.over do
+        local act, via = run_errands(s)
+        if act ~= nil then
+            return act, via
+        end
+        errand.orders = plan_errands(s, town, errand.tried)
+        errand.over = #errand.orders == 0
+    end
+    return nil
+end
+
 -- A death means the map was too hard or the bot went out short; remember which. Dying with potions left, or after
 -- the potions bought in town ran out within SHORT_TRIP, marks the map where it died too hard (a ground that burns
 -- potions that fast is not worth the supply). Running out after a long trip means carrying more next time.
@@ -559,6 +714,7 @@ local function cast_party_buff(s, id)
 end
 
 function decide(s)
+    settle_errand(s)
     if s.events.dead then
         review_death(s)
     end
@@ -649,66 +805,15 @@ function decide(s)
         end
     end
 
-    -- Supplies: shop in the town the bot is in for what is short, walking to the shop's building first.
+    -- Supplies: the errands of the town the bot is in.
     local town = town_of(s.map)
-    if town ~= nil then
+    if town == nil then
+        errand = nil
+    else
         out_since = nil
-    end
-    if town ~= nil and (s.free_etc < SELL_AT or s.free_equip < SELL_AT) then
-        for _, shop in ipairs(shops(town)) do
-            local sell = { kind = "sell", npc = shop.npc }
-            if not blocked(sell) then
-                if s.map ~= shop.map then
-                    return travel(s, shop.map, "supply.sell")
-                end
-                return sell, "supply.sell"
-            end
-        end
-    end
-    if town ~= nil then
-        local wants, sold = shopping(s, town)
-        for _, w in ipairs(wants) do
-            local entry = sold[w.item]
-            local buy = { kind = "buy", npc = entry.npc, item = w.item, count = w.count }
-            if not blocked(buy) then
-                if s.map ~= entry.map then
-                    return travel(s, entry.map, "supply")
-                end
-                return buy, "supply"
-            end
-        end
-        if s.weapon_type == 47 and s.projectiles < supply.projectiles then
-            -- A shop recharges every star it lists; full slots take no recharge, and only a shop that prices a star
-            -- sells a new set of it. The nearest shop that does what the bot needs is used.
-            local near, near_steps, near_star = nil, nil, nil
-            for _, sh in ipairs(shops(town)) do
-                local star = nil
-                for id, price in pairs(sh.items) do
-                    if math.floor(id / 10000) == 207 and (s.projectile_room > 0 or price > 0) then
-                        if star == nil or (price > 0 and (sh.items[star] <= 0 or price < sh.items[star])) then
-                            star = id
-                        end
-                    end
-                end
-                local _, steps = route(s.map, sh.map)
-                local act = { kind = "buy", npc = sh.npc }
-                if s.projectile_room == 0 then
-                    act.item, act.count = star, 1
-                end
-                if star ~= nil and steps ~= nil and not blocked(act) and (near_steps == nil or steps < near_steps) then
-                    near, near_steps, near_star = sh, steps, star
-                end
-            end
-            if near ~= nil then
-                local act = { kind = "buy", npc = near.npc }
-                if s.projectile_room == 0 then
-                    act.item, act.count = near_star, 1
-                end
-                if s.map ~= near.map then
-                    return travel(s, near.map, "supply.recharge")
-                end
-                return act, "supply.recharge"
-            end
+        local act, via = errands(s, town)
+        if act ~= nil then
+            return act, via
         end
     end
 
