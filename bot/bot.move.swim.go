@@ -50,12 +50,6 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 			}
 			continue
 		}
-		if d := math.Hypot(aimX-w.x, aimY-w.y); d < best-5 {
-			best, bestAt = d, w.spent
-		} else if w.spent-bestAt > swimStall {
-			return false
-		}
-
 		// Standing on a floor, the search starts just above it so the floor still holds the first step.
 		fromY := w.y
 		if w.fh != 0 {
@@ -63,6 +57,17 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 		}
 		path, ok := w.g.swimPath(w.x, fromY, aimX, aimY)
 		if !ok {
+			return false
+		}
+		// Progress is the way left along the path, as a way round a floor can lead off from the goal for a while.
+		left, at := 0.0, [2]float64{w.x, w.y}
+		for _, p := range path {
+			left += math.Hypot(p[0]-at[0], p[1]-at[1])
+			at = p
+		}
+		if left < best-5 {
+			best, bestAt = left, w.spent
+		} else if w.spent-bestAt > swimStall {
 			return false
 		}
 		for planned := w.spent; w.spent-planned < swimReplan; {
@@ -105,6 +110,16 @@ func (w *walker) stroke(x, y float64) bool {
 	}
 	vertical, jump := -1, false
 	switch {
+	case w.fh != 0 && y > w.y+swimCell/2:
+		// A point below the floor is reached by walking off its end, the nearer one when the point is right under.
+		vertical = 0
+		if side == 0 {
+			span := w.g.chains[w.g.chainOf[w.fh]]
+			side = 1
+			if w.x-span.left < span.right-w.x {
+				side = -1
+			}
+		}
 	case w.fh != 0:
 		vertical, jump = 0, y < w.y-swimCell/2
 	case y < w.y-swimCell*2:
@@ -125,7 +140,8 @@ func (g *routeMap) swimPath(x0, y0, x1, y1 float64) ([][2]float64, bool) {
 	bounds := g.tree.Bounds
 	left, top := float64(bounds.Left)-swimCell, float64(bounds.Top)-swimCell*10
 	cols := int((float64(bounds.Right)+swimCell-left)/swimCell) + 1
-	rows := int((float64(bounds.Bottom)-top)/swimCell) + 1
+	// No cell centre lies below the lowest floor: a bot that swims along under it sinks and drifts out of the map.
+	rows := int((float64(bounds.Bottom)-top)/swimCell + 0.5)
 	cell := func(x, y float64) int {
 		return min(max(int((y-top)/swimCell), 0), rows-1)*cols + min(max(int((x-left)/swimCell), 0), cols-1)
 	}
