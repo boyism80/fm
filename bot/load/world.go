@@ -299,48 +299,67 @@ func (w *World) reachable(from uint32) map[uint32]bool {
 
 // search finds the walk of fewest portals from map `from`, entered at its spawn point, to map `to`. It goes through
 // a portal only where the client's walk reaches it from where the bot came into the map, as a drop or a jump quest
-// can leave no way back up.
+// can leave no way back up. Trying the walk across a map is slow, so the search takes every crossing not yet tried
+// as open and tries only those on the path it finds; a closed one sends it to search again without it.
 func (w *World) search(from, to uint32) routeStep {
 	type place struct {
 		mapID uint32
 		at    types.Point[int16]
 	}
 	type visit struct {
-		prev   place
-		portal wz.Portal
+		prev  place
+		cross crossing
 	}
 	if w.wz.Maps[from] == nil {
 		return routeStep{}
 	}
 	start := place{mapID: from, at: w.arrival(from, "sp")}
-	seen := map[place]visit{start: {}}
-	queue := []place{start}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, p := range w.wz.Maps[cur.mapID].Portals {
-			target, ok := w.leads(p)
-			if !ok {
-				continue
+	for {
+		seen := map[place]visit{start: {}}
+		queue := []place{start}
+		var path []crossing
+		for len(queue) > 0 && path == nil {
+			cur := queue[0]
+			queue = queue[1:]
+			for _, p := range w.wz.Maps[cur.mapID].Portals {
+				target, ok := w.leads(p)
+				if !ok {
+					continue
+				}
+				next := place{mapID: target, at: w.arrival(target, p.Target)}
+				c := crossing{mapID: cur.mapID, from: cur.at, to: p}
+				if _, done := seen[next]; done {
+					continue
+				}
+				w.mu.Lock()
+				known, tried := w.crossings[c]
+				w.mu.Unlock()
+				if tried && !known.ok {
+					continue
+				}
+				seen[next] = visit{prev: cur, cross: c}
+				if target != to {
+					queue = append(queue, next)
+					continue
+				}
+				for at := next; at != start; at = seen[at].prev {
+					path = append(path, seen[at].cross)
+				}
+				slices.Reverse(path)
+				break
 			}
-			next := place{mapID: target, at: w.arrival(target, p.Target)}
-			if _, done := seen[next]; done || !w.cross(crossing{mapID: cur.mapID, from: cur.at, to: p}).ok {
-				continue
+		}
+		if path == nil {
+			return routeStep{}
+		}
+		if !slices.ContainsFunc(path, func(c crossing) bool { return !w.cross(c).ok }) {
+			portals := make([]wz.Portal, len(path))
+			for i, c := range path {
+				portals[i] = c.to
 			}
-			seen[next] = visit{prev: cur, portal: p}
-			if target != to {
-				queue = append(queue, next)
-				continue
-			}
-			var path []wz.Portal
-			for at := next; at != start; at = seen[at].prev {
-				path = append(path, seen[at].portal)
-			}
-			slices.Reverse(path)
-			return routeStep{portal: path[0].Name, steps: len(path), path: path, ok: true}
+			return routeStep{portal: portals[0].Name, steps: len(portals), path: portals, ok: true}
 		}
 	}
-	return routeStep{}
 }
 
 // leads is the map a portal takes a walking bot to, unless it runs a script or goes nowhere.
