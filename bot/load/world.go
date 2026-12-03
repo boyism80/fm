@@ -71,10 +71,11 @@ type World struct {
 	crossings map[crossing]walk
 }
 
-// crossing is a walk across one map between two points.
+// crossing is a walk across one map from a point into one of its portals.
 type crossing struct {
-	mapID    uint32
-	from, to types.Point[int16]
+	mapID uint32
+	from  types.Point[int16]
+	to    wz.Portal
 }
 
 // walk is how long a crossing takes, and whether the client's walk gets there at all.
@@ -224,7 +225,7 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 	for elem := range g.immune {
 		g.immune[elem] /= n
 	}
-	if _, ok := w.route(town, m.ID); !ok {
+	if !w.reachable(town)[m.ID] {
 		return ground{}, false
 	}
 	return g, true
@@ -265,7 +266,8 @@ func (w *World) route(from, to uint32) (routeStep, bool) {
 	return step, step.ok
 }
 
-// reachable is every map a walk of plain portals leads to from one map.
+// reachable is every map the plain portals link to from one map, whether or not the walk inside each map reaches
+// them: a cheap first cut that `route` and the walk time then settle.
 func (w *World) reachable(from uint32) map[uint32]bool {
 	w.mu.Lock()
 	seen, ok := w.reach[from]
@@ -282,11 +284,8 @@ func (w *World) reachable(from uint32) map[uint32]bool {
 			continue
 		}
 		for _, p := range m.Portals {
-			if p.ScriptName != "" || p.TargetMapId < 0 || p.TargetMapId == noReturnMap || p.Name == "" {
-				continue
-			}
-			next := uint32(p.TargetMapId)
-			if !seen[next] && w.wz.Maps[next] != nil {
+			next, ok := w.leads(p)
+			if ok && !seen[next] {
 				seen[next] = true
 				queue = append(queue, next)
 			}
@@ -298,35 +297,43 @@ func (w *World) reachable(from uint32) map[uint32]bool {
 	return seen
 }
 
+// search finds the walk of fewest portals from map `from`, entered at its spawn point, to map `to`. It goes through
+// a portal only where the client's walk reaches it from where the bot came into the map, as a drop or a jump quest
+// can leave no way back up.
 func (w *World) search(from, to uint32) routeStep {
+	type place struct {
+		mapID uint32
+		at    types.Point[int16]
+	}
 	type visit struct {
-		prev   uint32
+		prev   place
 		portal wz.Portal
 	}
-	seen := map[uint32]visit{from: {}}
-	queue := []uint32{from}
+	if w.wz.Maps[from] == nil {
+		return routeStep{}
+	}
+	start := place{mapID: from, at: w.arrival(from, "sp")}
+	seen := map[place]visit{start: {}}
+	queue := []place{start}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		m := w.wz.Maps[cur]
-		if m == nil {
-			continue
-		}
-		for _, p := range m.Portals {
-			if p.ScriptName != "" || p.TargetMapId < 0 || p.TargetMapId == noReturnMap || p.Name == "" {
+		for _, p := range w.wz.Maps[cur.mapID].Portals {
+			target, ok := w.leads(p)
+			if !ok {
 				continue
 			}
-			next := uint32(p.TargetMapId)
-			if _, done := seen[next]; done || w.wz.Maps[next] == nil {
+			next := place{mapID: target, at: w.arrival(target, p.Target)}
+			if _, done := seen[next]; done || !w.cross(crossing{mapID: cur.mapID, from: cur.at, to: p}).ok {
 				continue
 			}
 			seen[next] = visit{prev: cur, portal: p}
-			if next != to {
+			if target != to {
 				queue = append(queue, next)
 				continue
 			}
 			var path []wz.Portal
-			for at := to; at != from; at = seen[at].prev {
+			for at := next; at != start; at = seen[at].prev {
 				path = append(path, seen[at].portal)
 			}
 			slices.Reverse(path)
@@ -334,6 +341,15 @@ func (w *World) search(from, to uint32) routeStep {
 		}
 	}
 	return routeStep{}
+}
+
+// leads is the map a portal takes a walking bot to, unless it runs a script or goes nowhere.
+func (w *World) leads(p wz.Portal) (uint32, bool) {
+	if p.ScriptName != "" || p.TargetMapId < 0 || p.TargetMapId == noReturnMap || p.Name == "" {
+		return 0, false
+	}
+	target := uint32(p.TargetMapId)
+	return target, w.wz.Maps[target] != nil
 }
 
 // walkTime is how long the bot takes from a point of map `from` to map `to` by the walk route finds: the client's
@@ -347,7 +363,7 @@ func (w *World) walkTime(b *bot.Bot, from uint32, start types.Point[int16], to u
 	var spent time.Duration
 	at, pos := from, start
 	for _, p := range step.path {
-		c := w.cross(crossing{mapID: at, from: pos, to: p.Position})
+		c := w.cross(crossing{mapID: at, from: pos, to: p})
 		if !c.ok {
 			return 0, false
 		}

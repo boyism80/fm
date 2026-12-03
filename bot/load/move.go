@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/boyism80/fm/bot"
+	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
@@ -13,7 +14,7 @@ import (
 // moveExec sends the walk the client would send, each packet when the time of the one before has passed; the
 // server and the bot both take the end of the last packet sent as where the bot is.
 type moveExec struct {
-	target  types.Point[int16]
+	route   func() ([]bot.Outbound, types.Point[int16], bool)
 	packets []bot.Outbound
 	next    int
 	at      time.Time
@@ -22,7 +23,12 @@ type moveExec struct {
 }
 
 func newMoveExec(a *BotActor, target types.Point[int16]) *moveExec {
-	return &moveExec{target: target, mapID: a.b.Map}
+	return &moveExec{route: func() ([]bot.Outbound, types.Point[int16], bool) { return a.b.Route(a.wz, target) }, mapID: a.b.Map}
+}
+
+// newPortalWalk walks to where the client takes portal p.
+func newPortalWalk(a *BotActor, p wz.Portal) *moveExec {
+	return &moveExec{route: func() ([]bot.Outbound, types.Point[int16], bool) { return a.b.RouteToPortal(a.wz, p) }, mapID: a.b.Map}
 }
 
 func (e *moveExec) tick(a *BotActor) status {
@@ -31,7 +37,7 @@ func (e *moveExec) tick(a *BotActor) status {
 	}
 	if !e.routed {
 		e.routed = true
-		packets, _, ok := a.b.Route(a.wz, e.target)
+		packets, _, ok := e.route()
 		if !ok {
 			return failWith("NO_ROUTE")
 		}
@@ -103,18 +109,15 @@ func (e *portalExec) tick(a *BotActor) status {
 		if m == nil {
 			return failWith("NO_MAP")
 		}
-		var pos types.Point[int16]
-		found := false
 		for _, p := range m.Portals {
 			if p.Name == e.name {
-				pos, found = p.Position, true
+				e.walk = newPortalWalk(a, p)
 				break
 			}
 		}
-		if !found {
+		if e.walk == nil {
 			return failWith("NO_PORTAL")
 		}
-		e.walk = newMoveExec(a, pos)
 	}
 	if !e.sentAt.IsZero() {
 		if a.now.Sub(e.sentAt) > 5*time.Second {

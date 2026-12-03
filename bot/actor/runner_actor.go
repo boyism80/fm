@@ -2,12 +2,12 @@ package actor
 
 import (
 	"log"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/asynkron/protoactor-go/actor"
+	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/common/config"
 	"github.com/boyism80/fm/maple/wz"
 )
@@ -37,7 +37,7 @@ func NewRunnerActor(cfg *config.Bot, resources *wz.Resources, filter, junit stri
 		filter: filter,
 		junit:  junit,
 		done:   done,
-		runID:  strconv.FormatInt(time.Now().Unix(), 36),
+		runID:  bot.NewRunID(resources),
 	}
 	for seat := cfg.Seats; seat >= 1; seat-- {
 		r.seats = append(r.seats, seat)

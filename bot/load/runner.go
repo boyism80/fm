@@ -2,7 +2,6 @@ package load
 
 import (
 	"log"
-	"strconv"
 	"time"
 
 	"github.com/asynkron/protoactor-go/actor"
@@ -39,7 +38,7 @@ type Runner struct {
 }
 
 func NewRunner(cfg *config.Bot, resources *wz.Resources, brain *Brain, done chan<- int) *Runner {
-	r := &Runner{cfg: cfg, wz: resources, brain: brain, metrics: NewMetrics(), done: done, runID: strconv.FormatInt(time.Now().Unix(), 36)}
+	r := &Runner{cfg: cfg, wz: resources, brain: brain, metrics: NewMetrics(), done: done, runID: bot.NewRunID(resources)}
 	crews := make(map[string][]config.BotProfile)
 	var names []string
 	for _, p := range cfg.Load.Profiles {

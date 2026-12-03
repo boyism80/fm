@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/boyism80/fm/bot/conn"
@@ -112,6 +113,23 @@ type Drop struct {
 	Meso     int32
 	Owner    uint32
 	Position types.Point[int16]
+}
+
+// NewRunID is the tag of a run that every bot name and account of the run carries: the Unix second in base 36. A
+// tag whose names would hold a word the client refuses to send (WZ ForbiddenName, such as "gm") gives way to the
+// next second's tag. The words end in at most two digits, so the names of every bot number show in the tag with
+// two digits after it.
+func NewRunID(resources *wz.Resources) string {
+	for t := time.Now().Unix(); ; t++ {
+		id := strconv.FormatInt(t, 36)
+		valid := true
+		for n := 0; n < 100 && valid; n++ {
+			valid = resources.ValidName(fmt.Sprintf("b%s%02d", id, n))
+		}
+		if valid {
+			return id
+		}
+	}
 }
 
 func New(cfg *config.Bot, runID string, n int) (*Bot, error) {
@@ -541,6 +559,15 @@ func (b *Bot) Face(resources *wz.Resources, left bool) Outbound {
 
 // Route plans the walk to pos and returns the packets the client sends on the way, without sending them.
 func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16]) ([]Outbound, types.Point[int16], bool) {
+	return b.walk(resources, func(w *walker) bool { return w.moveTo(pos) })
+}
+
+// RouteToPortal is Route to a portal of the bot's map, ending where the client takes it.
+func (b *Bot) RouteToPortal(resources *wz.Resources, p wz.Portal) ([]Outbound, types.Point[int16], bool) {
+	return b.walk(resources, func(w *walker) bool { return w.enter(p) })
+}
+
+func (b *Bot) walk(resources *wz.Resources, to func(w *walker) bool) ([]Outbound, types.Point[int16], bool) {
 	from, known := b.Position(resources)
 	if !known {
 		return nil, from, false
@@ -550,15 +577,15 @@ func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16]) ([]Outbound
 	graph.mu.Lock()
 	defer graph.mu.Unlock()
 	w := newWalker(graph, from)
-	if !w.moveTo(pos) {
+	if !to(w) {
 		return nil, from, false
 	}
 	return w.packets, types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, true
 }
 
-// WalkTime is how long the client takes to walk between two points of a map at the base speed and jump, or false
-// where the map leaves no walk there.
-func WalkTime(resources *wz.Resources, mapID uint32, from, to types.Point[int16]) (time.Duration, bool) {
+// WalkTime is how long the client takes to walk from a point of a map to one of its portals at the base speed and
+// jump, or false where the map leaves no walk there.
+func WalkTime(resources *wz.Resources, mapID uint32, from types.Point[int16], to wz.Portal) (time.Duration, bool) {
 	m := resources.Maps[mapID]
 	if m == nil {
 		return 0, false
@@ -567,7 +594,7 @@ func WalkTime(resources *wz.Resources, mapID uint32, from, to types.Point[int16]
 	graph.mu.Lock()
 	defer graph.mu.Unlock()
 	w := newWalker(graph, from)
-	if !w.moveTo(to) {
+	if !w.enter(to) {
 		return 0, false
 	}
 	return time.Duration(w.spent) * time.Millisecond, true

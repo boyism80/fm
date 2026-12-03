@@ -59,6 +59,13 @@ const (
 
 	attrNormal   = 0
 	attrJumpDown = 15
+
+	// The up key takes a portal whose box holds the character: 20 px to either side and 50 px above and below it
+	// (PortalList_FindAt 0x602909, UserLocal_TryPortal 0x7A54B1). A touched portal's box is 50 px every way
+	// (PortalList_FindTouched 0x6029B9).
+	portalReachX = 20.0
+	portalReachY = 50.0
+	touchReach   = 50.0
 )
 
 type moveKind uint8
@@ -267,9 +274,16 @@ func (g *routeMap) actions(n int) []moveAction {
 		if node.hi >= float64(rope.Y2) {
 			acts = append(acts, moveAction{kind: moveRopeBottom, y: y, rope: rope})
 		}
-		for _, dir := range []int{-1, 1} {
-			for _, catch := range []bool{false, true} {
-				acts = append(acts, moveAction{kind: moveRopeJump, y: y, dir: dir, rope: rope, catch: catch})
+		// A player jumps off the very top of a rope as well, to reach a ledge beside it.
+		heights := []float64{y}
+		if node.lo <= float64(rope.Y1) {
+			heights = append(heights, float64(rope.Y1))
+		}
+		for _, h := range heights {
+			for _, dir := range []int{-1, 1} {
+				for _, catch := range []bool{false, true} {
+					acts = append(acts, moveAction{kind: moveRopeJump, y: h, dir: dir, rope: rope, catch: catch})
+				}
 			}
 		}
 		return acts
@@ -376,14 +390,13 @@ func (g *routeMap) actions(n int) []moveAction {
 			}
 		}
 	}
-	// The server takes a portal within 150 px of it; the bot uses one from the floor right under it.
 	for _, portal := range g.portals {
-		px := float64(portal.from.X)
-		if px < node.lo || px > node.hi {
+		px, x := float64(portal.from.X), inside(float64(portal.from.X))
+		if px < node.lo || px > node.hi || math.Abs(x-px) >= portalReachX {
 			continue
 		}
-		if floor, ok := g.surface(node.chain, inside(px)); ok && floor-float64(portal.from.Y) >= -20 && floor-float64(portal.from.Y) <= 100 {
-			acts = append(acts, moveAction{kind: movePortal, x: inside(px), portal: portal})
+		if floor, ok := g.surface(node.chain, x); ok && math.Abs(floor-float64(portal.from.Y)) < portalReachY {
+			acts = append(acts, moveAction{kind: movePortal, x: x, portal: portal})
 		}
 	}
 	return acts
@@ -624,6 +637,8 @@ type walker struct {
 	elapsed  int
 	keys     []uint8
 	packets  []Outbound
+	touch    *types.Rect[int16]
+	touched  bool
 }
 
 func newWalker(g *routeMap, from types.Point[int16]) *walker {
@@ -636,16 +651,33 @@ func newWalker(g *routeMap, from types.Point[int16]) *walker {
 	return w
 }
 
+// enter takes the bot to a portal of the map. A touched portal goes off once the character is in its box, in the
+// air as well: the walk ends there, and a bot that stands under the box out of its reach jumps into it.
+func (w *walker) enter(p wz.Portal) bool {
+	if !p.Touched() {
+		return w.moveTo(p.Position)
+	}
+	x, y := p.Position.X, p.Position.Y
+	w.touch = &types.Rect[int16]{Left: x - touchReach, Top: y - touchReach, Right: x + touchReach, Bottom: y + touchReach}
+	return w.moveTo(p.Position)
+}
+
 // moveTo takes the bot to target along the cheapest route of walks, jumps, drops, climbs, and portals of the map,
-// searching again after each action, then lets the client's last half second of path go out. A target up to 60 px
-// over a floor is reached on that floor, like an NPC or a portal drawn above it; one higher counts only on a rope,
-// where the bot stops holding it.
+// searching again after each action, then lets the client's last half second of path go out. A target is reached
+// where the up key would take a portal drawn there: on a floor within the portal box's height of it, like an NPC
+// or a portal drawn above the floor, or else on a rope, or at a rope's top just under it, where the bot stops
+// holding it.
 func (w *walker) moveTo(target types.Point[int16]) bool {
 	tx, ty := float64(target.X), float64(target.Y)
+	under := portalReachY
+	if w.touch != nil {
+		under += w.g.reach()
+	}
 	var goal int
-	if fh, top, ok := w.g.below(tx, ty-20, 0); ok && top-ty <= 60 {
+	if fh, top, ok := w.g.below(tx, ty-portalReachY, 0); ok && top-ty < under {
 		goal = w.g.nodeAt(w.g.chainOf[fh.ID], tx)
-	} else if rope, ok := w.g.findRope(tx, ty, tx, ty); ok {
+	} else if rope, ok := w.g.findRope(tx, ty, tx, ty+portalReachY-1); ok {
+		ty = max(ty, float64(rope.Y1))
 		goal = w.g.ropeNodeAt(rope.ID, ty)
 	} else {
 		return false
@@ -666,15 +698,21 @@ func (w *walker) moveTo(target types.Point[int16]) bool {
 		if !w.land() {
 			return false
 		}
+		if w.touched {
+			return w.settle()
+		}
 		switch here := w.g.nodes[w.node()]; {
 		case end.chain >= 0 && here.chain == end.chain:
 			if !w.walkTo(tx) {
 				return false
 			}
-			if w.fh != 0 {
-				return w.settle()
+			if w.fh == 0 {
+				continue
 			}
-			continue
+			if w.touch != nil && !w.touched && (!w.step(0, 0, true) || !w.land()) {
+				return false
+			}
+			return (w.touch == nil || w.touched) && w.settle()
 		case end.chain < 0 && w.rope == end.rope.ID:
 			return w.climbTo(ty) && w.settle()
 		}
@@ -931,6 +969,10 @@ func (w *walker) step(x, y int, jump bool) bool {
 	w.record(x, y)
 	if w.rope == 0 && y != 0 {
 		w.grab(y, px, py)
+	}
+
+	if t := w.touch; t != nil && w.x >= float64(t.Left) && w.x < float64(t.Right) && w.y >= float64(t.Top) && w.y < float64(t.Bottom) {
+		w.touched = true
 	}
 
 	w.spent += moveTick

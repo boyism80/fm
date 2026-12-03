@@ -18,6 +18,12 @@ type Portal struct {
 	Type        uint8
 }
 
+// Touched reports whether the client takes the portal once the character enters its box, with no key: WZ types 3,
+// 9, and 12 (PortalList_Load 0x6018BE, UserLocal_TouchPortal 0x7A50CC).
+func (p Portal) Touched() bool {
+	return p.Type == 3 || p.Type == 9 || p.Type == 12
+}
+
 type NpcSpawn struct {
 	*BaseSpawn
 }

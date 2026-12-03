@@ -17,6 +17,12 @@ local function command(bot, name, text)
     return bot:request(name, req.normal_chat { message = text })
 end
 
+local function spawn(bot, mob_id)
+    return bot:request(resp.spawn_mob, req.normal_chat { message = "/몬스터생성 " .. mob_id }, function(p)
+        return p.mob.mob_id == mob_id
+    end)
+end
+
 test_suite {
     name = "Combat Smoke (몹 처치, 드롭, 줍기, 공격자 없는 처치)",
     bot_count = 1,
@@ -36,8 +42,7 @@ test_suite {
             for _, mob in ipairs(bot:mobs(SNAIL)) do
                 before[mob.oid] = true
             end
-            local spawn = command(bot, resp.spawn_mob, "/몬스터생성 " .. SNAIL)
-            if spawn == false then
+            if spawn(bot, SNAIL) == false then
                 return ctx:fail("달팽이 생성 응답 없음")
             end
             local oid = nil
@@ -101,7 +106,7 @@ test_suite {
             for _, mob in ipairs(bot:mobs(LEGACY_DROP_MOB)) do
                 before[mob.oid] = true
             end
-            if command(bot, resp.spawn_mob, "/몬스터생성 " .. LEGACY_DROP_MOB) == false then
+            if spawn(bot, LEGACY_DROP_MOB) == false then
                 return ctx:fail("몬스터 생성 응답 없음")
             end
             local oid = nil
@@ -156,7 +161,7 @@ test_suite {
             for _, mob in ipairs(bot:mobs(TIMED_MOB)) do
                 before[mob.oid] = true
             end
-            if command(bot, resp.spawn_mob, "/몬스터생성 " .. TIMED_MOB) == false then
+            if spawn(bot, TIMED_MOB) == false then
                 return ctx:fail("몬스터 생성 응답 없음")
             end
             local oid = nil
