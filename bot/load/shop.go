@@ -68,8 +68,8 @@ func (e *shopExec) tick(a *BotActor) status {
 	return status{kind: running}
 }
 
-// plan lists the transactions once the shop is open: the loot to sell, or recharges first and then the purchase
-// in slot-sized lots.
+// plan lists the transactions once the shop is open: the loot to sell, the stars to recharge for a buy that names
+// no item, or the purchase in slot-sized lots.
 func (e *shopExec) plan(a *BotActor) {
 	if e.act.Kind == "sell" {
 		for _, t := range []constant.InventoryType{constant.InventoryTypeEquipment, constant.InventoryTypeETC} {
@@ -86,8 +86,11 @@ func (e *shopExec) plan(a *BotActor) {
 		}
 		return
 	}
-	wt := a.stats().weaponType
-	if wt == 47 || wt == 49 {
+	if e.act.Item == 0 {
+		wt := a.stats().weaponType
+		if wt != 47 && wt != 49 {
+			return
+		}
 		for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
 			if !projectileFor(wt, item.ItemID) || e.shop.Find(item.ItemID) == nil {
 				continue
@@ -96,8 +99,9 @@ func (e *shopExec) plan(a *BotActor) {
 				e.queue = append(e.queue, &request.RechargeTransaction{Slot: slot})
 			}
 		}
+		return
 	}
-	if e.act.Item == 0 || e.act.Count <= 0 || e.shop.Find(e.act.Item) == nil {
+	if e.act.Count <= 0 || e.shop.Find(e.act.Item) == nil {
 		return
 	}
 	model := a.wz.Items[e.act.Item]
