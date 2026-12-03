@@ -197,32 +197,42 @@ local function ferry_gate(f)
     return npc_map(f.usher or f.boarder)
 end
 
--- How long the way from map `from` to map `to` takes, and how the bot goes there: by walking; by a taxi, through
--- the walk to the driver, the talk, and the walk from the town it drops the bot in; or by a return scroll the bot
--- carries, read where it stands, and the walk from the scroll's town. Nil means walking. A fare or a scroll costs
--- the seconds the bot hunts to earn its price.
-local function trip(s, from, to, dest_town)
-    local best, how, rate = walk_time(from, to), nil, meso_rate()
-    local function consider(seconds, means)
-        if seconds ~= nil and (best == nil or seconds < best) then
-            best, how = seconds, means
-        end
-    end
+-- How long the way over land from map `from` to map `to` takes: by walking, or by a taxi, through the walk to the
+-- driver, the talk, and the walk from the town it drops the bot in. The taxi comes back when it is the faster.
+local function overland(s, from, to, dest_town, rate)
+    local walk = walk_time(from, to)
     local cab = cab_to(s, from, to, dest_town)
-    if cab ~= nil then
-        local to_cab, from_town = walk_time(from, cab.map), walk_time(dest_town, to)
-        if to_cab ~= nil and from_town ~= nil then
-            consider(to_cab + TAXI_TALK + from_town + cab.fare / rate, { cab = cab })
-        end
+    if cab == nil then
+        return walk
     end
-    if from == s.map then
-        for id, n in pairs(s.items) do
-            local town = n > 0 and scroll_town(id, from) or nil
-            if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
-                local after = walk_time(town, to)
-                if after ~= nil then
-                    consider(SCROLL_USE + item(id).price / rate + after, { scroll = id })
-                end
+    local to_cab, from_town = walk_time(from, cab.map), walk_time(dest_town, to)
+    if to_cab == nil or from_town == nil then
+        return walk
+    end
+    local ride = to_cab + TAXI_TALK + from_town + cab.fare / rate
+    if walk ~= nil and walk <= ride then
+        return walk
+    end
+    return ride, cab
+end
+
+-- How long the way from map `from` to map `to` takes, and how the bot goes there: over land, or by a return scroll
+-- the bot carries, read where it stands, and the way over land from the scroll's town. Nil means walking. A fare or a
+-- scroll costs the seconds the bot hunts to earn its price.
+local function trip(s, from, to, dest_town)
+    local rate = meso_rate()
+    local best, cab = overland(s, from, to, dest_town, rate)
+    local how = cab and { cab = cab } or nil
+    if from ~= s.map then
+        return best, how
+    end
+    for id, n in pairs(s.items) do
+        local town = n > 0 and scroll_town(id, from) or nil
+        if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
+            local after = overland(s, town, to, dest_town, rate)
+            local seconds = after and SCROLL_USE + item(id).price / rate + after
+            if seconds ~= nil and (best == nil or seconds < best) then
+                best, how = seconds, { scroll = id }
             end
         end
     end
