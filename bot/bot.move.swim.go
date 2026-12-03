@@ -66,7 +66,22 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 			return false
 		}
 		for planned := w.spent; w.spent-planned < swimReplan; {
-			for len(path) > 1 && math.Hypot(path[0][0]-w.x, path[0][1]-w.y) < swimCell*1.5 {
+			// A point is passed once the bot is near it or past it toward the next, as a floating bot sinks and
+			// drifts under a point it swims along; and only when the next is in the open from the bot, so it rounds
+			// the end of a floor rather than stand on it over a point below.
+			for len(path) > 1 {
+				near := math.Hypot(path[0][0]-w.x, path[0][1]-w.y) < swimCell*1.5
+				past := (w.x-path[0][0])*(path[1][0]-path[0][0])+(w.y-path[0][1])*(path[1][1]-path[0][1]) >= 0
+				if !near && !past {
+					break
+				}
+				y := w.y
+				if w.fh != 0 {
+					y--
+				}
+				if w.g.waterCut(0, true, w.x, y, path[1][0], path[1][1]) {
+					break
+				}
 				path = path[1:]
 			}
 			if !w.stroke(path[0][0], path[0][1]) {

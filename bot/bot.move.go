@@ -66,6 +66,13 @@ const (
 	portalReachX = 20.0
 	portalReachY = 50.0
 	touchReach   = 50.0
+
+	// The client puts a character that comes through a portal 10 px above the portal it comes out of, and lets it
+	// land (UserLocal_TeleportInField 0x7AD9DD).
+	portalLift = 10.0
+
+	// stopSlack is how far off its mark the bot stops when it walks or climbs there.
+	stopSlack = 2.0
 )
 
 type moveKind uint8
@@ -299,15 +306,8 @@ func (g *routeMap) actions(n int) []moveAction {
 			near = append(near, rope)
 		}
 	}
-	// A walk stops a few pixels off its mark, so no action starts at the very end of a chain.
-	inside := func(x float64) float64 {
-		if span.right-span.left < 12 {
-			return (span.left + span.right) / 2
-		}
-		return min(max(x, span.left+6), span.right-6)
-	}
 	jump := func(x float64, dir int, catch bool) {
-		x = inside(x)
+		x = g.inside(node.chain, x)
 		acts = append(acts, moveAction{kind: moveJump, x: x, dir: dir, catch: catch})
 		if run := x - float64(dir)*40; dir != 0 && run >= span.left+6 && run <= span.right-6 {
 			acts = append(acts, moveAction{kind: moveRunJump, x: run, takeoff: x, dir: dir, catch: catch})
@@ -320,7 +320,7 @@ func (g *routeMap) actions(n int) []moveAction {
 		}
 	}
 	jumpDown := func(x float64) {
-		x = inside(x)
+		x = g.inside(node.chain, x)
 		fh, ok := g.footholdAt(node.chain, x)
 		if !ok || fh.ForbidFallDown {
 			return
@@ -356,6 +356,31 @@ func (g *routeMap) actions(n int) []moveAction {
 			jump(from, dir, false)
 		}
 	}
+	// A player jumps onto the end of a higher floor from a few steps out, as onto a rope.
+	for d, other := range g.chains {
+		if d == node.chain {
+			continue
+		}
+		for _, side := range []int{-1, 1} {
+			end := other.left
+			if side > 0 {
+				end = other.right
+			}
+			there, ok := g.surface(d, end)
+			if !ok {
+				continue
+			}
+			for off := 10.0; off <= reach; off += 10 {
+				from := end + float64(side)*off
+				if from < node.lo || from > node.hi {
+					continue
+				}
+				if here, ok := g.surface(node.chain, from); ok && there < here-8 && there >= here-reach {
+					jump(from, -side, false)
+				}
+			}
+		}
+	}
 	for _, dir := range []int{-1, 1} {
 		end := span.left
 		if dir > 0 {
@@ -365,7 +390,7 @@ func (g *routeMap) actions(n int) []moveAction {
 			continue
 		}
 		takeoff := end - float64(dir)*2
-		acts = append(acts, moveAction{kind: moveWalkOff, x: inside(end - float64(dir)*40), dir: dir})
+		acts = append(acts, moveAction{kind: moveWalkOff, x: g.inside(node.chain, end-float64(dir)*40), dir: dir})
 		for _, catch := range []bool{false, true} {
 			jump(takeoff, dir, catch)
 		}
@@ -391,7 +416,7 @@ func (g *routeMap) actions(n int) []moveAction {
 		}
 	}
 	for _, portal := range g.portals {
-		px, x := float64(portal.from.X), inside(float64(portal.from.X))
+		px, x := float64(portal.from.X), g.inside(node.chain, float64(portal.from.X))
 		if px < node.lo || px > node.hi || math.Abs(x-px) >= portalReachX {
 			continue
 		}
@@ -402,14 +427,14 @@ func (g *routeMap) actions(n int) []moveAction {
 	return acts
 }
 
-// try carries out act on walkers standing at its start and a few pixels to either side, since the bot stops a
-// little off where it walks to; the edge holds only when all of them end on the same chain or rope. A run jump
-// leaves where the running bot passes its takeoff, wherever it started, so the takeoff stays.
+// try carries out act on walkers standing at its start and as far to either side as the bot stops off where it walks
+// or climbs to; the edge holds only when all of them end on the same chain or rope. A run jump leaves where the
+// running bot passes its takeoff, wherever it started, so the takeoff stays.
 func (g *routeMap) try(n int, act moveAction) (moveEdge, bool) {
 	node := g.nodes[n]
 	var edge moveEdge
 	var place routeNode
-	for i, off := range []float64{0, -3, 3} {
+	for i, off := range []float64{0, -stopSlack, stopSlack} {
 		trial := &walker{g: g, limit: trialTime}
 		at := act
 		if node.chain < 0 {
@@ -426,7 +451,8 @@ func (g *routeMap) try(n int, act moveAction) (moveEdge, bool) {
 			trial.x = at.x
 			trial.stand(fh)
 		}
-		if !trial.do(at) {
+		// The bot lands with speed that can carry it off a short floor, so the action leads where it comes to rest.
+		if !trial.do(at) || trial.fh != 0 && (!trial.walkTo(trial.x) || !trial.land()) {
 			return moveEdge{}, false
 		}
 		to := trial.node()
@@ -522,6 +548,37 @@ func (g *routeMap) below(x, y float64, skip int16) (wz.Foothold, float64, bool) 
 		}
 	}
 	return found, top, found.ID != 0
+}
+
+// landing is the first floor the move from (x0, y0) to (x1, y1) comes down through, other than skip, and the x where
+// it does. The client tests the whole move against each foothold (VecCtrl_CollideFootholds 0x7F8093), so a floor
+// that rises under the move holds the bot even where its surface at the end of the move is over where the move began.
+func (g *routeMap) landing(x0, y0, x1, y1 float64, skip int16) (wz.Foothold, float64, bool) {
+	var found wz.Foothold
+	first, at := math.Inf(1), x1
+	for _, fh := range g.query(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)) {
+		if fh.Wall || fh.X1 >= fh.X2 || fh.ID == skip || !g.crosses(fh, x0, y0, x1, y1) {
+			continue
+		}
+		ax, ay := float64(fh.X1), float64(fh.Y1)
+		dx, dy := float64(fh.X2)-ax, float64(fh.Y2)-ay
+		u := ((ax-x0)*dy - (ay-y0)*dx) / ((x1-x0)*dy - (y1-y0)*dx)
+		if u < first {
+			first, found = u, fh
+			at = min(max(x0+u*(x1-x0), ax), float64(fh.X2))
+		}
+	}
+	return found, at, found.ID != 0
+}
+
+// inside is x pulled back from the ends of the chain: a walk stops a few pixels off its mark, so nothing the bot
+// walks to sits at the very end of a chain, where it would step off.
+func (g *routeMap) inside(chain int, x float64) float64 {
+	span := g.chains[chain]
+	if span.right-span.left < 12 {
+		return (span.left + span.right) / 2
+	}
+	return min(max(x, span.left+6), span.right-6)
 }
 
 // findRope finds the first rope within 10 px of the x range whose span meets the y range, as the client searches.
@@ -641,9 +698,11 @@ type walker struct {
 	touched  bool
 }
 
+// newWalker starts a walk on the floor at from. A bot that came into the map stands at its portal, where the client
+// put it above the portal and let it land, so a floor up to that lift over the point holds it as well.
 func newWalker(g *routeMap, from types.Point[int16]) *walker {
 	w := &walker{g: g, x: float64(from.X), y: float64(from.Y), limit: moveLimit, start: from}
-	if fh, top, ok := g.below(w.x, w.y-5, 0); ok && top-w.y <= 5 {
+	if fh, top, ok := g.below(w.x, w.y-portalLift, 0); ok && top-w.y <= 5 {
 		w.stand(fh)
 	} else if rope, ok := g.findRope(w.x, w.y, w.x, w.y); ok && float64(rope.X) == w.x {
 		w.hold(rope)
@@ -694,7 +753,7 @@ func (w *walker) moveTo(target types.Point[int16]) bool {
 		act  moveAction
 	}
 	tried := make(map[attempt]int)
-	for range 100 {
+	for {
 		if !w.land() {
 			return false
 		}
@@ -703,7 +762,7 @@ func (w *walker) moveTo(target types.Point[int16]) bool {
 		}
 		switch here := w.g.nodes[w.node()]; {
 		case end.chain >= 0 && here.chain == end.chain:
-			if !w.walkTo(tx) {
+			if !w.walkTo(w.g.inside(end.chain, tx)) {
 				return false
 			}
 			if w.fh == 0 {
@@ -725,7 +784,6 @@ func (w *walker) moveTo(target types.Point[int16]) bool {
 			return false
 		}
 	}
-	return false
 }
 
 // plan searches the route graph by A* from where the bot is to goal and returns the first action of the route;
@@ -850,7 +908,7 @@ func (w *walker) do(act moveAction) bool {
 		}
 	case movePortal:
 		// The client sends the portal while its path may still be held; the bot sends the path first so the
-		// server's 150 px check sees where it stands. The client lands at the target 120 ms later, 10 px above it.
+		// server's 150 px check sees where it stands. The client lands at the target 120 ms later.
 		if len(w.path) > 0 {
 			w.flush()
 		}
@@ -860,7 +918,7 @@ func (w *walker) do(act moveAction) bool {
 				return false
 			}
 		}
-		w.x, w.y = float64(act.portal.to.X), float64(act.portal.to.Y)-10
+		w.x, w.y = float64(act.portal.to.X), float64(act.portal.to.Y)-portalLift
 		w.fh, w.fallFrom, w.vx, w.vy, w.speed = 0, 0, 0, 0, 0
 	case moveRopeBottom:
 		if !w.climbTo(math.Inf(1)) {
@@ -890,33 +948,55 @@ func (w *walker) node() int {
 	return -1
 }
 
-// walkTo walks along the chain to x and stops there, or stops early once it leaves the floor; it reports false once
-// the walk runs out of time. A conveyor never lets the bot stand still, so on one it only needs to be at x.
+// walkTo walks along the chain to x and stops there, within stopSlack, or stops early once it leaves the floor; it
+// reports false once the walk runs out of time. A conveyor never lets the bot stand still, so on one it only needs to
+// be at x.
 func (w *walker) walkTo(x float64) bool {
-	for math.Abs(x-w.x) > 2 || w.speed != 0 && w.g.footholds[w.fh].Force == 0 {
+	for math.Abs(x-w.x) > stopSlack || w.speed != 0 && w.g.footholds[w.fh].Force == 0 {
 		if w.fh == 0 {
 			return true
 		}
-		// The key is let go once holding it this tick would leave the bot stopping past x: judged before the push,
-		// the bot overshoots a short walk and swings around x until its time runs out.
+		// Each tick the bot holds toward x, lets go, or holds against its motion, whichever first keeps it from
+		// stopping past x, as a player brakes short of a ledge: judged before the push, the bot overshoots a short
+		// walk and swings around x, and letting go alone carries a landing's speed off the edge.
 		dir := cmp.Compare(x-w.x, 0)
-		force, limit := w.g.walkPower()
-		const t = moveTick / 1000.0
-		next := min(max(w.speed+float64(dir)*force/shoeMass*t, -limit), limit)
-		stop := w.x + (w.speed+next)/2*t + math.Copysign(next*next/(2*w.g.walkDrag()/shoeMass), next)
-		if math.Abs(x-w.x) <= 2 || float64(dir)*(stop-x) > 2 {
+		if math.Abs(x-w.x) <= stopSlack {
 			dir = 0
 		}
-		if !w.step(dir, 0, false) {
+		force, limit := w.g.walkPower()
+		brake := max(force, w.g.walkDrag()) / shoeMass
+		const t = moveTick / 1000.0
+		stopsAt := func(key int) bool {
+			next := min(max(w.speed+float64(key)*force/shoeMass*t, -limit), limit)
+			if key == 0 {
+				next = w.speed - math.Copysign(min(math.Abs(w.speed), w.g.walkDrag()/shoeMass*t), w.speed)
+			}
+			stop := w.x + (w.speed+next)/2*t + math.Copysign(next*next/(2*brake), next)
+			return math.Copysign(1, next)*(stop-x) <= stopSlack
+		}
+		key := -cmp.Compare(w.speed, 0)
+		for _, k := range []int{dir, 0} {
+			if stopsAt(k) {
+				key = k
+				break
+			}
+		}
+		if !w.step(key, 0, false) {
 			return false
 		}
 	}
 	return true
 }
 
-// climbTo climbs the held rope toward y and returns once the bot is there or has left the rope at an end.
+// climbTo climbs the held rope toward y and returns once the bot is there or has left the rope at an end. The top
+// of a rope with no floor above holds the bot, so a climb to it goes right up to the top, as a player holding the up
+// key does: a jump off the top starts from there.
 func (w *walker) climbTo(y float64) bool {
-	for w.rope != 0 && math.Abs(w.y-y) > climbStep/2 {
+	if w.rope == 0 {
+		return true
+	}
+	top := float64(w.g.findRopeByID(w.rope).Y1)
+	for w.rope != 0 && (math.Abs(w.y-y) > climbStep/2 || y <= top && w.y > top) {
 		if !w.step(0, cmp.Compare(y, w.y), false) {
 			return false
 		}
@@ -1038,8 +1118,10 @@ func (w *walker) grab(y int, px, py float64) {
 	}
 }
 
+// hold takes the rope. The client drops the zmass group on a rope, so a jump off it hits the walls and ceilings of
+// no group (VecCtrl_SetFootholdOrRope 0x7F9379).
 func (w *walker) hold(rope wz.LadderRope) {
-	w.rope, w.fh, w.fallFrom = rope.ID, 0, 0
+	w.rope, w.fh, w.fallFrom, w.zmass = rope.ID, 0, 0, 0
 	w.x, w.vx, w.vy, w.speed = float64(rope.X), 0, 0, 0
 }
 
@@ -1150,8 +1232,8 @@ func (w *walker) fall(input, vertical int) {
 	w.vx, w.vy = vx, vy
 
 	if vy > 0 {
-		if fh, top, ok := w.g.below(x, w.y, w.fallFrom); ok && top <= y {
-			w.x, w.speed = x, vx
+		if fh, at, ok := w.g.landing(w.x, w.y, x, y, w.fallFrom); ok {
+			w.x, w.speed = at, vx
 			w.stand(fh)
 			return
 		}
