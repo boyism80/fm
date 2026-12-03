@@ -65,6 +65,7 @@ aboard = nil                                     -- the ship the bot boarded, an
 out_since = nil                                  -- when the bot last started hunting on what it bought in town
 out_worth = nil                                  -- what its meso and loot were worth then
 earned = { worth = 0, seconds = 0 }              -- the meso and loot it gained hunting and the seconds it hunted
+restock = nil                                    -- what its supply cost from nothing at the last town it shopped in
 
 local function ratio(a, b)
     if b <= 0 then
@@ -166,12 +167,16 @@ local function end_trip(s)
     out_since, out_worth = nil, nil
 end
 
--- Meso a second the bot earns hunting: what a fare or a scroll costs it in time.
-local function meso_rate()
-    if earned.seconds == 0 then
-        return MESO_RATE
+-- The seconds of hunting a price costs the bot: only meso it needs for its next supply are worth the time to earn
+-- them back, so a bot rich past that spends for free. Before it has shopped it does not know its supply's cost and
+-- counts all of the price.
+local function money_time(s, price)
+    local rate = MESO_RATE
+    if earned.seconds > 0 then
+        rate = earned.worth / earned.seconds
     end
-    return earned.worth / earned.seconds
+    local spare = s.meso - (restock or s.meso)
+    return math.max(price - math.max(spare, 0), 0) / rate
 end
 
 -- The taxi the bot can take from map `from` to the town of map `to`, with the ride: a taxi drives only on its own
@@ -199,7 +204,7 @@ end
 
 -- How long the way over land from map `from` to map `to` takes: by walking, or by a taxi, through the walk to the
 -- driver, the talk, and the walk from the town it drops the bot in. The taxi comes back when it is the faster.
-local function overland(s, from, to, dest_town, rate)
+local function overland(s, from, to, dest_town)
     local walk = walk_time(from, to)
     local cab = cab_to(s, from, to, dest_town)
     if cab == nil then
@@ -209,7 +214,7 @@ local function overland(s, from, to, dest_town, rate)
     if to_cab == nil or from_town == nil then
         return walk
     end
-    local ride = to_cab + TAXI_TALK + from_town + cab.fare / rate
+    local ride = to_cab + TAXI_TALK + from_town + money_time(s, cab.fare)
     if walk ~= nil and walk <= ride then
         return walk
     end
@@ -218,10 +223,9 @@ end
 
 -- How long the way from map `from` to map `to` takes, and how the bot goes there: over land, or by a return scroll
 -- the bot carries, read where it stands, and the way over land from the scroll's town. Nil means walking. A fare or a
--- scroll costs the seconds the bot hunts to earn its price.
+-- scroll costs the seconds of hunting its price is worth to the bot.
 local function trip(s, from, to, dest_town)
-    local rate = meso_rate()
-    local best, cab = overland(s, from, to, dest_town, rate)
+    local best, cab = overland(s, from, to, dest_town)
     local how = cab and { cab = cab } or nil
     if from ~= s.map then
         return best, how
@@ -229,8 +233,8 @@ local function trip(s, from, to, dest_town)
     for id, n in pairs(s.items) do
         local town = n > 0 and scroll_town(id, from) or nil
         if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
-            local after = overland(s, town, to, dest_town, rate)
-            local seconds = after and SCROLL_USE + item(id).price / rate + after
+            local after = overland(s, town, to, dest_town)
+            local seconds = after and SCROLL_USE + money_time(s, item(id).price) + after
             if seconds ~= nil and (best == nil or seconds < best) then
                 best, how = seconds, { scroll = id }
             end
@@ -368,7 +372,9 @@ end
 local function shopping(s, town)
     local wants = {}
     local budget = s.meso * 0.6
-    local function want(id, n, price)
+    local full = 0
+    local function want(id, n, price, carry)
+        full = full + carry * price
         if n <= 0 or price <= 0 then
             return
         end
@@ -386,37 +392,37 @@ local function shopping(s, town)
             end
         end
     end
-    if count(s, NEAREST_TOWN_SCROLL) < 2 and sold[NEAREST_TOWN_SCROLL] ~= nil then
-        want(NEAREST_TOWN_SCROLL, 2 - count(s, NEAREST_TOWN_SCROLL), sold[NEAREST_TOWN_SCROLL].price)
+    if sold[NEAREST_TOWN_SCROLL] ~= nil then
+        want(NEAREST_TOWN_SCROLL, 2 - count(s, NEAREST_TOWN_SCROLL), sold[NEAREST_TOWN_SCROLL].price, 2)
     end
     for _, stat in ipairs({ "hp", "mp" }) do
-        local have = potion_count(s, stat)
-        if have < supply[stat] then
-            -- The potion that restores the most in all for the money left, so carrying more never leaves the bot
-            -- buying nothing.
-            local best, best_total = nil, 0
-            for id, entry in pairs(sold) do
-                local it = item(id)
-                if it ~= nil and it.move_to <= 0 then
-                    local other = stat == "hp" and it.mp or it.hp
-                    local total = it[stat] * math.min(supply[stat] - have, math.floor(budget / entry.price))
-                    if other == 0 and total > best_total then
-                        best, best_total = id, total
-                    end
+        -- The potion that restores the most in all of what the bot carries out for the money left, so carrying more
+        -- never leaves the bot buying nothing.
+        local best, best_total = nil, 0
+        for id, entry in pairs(sold) do
+            local it = item(id)
+            if it ~= nil and it.move_to <= 0 then
+                local other = stat == "hp" and it.mp or it.hp
+                local total = it[stat] * math.min(supply[stat], math.floor(budget / entry.price))
+                if other == 0 and total > best_total then
+                    best, best_total = id, total
                 end
             end
-            if best ~= nil then
-                want(best, supply[stat] - have, sold[best].price)
-            end
+        end
+        if best ~= nil then
+            want(best, supply[stat] - potion_count(s, stat), sold[best].price, supply[stat])
         end
     end
-    if s.ranged and s.weapon_type ~= 47 and s.projectiles < supply.projectiles then
+    if s.ranged and s.weapon_type ~= 47 then
         for id, entry in pairs(sold) do
             if (s.weapon_type == 45 and math.floor(id / 1000) == 2060) or (s.weapon_type == 46 and math.floor(id / 1000) == 2061) then
-                want(id, supply.projectiles - s.projectiles, entry.price)
+                want(id, supply.projectiles - s.projectiles, entry.price, supply.projectiles)
                 break
             end
         end
+    end
+    if next(sold) ~= nil then
+        restock = full
     end
     return wants, sold
 end
