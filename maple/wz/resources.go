@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/boyism80/fm/types"
 )
 
 type WZNode struct {
@@ -180,6 +182,7 @@ type Resources struct {
 	ExpTable                []uint32
 	StandardPDD             [][]int
 	ActionDelays            map[string]int
+	AfterImages             map[string][]map[string]types.Rect[int32]
 	Shops                   map[uint32]*Shop
 	Commodities             map[uint32]*Commodity
 	Quests                  map[uint32]*Quest
@@ -854,6 +857,11 @@ func NewResources(wzPath string) *Resources {
 		log.Printf("Failed to load character actions: %v", err)
 	}
 
+	afterImages, err := loadAfterImages(filepath.Join(wzPath, "Character.wz", "Afterimage"))
+	if err != nil {
+		log.Printf("Failed to load afterimages: %v", err)
+	}
+
 	result := &Resources{
 		mapNameToId:       make(map[string]uint32),
 		mobNameToId:       make(map[string]uint32),
@@ -873,6 +881,7 @@ func NewResources(wzPath string) *Resources {
 		ExpTable:          expTable,
 		StandardPDD:       standardPDD,
 		ActionDelays:      actionDelays,
+		AfterImages:       afterImages,
 		Skills:            skills,
 		MobSkills:         mobSkills,
 		CarnivalSkills:    mcSkills,

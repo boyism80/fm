@@ -6,6 +6,7 @@ type Weapon struct {
 	*EquipmentCore
 	WeaponType constant.WeaponType
 	TwoHanded  bool
+	AfterImage string
 }
 
 func (model *Weapon) setWeaponType() {

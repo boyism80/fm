@@ -807,7 +807,7 @@ func loadWeapons(path string) (Item, error) {
 
 	eq := &model
 	if model.EquipmentType == constant.EquipmentTypeWeapon {
-		weapon := &Weapon{EquipmentCore: eq}
+		weapon := &Weapon{EquipmentCore: eq, AfterImage: node.Text("afterImage", "")}
 		weapon.setWeaponType()
 		return weapon, nil
 	}

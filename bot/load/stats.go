@@ -5,6 +5,7 @@ import (
 
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/dto"
 )
 
 // C_magic, the constant the client multiplies magic damage by (docs/analysis/client-damage §6.1).
@@ -385,6 +386,46 @@ func (s charStats) physical(a *BotActor, mob *wz.Mob, skill uint32, roll func(lo
 	return math.Max(base, 1)
 }
 
+// targetFactors are what the client multiplies each hit on the i-th target of these attacks by (0x632A1C: 0x970358,
+// 0x9703D0, 0x970448); a target past the table takes nothing.
+var targetFactors = map[constant.SkillID][]float64{
+	constant.SkillIronArrowCrossbow: {1, .9, .81, .729, .6561, .59049, .531441, .478296, .430467, .38741, .348678, .31381, .282429, .254186, .228767},
+	constant.SkillChainLightning:    {1, .5, .25, .125, .0625, .03125},
+	constant.SkillBarrage:           {1, .5, .25, .125, .0625, .03125},
+	constant.SkillPiercing:          {1, 1.2, 1.44, 1.728, 2.0736, 2.48832},
+}
+
+// targetFactor is what the client multiplies each rolled hit on the i-th target of an attack by. Arrow Bomb's first
+// target takes half and the rest its x percent.
+func (a *BotActor) targetFactor(skill uint32, i int) float64 {
+	if constant.SkillID(skill) == constant.SkillArrowBombBow {
+		if i == 0 {
+			return .5
+		}
+		return float64(a.skill(skill).X) / 100
+	}
+	factors, ok := targetFactors[constant.SkillID(skill)]
+	if !ok {
+		return 1
+	}
+	if i >= len(factors) {
+		return 0
+	}
+	return factors[i]
+}
+
+// scale multiplies the rolled hits on the i-th target of an attack the way the client does after rolling them, and
+// reports whether the attack ends at this target: an Arrow Bomb whose first hit on its first target missed bursts on
+// nothing, so the client sends that target alone (UserLocal_TryShootAttack 0x7AB2DF).
+func (a *BotActor) scale(skill uint32, i int, damages []dto.DamagePair) bool {
+	stop := constant.SkillID(skill) == constant.SkillArrowBombBow && i == 0 && damages[0].Damage == 0
+	f := a.targetFactor(skill, i)
+	for j := range damages {
+		damages[j].Damage = uint32(float64(damages[j].Damage) * f)
+	}
+	return stop
+}
+
 // magic is one landed hit of an attack spell (docs/analysis/client-damage §6.1), with roll drawing each random factor.
 func (s charStats) magic(mob *wz.Mob, data *wz.SkillLevelData, element string, roll func(lo, hi float64) float64) float64 {
 	m := float64(min(max(s.mad, 0), 96830))
@@ -413,7 +454,7 @@ func (s charStats) yield(a *BotActor, mob *wz.Mob, skill uint32) float64 {
 	} else {
 		dmg = s.physical(a, mob, skill, mean)
 	}
-	share := min(dmg*float64(hits)/math.Max(float64(mob.MaxHP), 1), 1)
+	share := min(dmg*a.targetFactor(skill, 0)*float64(hits)/math.Max(float64(mob.MaxHP), 1), 1)
 	return landing(lo, hi, mob) * share * float64(mob.EXP)
 }
 

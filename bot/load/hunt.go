@@ -8,6 +8,7 @@ import (
 
 	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
@@ -183,23 +184,56 @@ func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) {
 }
 
 // area is the box an attack covers from where the bot stands facing the given way: the skill's lt/rb, the
-// same box the server checks; a shot of a skill with no box, or a basic one, flies the weapon's shooting range;
-// a basic swing reaches the weapon's length.
+// same box the server checks; a shot of a skill with no box, or a basic one, flies the weapon's shooting range in
+// front, a basic one from past the swing it would make up close; a basic swing reaches the weapon's length.
 func (e *huntExec) area(a *BotActor, skill uint32, me types.Point[int16], left bool) types.Rect[int32] {
 	d := a.skill(skill)
 	shot := a.needsProjectile(skill) && (d == nil || d.LT == (types.Vector2[int32]{}) && d.RB == (types.Vector2[int32]{}))
 	if d != nil && !shot {
 		return d.Area(int32(me.X), int32(me.Y), left)
 	}
-	front := int32(100)
+	near, far := int32(-10), int32(100)
 	if shot {
-		front = int32(a.stats().shootRange)
+		near, far = 0, int32(a.stats().shootRange)
+	}
+	if shot && skill == 0 {
+		near = a.swingReach()
 	}
 	x, y := int32(me.X), int32(me.Y)
 	if left {
-		return types.Rect[int32]{Left: x - front, Top: y - 60, Right: x + 10, Bottom: y + 20}
+		return types.Rect[int32]{Left: x - far, Top: y - 60, Right: x - near, Bottom: y + 20}
 	}
-	return types.Rect[int32]{Left: x - 10, Top: y - 60, Right: x + front, Bottom: y + 20}
+	return types.Rect[int32]{Left: x + near, Top: y - 60, Right: x + far, Bottom: y + 20}
+}
+
+// swingActions are the swings the client rolls for a ranged weapon's basic attack before it shoots (0x63A97F,
+// table 0x96FF38).
+var swingActions = map[int][]string{
+	45: {"swingT1", "swingT3"},
+	46: {"swingT1", "stabT1"},
+	47: {"stabO1", "stabO2"},
+	49: {"swingT1", "swingT2", "swingT2"},
+}
+
+// swingReach is how far in front a basic shot starts. The client first rolls the swing the weapon would make up
+// close and, as this client never swings a ranged weapon, shoots from the front of that swing's box on: its
+// afterimage box at the first level, at most 65 px in (UserLocal_TryNormalAttack 0x7A8111, 0x7A836F).
+func (a *BotActor) swingReach() int32 {
+	s := a.stats()
+	actions := swingActions[s.weaponType]
+	weapon, ok := a.wz.Items[s.weaponID].(*wz.Weapon)
+	if len(actions) == 0 || !ok {
+		return 0
+	}
+	levels := a.wz.AfterImages[weapon.AfterImage]
+	if len(levels) == 0 {
+		return 0
+	}
+	box, ok := levels[0][actions[a.rng.IntN(len(actions))]]
+	if !ok {
+		return 0
+	}
+	return -min(max(box.Left, -65), box.Right-1)
 }
 
 // pick chooses the attack of the brain's list the bot can use now that is worth most on the mobs it would hit, and
@@ -245,7 +279,11 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16]) (uint32, []uint32) {
 				return int(absDiff(a.b.Mobs[p].Position.X, me.X)) - int(absDiff(a.b.Mobs[q].Position.X, me.X))
 			})
 			hits = hits[:min(len(hits), limit)]
-			if w := choice.Power * float64(len(hits)); w > worth {
+			w := 0.0
+			for i := range hits {
+				w += choice.Power * a.targetFactor(skill, i)
+			}
+			if w > worth {
 				best, worth = skill, w
 				targets = hits
 			}
@@ -275,31 +313,35 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 	}
 	magic := a.magicSkill(skill)
 	pairs := make([]dto.AttackPair, 0, len(targets))
-	for _, oid := range targets {
+	for i, oid := range targets {
 		model := a.wz.Monsters[a.b.Mobs[oid].MobId]
 		lo, hi := s.physicalAim(model)
 		if magic {
 			lo, hi = s.magicAim(model)
 		}
 		damages := make([]dto.DamagePair, hits)
-		for i := range damages {
+		for j := range damages {
 			switch {
 			case skill == healSkill:
-				damages[i].Damage = s.heal(a, model, data, a.wz.Skills[skill].ElemAttr, len(targets))
+				damages[j].Damage = s.heal(a, model, data, a.wz.Skills[skill].ElemAttr, len(targets))
 			case a.roll(lo, hi) < avoid(model):
 			case magic:
-				damages[i].Damage = uint32(s.magic(model, data, a.wz.Skills[skill].ElemAttr, a.roll))
+				damages[j].Damage = uint32(s.magic(model, data, a.wz.Skills[skill].ElemAttr, a.roll))
 			default:
-				damages[i].Damage = uint32(s.physical(a, model, skill, a.roll))
+				damages[j].Damage = uint32(s.physical(a, model, skill, a.roll))
 			}
 		}
+		stop := a.scale(skill, i, damages)
 		pairs = append(pairs, dto.AttackPair{OID: oid, DamagePairs: damages})
+		if stop {
+			break
+		}
 	}
 	var display uint8
 	if left {
 		display = 0x80
 	}
-	header := dto.AttackHeader{Targets: uint8(len(targets)), Hits: uint8(hits), Skill: skill, Speed: uint8(s.attackSpeed), Display: display, LastTick: a.tick32()}
+	header := dto.AttackHeader{Targets: uint8(len(pairs)), Hits: uint8(hits), Skill: skill, Speed: uint8(s.attackSpeed), Display: display, LastTick: a.tick32()}
 	var pkt bot.Outbound
 	switch {
 	case magic:
