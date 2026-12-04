@@ -337,6 +337,10 @@ func (s charStats) physical(a *BotActor, mob *wz.Mob, skill uint32, roll func(lo
 		default:
 			base = (main(s.luk) + float64(s.str+s.dex)) * w / 150
 		}
+	case 48:
+		base = (4.8*main(s.str) + float64(s.dex)) * w / 100
+	case 49:
+		base = (3.6*main(s.dex) + float64(s.str)) * w / 100
 	default:
 		base = 4.2 * main(s.str) * w / 100
 	}
@@ -402,12 +406,12 @@ func (a *BotActor) strongest() uint32 {
 }
 
 // heal is the damage Heal does to an undead mob, split over the n targets it hit (docs/analysis/client-damage §6.3).
-func (s charStats) heal(a *BotActor, mob *wz.Mob, data *wz.SkillLevelData, n int) uint32 {
+func (s charStats) heal(a *BotActor, mob *wz.Mob, data *wz.SkillLevelData, element string, n int) uint32 {
 	m := float64(min(max(s.mad, 0), 96830))
 	j := a.roll(0.2*float64(s.intl), 0.8*float64(s.intl))
 	d := (1.5*j + float64(s.luk)) * (1 + 0.3*float64(n)) * float64(data.HP) / 100 * m * 0.005 / float64(n)
 	d = d * 100 * magicConstant
-	d = elementFactor(mob, "h") * d
+	d = elementFactor(mob, element) * d
 	d -= a.roll(0.5, 0.6) * float64(min(max(mob.MDDamage, 0), 1999))
 	return uint32(math.Max(d, 1))
 }

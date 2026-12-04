@@ -285,7 +285,7 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 		for i := range damages {
 			switch {
 			case skill == healSkill:
-				damages[i].Damage = s.heal(a, model, data, len(targets))
+				damages[i].Damage = s.heal(a, model, data, a.wz.Skills[skill].ElemAttr, len(targets))
 			case a.roll(lo, hi) < avoid(model):
 			case magic:
 				damages[i].Damage = uint32(s.magic(model, data, a.wz.Skills[skill].ElemAttr, a.roll))
