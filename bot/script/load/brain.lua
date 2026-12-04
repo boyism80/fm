@@ -254,15 +254,16 @@ local function overland(s, from, to, dest_town)
 end
 
 -- How long the way from map `from` to map `to` takes, and how the bot goes there: over land, or by a return scroll
--- the bot carries, read where it stands, and the way over land from the scroll's town. Nil means walking. A fare or a
--- scroll costs the seconds of hunting its price is worth to the bot.
-local function trip(s, from, to, dest_town)
+-- the bot carries, read at `from`, and the way over land from the scroll's town. Nil means walking. A fare or a
+-- scroll costs the seconds of hunting its price is worth to the bot. `spent` is a scroll an earlier leg of the same
+-- way reads, one fewer to read here.
+local function trip(s, from, to, dest_town, spent)
     local best, cab = overland(s, from, to, dest_town)
     local how = cab and { cab = cab } or nil
-    if from ~= s.map then
-        return best, how
-    end
     for id, n in pairs(s.items) do
+        if id == spent then
+            n = n - 1
+        end
         local town = n > 0 and scroll_town(id, from) or nil
         if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
             local after = overland(s, town, to, dest_town)
@@ -316,7 +317,8 @@ local function score_ground(s, g, top_yield)
     local seconds
     if g.voyage ~= nil then
         local gate = ferry_gate(g.voyage)
-        local to_gate, from_dock = trip(s, s.map, gate, town_of(gate)), trip(s, g.voyage.dest, g.map, g.town)
+        local to_gate, way = trip(s, s.map, gate, town_of(gate))
+        local from_dock = trip(s, g.voyage.dest, g.map, g.town, way and way.scroll)
         if to_gate == nil or from_dock == nil then
             return nil
         end
