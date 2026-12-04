@@ -10,17 +10,17 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// activity is where the bot settled in the brain's activity tree: the nodes from the root down to the leaf that
-// chose the last action, and the branch of that leaf.
+// activity is where the bot settled in the brain's activity tree: the nodes from the root down to the leaf, and the
+// branch that chose the last action, the leaf's or a reflex's.
 type activity struct {
 	nodes []*lua.LTable
 	path  string
 	via   string
 }
 
-// settle moves the bot to the nodes the tree led to and records the change when the nodes or the leaf's branch
-// differ from the last decision.
-func (a *BotActor) settle(nodes []*lua.LTable, names []string, via string, act *Action, events []string) {
+// settle moves the bot to the nodes the tree led to and records the change when the nodes or the branch differ from
+// the last decision.
+func (a *BotActor) settle(nodes []*lua.LTable, names []string, via string, reflex bool, act *Action, events []string) {
 	path := strings.Join(names, "/")
 	if path == a.activity.path && via == a.activity.via {
 		a.activity.nodes = nodes
@@ -36,9 +36,13 @@ func (a *BotActor) settle(nodes []*lua.LTable, names []string, via string, act *
 	if act != nil {
 		kind = act.Kind
 	}
+	by := "act"
+	if reflex {
+		by = "reflex"
+	}
 	me, _ := a.b.Position(a.wz)
-	a.activityLog.write(fmt.Sprintf("%s %s %s -> %s:%s act=%s events=%s hp=%d/%d mp=%d/%d at=%d(%d,%d)",
-		a.now.Format("15:04:05.000"), a.b.Name, from, path, via, kind, strings.Join(events, ","),
+	a.activityLog.write(fmt.Sprintf("%s %s %s -> %s:%s by=%s act=%s events=%s hp=%d/%d mp=%d/%d at=%d(%d,%d)",
+		a.now.Format("15:04:05.000"), a.b.Name, from, path, via, by, kind, strings.Join(events, ","),
 		a.b.HP, a.b.MaxHP, a.b.MP, a.b.MaxMP, a.b.Map, me.X, me.Y))
 }
 

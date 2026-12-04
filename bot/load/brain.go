@@ -292,9 +292,11 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	return t
 }
 
-// Decide runs the script on a fresh snapshot of the bot: it descends the activity tree (`tree`) from the root, at
-// each node into the first child whose `when(s)` holds, leaves the nodes it no longer stands in (`leave`, deepest
-// first) and enters the new ones (`enter`), and turns the answer of the leaf's `act(s)` into an action.
+// Decide runs the script on a fresh snapshot of the bot. `observe(s)` first takes in what happened, so no event is
+// lost to whatever acts. Then it descends the activity tree (`tree`) from the root, at each node into the first
+// child whose `when(s)` holds, leaves the nodes it no longer stands in (`leave`, deepest first) and enters the new
+// ones (`enter`). The reflexes of the nodes it stands in (`reflexes`, outer nodes first) may cut in without leaving
+// the activity; when none acts, the leaf's `act(s)` does. The answer turns into an action.
 func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 	if a.L == nil {
 		L, err := br.state(a)
@@ -306,6 +308,12 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 	}
 	L := a.L
 	s := a.snapshot(L, events)
+	if observe := L.GetGlobal("observe"); observe != lua.LNil {
+		if err := L.CallByParam(lua.P{Fn: observe, NRet: 0, Protect: true}, s); err != nil {
+			a.note("brain: " + err.Error())
+			return nil, "error"
+		}
+	}
 	node, ok := L.GetGlobal("tree").(*lua.LTable)
 	if !ok {
 		a.note("brain: no activity tree")
@@ -366,18 +374,46 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 		}
 	}
 
-	if err := L.CallByParam(lua.P{Fn: nodes[len(nodes)-1].RawGetString("act"), NRet: 2, Protect: true}, s); err != nil {
+	for _, n := range nodes {
+		reflexes, ok := n.RawGetString("reflexes").(*lua.LTable)
+		if !ok {
+			continue
+		}
+		for i := 1; i <= reflexes.Len(); i++ {
+			ret, via, err := br.answer(L, reflexes.RawGetInt(i), s)
+			if err != nil {
+				a.note("brain: " + err.Error())
+				return nil, "error"
+			}
+			if t, ok := ret.(*lua.LTable); ok {
+				act := parseAction(t)
+				a.settle(nodes, names, via, true, act, events)
+				return act, via
+			}
+		}
+	}
+
+	ret, via, err := br.answer(L, nodes[len(nodes)-1].RawGetString("act"), s)
+	if err != nil {
 		a.note("brain: " + err.Error())
 		return nil, "error"
 	}
-	ret, via := L.Get(-2), L.Get(-1)
-	L.Pop(2)
 	var act *Action
 	if t, ok := ret.(*lua.LTable); ok {
 		act = parseAction(t)
 	}
-	a.settle(nodes, names, via.String(), act, events)
-	return act, via.String()
+	a.settle(nodes, names, via, false, act, events)
+	return act, via
+}
+
+// answer calls a leaf's act or a reflex: an action table, or nil when it has nothing to do, and the branch name.
+func (br *Brain) answer(L *lua.LState, fn lua.LValue, s *lua.LTable) (lua.LValue, string, error) {
+	if err := L.CallByParam(lua.P{Fn: fn, NRet: 2, Protect: true}, s); err != nil {
+		return nil, "", err
+	}
+	ret, via := L.Get(-2), L.Get(-1)
+	L.Pop(2)
+	return ret, via.String(), nil
 }
 
 // hook calls the node's enter or leave function, when it has one.

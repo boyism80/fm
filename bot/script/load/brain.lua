@@ -1,4 +1,5 @@
--- Load bot brain: decide(s) picks one action from the snapshot s and returns it with the branch that chose it.
+-- Load bot brain: the activity tree at the end (`tree`) leads from the snapshot s to one action and the branch that
+-- chose it, after `observe(s)` takes in what happened.
 -- Globals are this bot's memory; world queries (grounds, route, walk_time, shops, scroll_town, item, skill, zone, spot,
 -- return_map, blocked, log) come from Go. The tree is documented in docs/bot-brain.ko.md.
 
@@ -788,49 +789,49 @@ local function cast_party_buff(s, id)
     return { kind = "cast", skill = id }, "rally.cast"
 end
 
-function decide(s)
+-- What every decision takes in before anything acts, so an event is not lost to a reflex that acts first.
+function observe(s)
     settle_errand(s)
     if s.events.dead then
         review_death(s)
-    end
-    if s.dead then
-        return { kind = "revive" }, "dead"
     end
     -- A new level changes which grounds suit the character; the leader or a solo bot looks again.
     if s.events.levelup and (s.party == nil or s.party.leader) then
         log("level " .. s.level .. ": choose the ground again")
         ground = nil
     end
+    -- Anywhere off the ship and its station the voyage is over, landed or not (a death on the deck sends the bot
+    -- back to the town it left).
+    if aboard ~= nil then
+        local f = aboard.ferry
+        if os.time() - aboard.since > VOYAGE_LIMIT or (s.map ~= aboard.station and s.map ~= f.waiting and s.map ~= f.deck and s.map ~= f.cabin) then
+            aboard = nil
+        end
+    end
+end
 
-    -- Survive first.
+-- Reflexes cut into whatever the living bot is doing and leave it to go on afterwards.
+
+local function survive_hp(s)
     if s.hp < s.max_hp * 0.5 then
         local id = pick_potion(s, "hp", s.max_hp - s.hp)
         if id ~= nil then
             return { kind = "use", item = id }, "survive.hp"
         end
     end
+end
+
+local function survive_mp(s)
     if s.mp < s.max_mp * 0.3 then
         local id = pick_potion(s, "mp", s.max_mp - s.mp)
         if id ~= nil then
             return { kind = "use", item = id }, "survive.mp"
         end
     end
+end
 
-    -- Aboard a ship the bot waits until it lands, in the cabin once it sails: a Balrog may board the deck on the
-    -- way. Anywhere off the ship and its station the voyage is over, landed or not (a death on the deck sends the
-    -- bot back to the town it left).
-    if aboard ~= nil then
-        local f = aboard.ferry
-        if os.time() - aboard.since > VOYAGE_LIMIT or (s.map ~= aboard.station and s.map ~= f.waiting and s.map ~= f.deck and s.map ~= f.cabin) then
-            aboard = nil
-        elseif s.map == f.deck and walk(s, f.cabin) ~= nil then
-            return walk(s, f.cabin), "voyage.cabin"
-        elseif s.map ~= aboard.station then
-            return { kind = "hold" }, "voyage.aboard"
-        end
-    end
-
-    -- Answer a mate's call to gather.
+-- Answer a mate's call to gather.
+local function answer_rally(s)
     local rally = s.party ~= nil and s.party.rally or nil
     if rally ~= nil and not rally.mine and rally.map == s.map then
         if not near(s, rally.x, rally.y) then
@@ -838,8 +839,10 @@ function decide(s)
         end
         return { kind = "hold" }, "rally.hold"
     end
+end
 
-    -- Keep buffs up; a party buff gathers the party first.
+-- Keep buffs up; a party buff gathers the party first.
+local function keep_buffs(s)
     local calling = false
     for id in pairs(s.skills) do
         local left = s.buffs[id] or 0
@@ -855,8 +858,22 @@ function decide(s)
             calling = true
         end
     end
+    local rally = s.party ~= nil and s.party.rally or nil
     if rally ~= nil and rally.mine and not calling then
         end_rally()
+    end
+end
+
+-- What the living bot is busy with: the voyage it is on, or hunting and the trips that keep it going.
+local function activity(s)
+    -- Aboard a ship the bot waits until it lands, in the cabin once it sails: a Balrog may board the deck on the way.
+    if aboard ~= nil then
+        local f = aboard.ferry
+        if s.map == f.deck and walk(s, f.cabin) ~= nil then
+            return walk(s, f.cabin), "voyage.cabin"
+        elseif s.map ~= aboard.station then
+            return { kind = "hold" }, "voyage.aboard"
+        end
     end
 
     -- The leader picks the ground; mates hunt where it leads.
@@ -924,6 +941,22 @@ function decide(s)
     }, "hunt"
 end
 
--- The activity tree: Go descends it from the root on every decision (see `Brain.Decide`). For now the whole brain is
--- one leaf.
-tree = { name = "brain", act = decide }
+-- The activity tree: Go descends it from the root on every decision (see `Brain.Decide`). A dead bot revives; a
+-- living one keeps its reflexes over whatever it is doing.
+tree = {
+    name = "root",
+    children = {
+        {
+            name = "revive",
+            when = function(s) return s.dead end,
+            act = function(s) return { kind = "revive" }, "dead" end,
+        },
+        {
+            name = "alive",
+            reflexes = { survive_hp, survive_mp, answer_rally, keep_buffs },
+            children = {
+                { name = "activity", act = activity },
+            },
+        },
+    },
+}
