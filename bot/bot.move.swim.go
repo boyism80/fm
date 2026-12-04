@@ -27,7 +27,10 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 		aimX = float64(end.rope.X)
 	}
 
-	best, bestAt := math.Inf(1), w.spent
+	best, bestAt, floor := math.Inf(1), w.spent, -1
+	if w.fh != 0 {
+		floor = w.g.chainOf[w.fh]
+	}
 	for w.spent <= w.limit {
 		switch {
 		case end.chain >= 0 && w.fh != 0 && w.g.chainOf[w.fh] == end.chain:
@@ -64,6 +67,11 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 		for _, p := range path {
 			left += math.Hypot(p[0]-at[0], p[1]-at[1])
 			at = p
+		}
+		// A stroke under a floor can lift the bot through it onto the floor, a place the last plan did not lead to:
+		// progress is measured anew from the plan that starts there.
+		if w.fh != 0 && w.g.chainOf[w.fh] != floor {
+			best, floor = math.Inf(1), w.g.chainOf[w.fh]
 		}
 		if left < best-5 {
 			best, bestAt = left, w.spent
