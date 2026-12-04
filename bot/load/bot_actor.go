@@ -76,12 +76,15 @@ type BotActor struct {
 	exclusive time.Time
 	locked    bool
 	inPlace   inPlace
+
+	activity    activity
+	activityLog *activityLog
 	// fullest is the most each rechargeable kind has held. The client leaves the recharge cap to the server
 	// (0x62E890), so a mastery bonus past the WZ capacity shows only in the count the server fills in.
 	fullest map[uint32]int
 }
 
-func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile, member int, team *crew, brain *Brain, metrics *Metrics, root *actor.RootContext) *BotActor {
+func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile, member int, team *crew, brain *Brain, metrics *Metrics, activityLog *activityLog, root *actor.RootContext) *BotActor {
 	a := &BotActor{
 		b:       b,
 		wz:      resources,
@@ -96,6 +99,8 @@ func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile,
 		fails:   make(map[string]failure),
 		buffs:   make(map[uint32]time.Time),
 		fullest: make(map[uint32]int),
+
+		activityLog: activityLog,
 	}
 	a.progress = newProgress()
 	a.mobs = newMobControl(a)

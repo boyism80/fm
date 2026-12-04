@@ -15,8 +15,8 @@ import (
 	"github.com/yuin/gopher-lua/parse"
 )
 
-// Brain is the decision script every bot runs: `decide(s)` turns a snapshot of the bot into one action and the
-// branch that chose it. Each bot runs it in its own Lua state, so a global in the script is that bot's memory. The
+// Brain is the decision script every bot runs: its activity tree (`tree`) turns a snapshot of the bot into the
+// activity the bot is in, one action, and the branch that chose it. Each bot runs it in its own Lua state, so a global in the script is that bot's memory. The
 // variant names the version of the script under trial, which the script reads as VARIANT.
 type Brain struct {
 	proto   *lua.FunctionProto
@@ -292,7 +292,9 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	return t
 }
 
-// Decide runs the script on a fresh snapshot of the bot and turns its answer into an action.
+// Decide runs the script on a fresh snapshot of the bot: it descends the activity tree (`tree`) from the root, at
+// each node into the first child whose `when(s)` holds, leaves the nodes it no longer stands in (`leave`, deepest
+// first) and enters the new ones (`enter`), and turns the answer of the leaf's `act(s)` into an action.
 func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 	if a.L == nil {
 		L, err := br.state(a)
@@ -303,17 +305,88 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 		a.L = L
 	}
 	L := a.L
-	if err := L.CallByParam(lua.P{Fn: L.GetGlobal("decide"), NRet: 2, Protect: true}, a.snapshot(L, events)); err != nil {
+	s := a.snapshot(L, events)
+	node, ok := L.GetGlobal("tree").(*lua.LTable)
+	if !ok {
+		a.note("brain: no activity tree")
+		return nil, "error"
+	}
+
+	var nodes []*lua.LTable
+	var names []string
+	for node != nil {
+		nodes = append(nodes, node)
+		names = append(names, lua.LVAsString(node.RawGetString("name")))
+		children, ok := node.RawGetString("children").(*lua.LTable)
+		if !ok {
+			break
+		}
+		node = nil
+		for i := 1; i <= children.Len(); i++ {
+			child, ok := children.RawGetInt(i).(*lua.LTable)
+			if !ok {
+				continue
+			}
+			when := child.RawGetString("when")
+			if when == lua.LNil {
+				node = child
+				break
+			}
+			if err := L.CallByParam(lua.P{Fn: when, NRet: 1, Protect: true}, s); err != nil {
+				a.note("brain: " + err.Error())
+				return nil, "error"
+			}
+			holds := lua.LVAsBool(L.Get(-1))
+			L.Pop(1)
+			if holds {
+				node = child
+				break
+			}
+		}
+		if node == nil {
+			a.note("brain: no child of " + strings.Join(names, "/") + " holds")
+			return nil, "error"
+		}
+	}
+
+	kept := 0
+	for kept < len(nodes) && kept < len(a.activity.nodes) && nodes[kept] == a.activity.nodes[kept] {
+		kept++
+	}
+	for i := len(a.activity.nodes) - 1; i >= kept; i-- {
+		if err := br.hook(L, a.activity.nodes[i], "leave", s); err != nil {
+			a.note("brain: " + err.Error())
+			return nil, "error"
+		}
+	}
+	for _, n := range nodes[kept:] {
+		if err := br.hook(L, n, "enter", s); err != nil {
+			a.note("brain: " + err.Error())
+			return nil, "error"
+		}
+	}
+
+	if err := L.CallByParam(lua.P{Fn: nodes[len(nodes)-1].RawGetString("act"), NRet: 2, Protect: true}, s); err != nil {
 		a.note("brain: " + err.Error())
 		return nil, "error"
 	}
 	ret, via := L.Get(-2), L.Get(-1)
 	L.Pop(2)
-	t, ok := ret.(*lua.LTable)
-	if !ok {
-		return nil, via.String()
+	var act *Action
+	if t, ok := ret.(*lua.LTable); ok {
+		act = parseAction(t)
 	}
-	return parseAction(t), via.String()
+	a.settle(nodes, names, via.String(), act, events)
+	return act, via.String()
+}
+
+// hook calls the node's enter or leave function, when it has one.
+func (br *Brain) hook(L *lua.LState, node *lua.LTable, name string, s *lua.LTable) error {
+	fn := node.RawGetString(name)
+	if fn == lua.LNil {
+		return nil
+	}
+	return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, s)
 }
 
 func parseAction(t *lua.LTable) *Action {

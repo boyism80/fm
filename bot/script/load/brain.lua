@@ -923,3 +923,7 @@ function decide(s)
         ["until"] = limits,
     }, "hunt"
 end
+
+-- The activity tree: Go descends it from the root on every decision (see `Brain.Decide`). For now the whole brain is
+-- one leaf.
+tree = { name = "brain", act = decide }

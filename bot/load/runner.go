@@ -35,10 +35,18 @@ type Runner struct {
 	next    int
 	bots    []*actor.PID
 	started time.Time
+
+	// activityLog is nil when the record cannot be opened; the run goes on without it.
+	activityLog *activityLog
 }
 
 func NewRunner(cfg *config.Bot, resources *wz.Resources, brain *Brain, done chan<- int) *Runner {
 	r := &Runner{cfg: cfg, wz: resources, brain: brain, metrics: NewMetrics(), done: done, runID: bot.NewRunID(resources)}
+	activityLog, err := newActivityLog(cfg.ReportDir, r.runID)
+	if err != nil {
+		log.Printf("load: activity log: %v", err)
+	}
+	r.activityLog = activityLog
 	crews := make(map[string][]config.BotProfile)
 	var names []string
 	for _, p := range cfg.Load.Profiles {
@@ -89,6 +97,7 @@ func (r *Runner) Receive(ctx actor.Context) {
 		for _, pid := range r.bots {
 			ctx.Stop(pid)
 		}
+		r.activityLog.close()
 		r.done <- 0
 	}
 }
@@ -106,7 +115,7 @@ func (r *Runner) spawn(ctx actor.Context) {
 	}
 	root := ctx.ActorSystem().Root
 	pid := ctx.Spawn(actor.PropsFromProducer(func() actor.Actor {
-		return NewBotActor(b, r.wz, s.profile, s.member, s.crew, r.brain, r.metrics, root)
+		return NewBotActor(b, r.wz, s.profile, s.member, s.crew, r.brain, r.metrics, r.activityLog, root)
 	}))
 	r.bots = append(r.bots, pid)
 	gap := time.Second
