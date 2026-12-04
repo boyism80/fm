@@ -2597,11 +2597,15 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 		}
 
 		skill := &Skill{
-			ID:        uint32(skillID),
-			Class:     constant.ClassType(skillID / 10000),
-			LevelData: make(map[int]*SkillLevelData),
-			Charge:    skillChild.find("keydown") != nil,
-			PartyArea: skillChild.find("affected") != nil,
+			ID:         uint32(skillID),
+			Class:      constant.ClassType(skillID / 10000),
+			LevelData:  make(map[int]*SkillLevelData),
+			Charge:     skillChild.find("keydown") != nil,
+			PartyArea:  skillChild.find("affected") != nil,
+			Projectile: skillChild.find("ball") != nil,
+			// The client takes a skill with 0 in the thousands digit of its ID for passive and never uses it
+			// (0x638EB4), but for these three.
+			Passive: skillID/1000%10 == 0 && !slices.Contains([]int{5210000, 5220002, 5220011}, skillID),
 		}
 
 		for _, strField := range skillChild.Strings {
@@ -2615,6 +2619,8 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			switch intField.Name {
 			case "masterLevel":
 				skill.MasterLevel = intField.Value
+			case "weapon":
+				skill.Weapon = intField.Value
 			case "invisible":
 				if intField.Value > 0 {
 					skill.Invisible = true
@@ -2836,13 +2842,16 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 		}
 		skill.Distributable = !skill.Beginner || slices.Contains([]uint32{1000, 1001, 1002}, skill.ID%10000)
 		// A skill that affects the party around its user (WZ affected) gives magic attack as mad too (Meditation); one
-		// with a hit effect also strikes (Heal).
-		buff := skill.PartyArea && skillChild.find("hit") == nil
+		// with a hit effect also strikes (Heal). A passive one only adds to other attacks (Critical Shot). One that
+		// reaches mobs with no damage and no hit effect only changes their state (Threaten, Slow), which the client
+		// sends apart from attacks.
+		hit := skillChild.find("hit") != nil
+		buff := skill.PartyArea && !hit
 		for _, data := range skill.LevelData {
-			if buff {
+			if buff || skill.Passive {
 				break
 			}
-			if data.Damage > 0 || data.MAD > 0 || data.FixDamage > 0 || data.AttackCount > 0 || data.BulletCount > 0 || data.MobCount > 0 {
+			if data.Damage > 0 || data.MAD > 0 || data.FixDamage > 0 || data.AttackCount > 0 || data.BulletCount > 0 || data.MobCount > 0 && hit {
 				skill.Attack = true
 				break
 			}

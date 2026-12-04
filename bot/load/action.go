@@ -40,7 +40,7 @@ type Action struct {
 	Item   uint32
 	Count  int
 	Skill  uint32
-	Skills []uint32
+	Skills []attackChoice
 	Zone   []int16
 	Until  map[string]float64
 	Order  int
@@ -110,3 +110,9 @@ func (e *holdExec) tick(a *BotActor) status {
 
 func (e *holdExec) receive(*BotActor, any) {}
 func (e *holdExec) stop(*BotActor)         {}
+
+// attackChoice is an attack skill the brain lets the hunt use, with what one hit of it on one mob is worth.
+type attackChoice struct {
+	ID    uint32
+	Power float64
+}

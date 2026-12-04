@@ -286,7 +286,7 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	t.RawSetString("mob_count", lua.LNumber(d.MobCount))
 	t.RawSetString("attack_count", lua.LNumber(d.AttackCount))
 	t.RawSetString("time", lua.LNumber(d.Time.Seconds()))
-	t.RawSetString("attack", lua.LBool(sk.Attack))
+	t.RawSetString("attack", lua.LBool(a.strikes(id)))
 	t.RawSetString("party", lua.LBool(sk.PartyArea))
 	t.RawSetString("elem", lua.LString(sk.ElemAttr))
 	return t
@@ -331,7 +331,11 @@ func parseAction(t *lua.LTable) *Action {
 		Order:  int(num("order")),
 	}
 	if list, ok := t.RawGetString("skills").(*lua.LTable); ok {
-		list.ForEach(func(_, v lua.LValue) { act.Skills = append(act.Skills, uint32(lua.LVAsNumber(v))) })
+		list.ForEach(func(_, v lua.LValue) {
+			if c, ok := v.(*lua.LTable); ok {
+				act.Skills = append(act.Skills, attackChoice{ID: uint32(lua.LVAsNumber(c.RawGetString("id"))), Power: float64(lua.LVAsNumber(c.RawGetString("power")))})
+			}
+		})
 	}
 	if zone, ok := t.RawGetString("zone").(*lua.LTable); ok && zone.Len() == 2 {
 		act.Zone = []int16{int16(lua.LVAsNumber(zone.RawGetInt(1))), int16(lua.LVAsNumber(zone.RawGetInt(2)))}

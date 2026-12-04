@@ -123,36 +123,33 @@ local function needs_projectiles(s)
     return s.ranged and not s.soul_arrow
 end
 
--- Attack skills the bot has, best first, for the given ground: weak elements first, immune ones never, Heal
--- first on an undead ground.
+-- Attack skills the bot has for the given ground, each with what one hit of it on one mob is worth (`power`): weak
+-- elements more, immune ones never, Heal above all on an undead ground. The hunt swings the one worth most on the
+-- mobs it would reach, so the list is in order of what each is worth on a full crowd.
 local function attacks(s, g)
     local list = {}
     for id in pairs(s.skills) do
         local sk = skill(id)
         if sk ~= nil and sk.attack and id ~= HEAL then
-            local score = math.max(sk.damage, sk.mad * 3, 100) * math.max(sk.attack_count, 1) * math.max(sk.mob_count, 1)
+            local power = math.max(sk.damage, sk.mad * 3, 100) * math.max(sk.attack_count, 1)
             if g ~= nil and sk.elem ~= "" then
                 if (g.immune[sk.elem] or 0) > 0.3 then
-                    score = 0
+                    power = 0
                 else
-                    score = score * (1 + (g.weak[sk.elem] or 0))
+                    power = power * (1 + (g.weak[sk.elem] or 0))
                 end
             end
-            if score > 0 then
-                list[#list + 1] = { id = id, score = score }
+            if power > 0 then
+                list[#list + 1] = { id = id, power = power, crowd = power * math.max(sk.mob_count, 1) }
             end
         end
     end
-    table.sort(list, function(p, q) return p.score > q.score end)
-    local ids = {}
+    table.sort(list, function(p, q) return p.crowd > q.crowd end)
     if g ~= nil and s.skills[HEAL] ~= nil and g.undead > 0.5 then
-        ids[1] = HEAL
+        table.insert(list, 1, { id = HEAL, power = math.huge })
     end
-    for _, e in ipairs(list) do
-        ids[#ids + 1] = e.id
-    end
-    ids[#ids + 1] = 0
-    return ids
+    list[#list + 1] = { id = 0, power = 100 }
+    return list
 end
 
 -- A trip out ends, by coming back to town or by dying: the meso it picked up and what its loot sells for count

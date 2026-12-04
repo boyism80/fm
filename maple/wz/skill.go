@@ -94,6 +94,9 @@ type Skill struct {
 	CombatOrders   bool
 	Charge         bool
 	PartyArea      bool
+	Projectile     bool
+	Passive        bool
+	Weapon         int
 	ElemAttr       string
 	MobSkill       bool
 	LevelData      map[int]*SkillLevelData
@@ -110,6 +113,23 @@ type Skill struct {
 	FourthClass   bool
 	Distributable bool
 	Attack        bool
+}
+
+// FitsWeapon reports whether a character holding a weapon of this type may use the skill, as the client checks it
+// (0x63AAA5): by the skill's WZ weapon, any when it has none, but for knuckle and Cygnus skills it names itself.
+func (s *Skill) FitsWeapon(weaponType int) bool {
+	switch s.ID {
+	case 5001001, 15001001:
+		return weaponType == 39 || weaponType == 48 || weaponType == 49
+	case 5101002, 5101003, 5101004, 5111002, 5111006, 5121001, 5121002, 5121004, 5121005, 5121007,
+		15101003, 15101005, 15111003, 15111004:
+		return weaponType == 39 || weaponType == 48
+	case 11101004, 11111006:
+		return weaponType == 30 || weaponType == 40
+	case 12101006, 12111005, 12111006:
+		return weaponType == 37 || weaponType == 38
+	}
+	return s.Weapon == 0 || s.Weapon == weaponType
 }
 
 func (s *Skill) DefaultMasterLevel() int {

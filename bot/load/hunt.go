@@ -202,14 +202,19 @@ func (e *huntExec) area(a *BotActor, skill uint32, me types.Point[int16], left b
 	return types.Rect[int32]{Left: x - 10, Top: y - 60, Right: x + front, Bottom: y + 20}
 }
 
-// pick chooses the first attack of the brain's list the bot can use now and the mobs it would hit, trying the way
-// the bot faces first.
+// pick chooses the attack of the brain's list the bot can use now that is worth most on the mobs it would hit, and
+// those mobs. A crowd attack on one mob is worth what one hit of it is, so a strike on one mob wins there. On a tie
+// the way the bot faces and the brain's order go first.
 func (e *huntExec) pick(a *BotActor, me types.Point[int16]) (uint32, []uint32) {
 	skills := e.act.Skills
 	if len(skills) == 0 {
-		skills = []uint32{0}
+		skills = []attackChoice{{Power: 100}}
 	}
-	for _, skill := range skills {
+	var best uint32
+	var targets []uint32
+	worth := 0.0
+	for _, choice := range skills {
+		skill := choice.ID
 		d := a.skill(skill)
 		if skill != 0 && (d == nil || int(a.b.MP) < d.MPCon) {
 			continue
@@ -236,16 +241,17 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16]) (uint32, []uint32) {
 					hits = append(hits, oid)
 				}
 			}
-			if len(hits) == 0 {
-				continue
-			}
 			slices.SortFunc(hits, func(p, q uint32) int {
 				return int(absDiff(a.b.Mobs[p].Position.X, me.X)) - int(absDiff(a.b.Mobs[q].Position.X, me.X))
 			})
-			return skill, hits[:min(len(hits), limit)]
+			hits = hits[:min(len(hits), limit)]
+			if w := choice.Power * float64(len(hits)); w > worth {
+				best, worth = skill, w
+				targets = hits
+			}
 		}
 	}
-	return 0, nil
+	return best, targets
 }
 
 // swing sends one attack the way the client builds it and holds the character for the action's delay. When the
@@ -502,7 +508,7 @@ func (e *huntExec) nearest(a *BotActor, me types.Point[int16]) (uint32, types.Po
 func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point[int16] {
 	skill := uint32(0)
 	if len(e.act.Skills) > 0 {
-		skill = e.act.Skills[0]
+		skill = e.act.Skills[0].ID
 	}
 	area := e.area(a, skill, types.Point[int16]{}, false)
 	gap := int16(float64(area.Right) * 0.6)

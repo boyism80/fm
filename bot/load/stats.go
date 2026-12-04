@@ -140,6 +140,17 @@ func (a *BotActor) isClass(branch int) bool {
 	return int(a.b.Class)%1000/100 == branch
 }
 
+// strikes reports whether skill `id` is an attack the bot can make with the weapon it holds. One that flies a
+// projectile goes out as a shot unless it is a spell, and only bows, crossbows, claws and guns have shot actions
+// (0x63ABB5).
+func (a *BotActor) strikes(id uint32) bool {
+	sk := a.wz.Skills[id]
+	if sk == nil || !sk.Attack || !sk.FitsWeapon(a.stats().weaponType) {
+		return false
+	}
+	return !sk.Projectile || a.ranged() || a.isClass(2)
+}
+
 // skill is the level data of a skill the bot has learned, nil when it has not.
 func (a *BotActor) skill(id uint32) *wz.SkillLevelData {
 	level := a.b.Skills[id]
@@ -366,8 +377,7 @@ func (a *BotActor) strongest() uint32 {
 	var best uint32
 	power := 0
 	for id := range a.b.Skills {
-		sk := a.wz.Skills[id]
-		if sk == nil || !sk.Attack || id == healSkill {
+		if !a.strikes(id) || id == healSkill {
 			continue
 		}
 		d := a.skill(id)
