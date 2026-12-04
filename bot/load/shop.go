@@ -95,7 +95,7 @@ func (e *shopExec) plan(a *BotActor) {
 			if !projectileFor(wt, item.ItemID) || e.shop.Find(item.ItemID) == nil {
 				continue
 			}
-			if model := a.wz.Items[item.ItemID]; model != nil && item.Count < model.GetCapacity() {
+			if int(item.Count) < a.rechargeTo(item.ItemID) {
 				e.queue = append(e.queue, &request.RechargeTransaction{Slot: slot})
 			}
 		}

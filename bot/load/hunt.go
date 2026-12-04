@@ -432,11 +432,21 @@ func (a *BotActor) recharges() map[uint32]int {
 		if !projectileFor(wt, item.ItemID) {
 			continue
 		}
-		if model := a.wz.Items[item.ItemID]; model != nil && int(item.Count) < int(model.GetCapacity()) {
-			room[item.ItemID] += int(model.GetCapacity()) - int(item.Count)
+		if full := a.rechargeTo(item.ItemID); int(item.Count) < full {
+			room[item.ItemID] += full - int(item.Count)
 		}
 	}
 	return room
+}
+
+// rechargeTo is the count a shop's recharge fills a slot of the kind to: the WZ capacity, or more once the bot has
+// seen it hold more.
+func (a *BotActor) rechargeTo(itemID uint32) int {
+	model := a.wz.Items[itemID]
+	if model == nil {
+		return 0
+	}
+	return max(int(model.GetCapacity()), a.fullest[itemID])
 }
 
 func projectileFor(weaponType int, itemID uint32) bool {

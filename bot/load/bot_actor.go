@@ -9,6 +9,7 @@ import (
 	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/bot/conn"
 	"github.com/boyism80/fm/common/config"
+	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
@@ -74,6 +75,9 @@ type BotActor struct {
 	body      *body
 	exclusive time.Time
 	locked    bool
+	// fullest is the most each rechargeable kind has held. The client leaves the recharge cap to the server
+	// (0x62E890), so a mastery bonus past the WZ capacity shows only in the count the server fills in.
+	fullest map[uint32]int
 }
 
 func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile, member int, team *crew, brain *Brain, metrics *Metrics, root *actor.RootContext) *BotActor {
@@ -90,6 +94,7 @@ func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile,
 		crew:    team,
 		fails:   make(map[string]failure),
 		buffs:   make(map[uint32]time.Time),
+		fullest: make(map[uint32]int),
 	}
 	a.progress = newProgress()
 	a.mobs = newMobControl(a)
@@ -201,6 +206,15 @@ func (a *BotActor) receive(msg *packetReceived) {
 	case *response.InventoryOperation:
 		if p.FromDrop {
 			a.locked = false
+		}
+		for _, change := range p.Changes {
+			item, ok := a.b.Items[change.InventoryType][change.Slot]
+			if !ok {
+				continue
+			}
+			if model := a.wz.Items[item.ItemID]; model != nil && model.GetTraits()&constant.ItemTraitRechargeable != 0 {
+				a.fullest[item.ItemID] = max(a.fullest[item.ItemID], int(item.Count))
+			}
 		}
 	case *response.UpdateStats:
 		if p.UnlockAction {
