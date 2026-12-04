@@ -2,6 +2,7 @@ package load
 
 import (
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -16,29 +17,54 @@ import (
 )
 
 // Brain is the decision script every bot runs: its activity tree (`tree`) turns a snapshot of the bot into the
-// activity the bot is in, one action, and the branch that chose it. Each bot runs it in its own Lua state, so a global in the script is that bot's memory. The
-// variant names the version of the script under trial, which the script reads as VARIANT.
+// activity the bot is in, one action, and the branch that chose it. Each bot runs it in its own Lua state, so the
+// script's state is that bot's memory. `brain.lua` puts the tree together from the modules beside it, which it
+// requires by their path (`node/hunt.lua` is `node.hunt`); every file is compiled once for all bots. The variant
+// names the version of the script under trial, which the script reads as VARIANT.
 type Brain struct {
 	proto   *lua.FunctionProto
+	modules map[string]*lua.FunctionProto
 	world   *World
 	variant string
 }
 
 func NewBrain(dir, variant string, world *World) (*Brain, error) {
-	path := filepath.Join(dir, "brain.lua")
-	src, err := os.ReadFile(path)
+	br := &Brain{modules: make(map[string]*lua.FunctionProto), world: world, variant: variant}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".lua" {
+			return err
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		chunk, err := parse.Parse(strings.NewReader(string(src)), path)
+		if err != nil {
+			return err
+		}
+		proto, err := lua.Compile(chunk, path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		name := strings.ReplaceAll(strings.TrimSuffix(filepath.ToSlash(rel), ".lua"), "/", ".")
+		if name == "brain" {
+			br.proto = proto
+		} else {
+			br.modules[name] = proto
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	chunk, err := parse.Parse(strings.NewReader(string(src)), path)
-	if err != nil {
-		return nil, err
+	if br.proto == nil {
+		return nil, fmt.Errorf("no brain.lua in %s", dir)
 	}
-	proto, err := lua.Compile(chunk, path)
-	if err != nil {
-		return nil, err
-	}
-	return &Brain{proto: proto, world: world, variant: variant}, nil
+	return br, nil
 }
 
 // state makes the Lua state of one bot with the world queries the script may call.
@@ -232,6 +258,13 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 0
 	}))
 	a.partyCalls(L)
+	for name, proto := range br.modules {
+		L.PreloadModule(name, func(L *lua.LState) int {
+			L.Push(L.NewFunctionFromProto(proto))
+			L.Call(0, 1)
+			return 1
+		})
+	}
 	L.Push(L.NewFunctionFromProto(br.proto))
 	if err := L.PCall(0, 0, nil); err != nil {
 		L.Close()
