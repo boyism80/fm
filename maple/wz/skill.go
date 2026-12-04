@@ -96,6 +96,8 @@ type Skill struct {
 	PartyArea      bool
 	Projectile     bool
 	Passive        bool
+	Melee          bool
+	Action         string
 	Weapon         int
 	ElemAttr       string
 	MobSkill       bool
@@ -113,6 +115,15 @@ type Skill struct {
 	FourthClass   bool
 	Distributable bool
 	Attack        bool
+}
+
+// meleeSkills are the skills the client attacks with on its melee path whatever weapon is held (Skill_Dispatch
+// 0x7BA90D → Skill_DoMeleeAttack), a bow, crossbow, claw or gun among them.
+var meleeSkills = []int{
+	1009, 1001004, 1001005, 1111008, 1121008, 1221011, 1311001, 1311002, 1311003, 1311004, 3101003, 3201003, 4001334,
+	4121008, 4201004, 4201005, 4211002, 4211004, 4221001, 4221007, 5001001, 5001002, 5101002, 5101003, 5111002,
+	5111004, 5111006, 5121001, 5121004, 5121005, 5121007, 5201004, 5221003, 10001009, 11001002, 11001003, 11111004,
+	11111006, 15001001, 15001002, 15101005, 15111001, 15111003, 15111004,
 }
 
 // FitsWeapon reports whether a character holding a weapon of this type may use the skill, as the client checks it

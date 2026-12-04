@@ -304,7 +304,7 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 	switch {
 	case magic:
 		pkt = &request.MagicAttack{MagicAttackInfo: dto.MagicAttackInfo{AttackHeader: header, Damages: pairs, Position: me}}
-	case a.ranged():
+	case a.needsProjectile(skill):
 		var slot int16
 		if !a.soulArrow() {
 			slot = a.projectileSlot()
@@ -392,8 +392,14 @@ func (a *BotActor) ranged() bool {
 	return false
 }
 
+// needsProjectile reports whether the attack is fired from the ranged weapon: its basic attack and its skills, but for
+// spells and the skills the client swings on its melee path.
 func (a *BotActor) needsProjectile(skill uint32) bool {
-	return a.ranged() && !a.magicSkill(skill)
+	if !a.ranged() || a.magicSkill(skill) {
+		return false
+	}
+	sk := a.wz.Skills[skill]
+	return sk == nil || !sk.Melee
 }
 
 // soulArrow reports whether Soul Arrow is on: a bow or crossbow then shoots without arrows.

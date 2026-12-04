@@ -2606,6 +2606,8 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			// The client takes a skill with 0 in the thousands digit of its ID for passive and never uses it
 			// (0x638EB4), but for these three.
 			Passive: skillID/1000%10 == 0 && !slices.Contains([]int{5210000, 5220002, 5220011}, skillID),
+			Melee:   slices.Contains(meleeSkills, skillID),
+			Action:  skillChild.find("action").Text("0", ""),
 		}
 
 		for _, strField := range skillChild.Strings {

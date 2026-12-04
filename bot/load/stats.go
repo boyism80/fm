@@ -302,6 +302,14 @@ func mean(lo, hi float64) float64 {
 	return (lo + hi) / 2
 }
 
+// shootActions are the actions the client fires a ranged weapon with (Action_IsShoot 0x448B69), by the names of
+// the client's action table (Action_InitNames 0x483DF3).
+var shootActions = map[string]bool{
+	"shoot1": true, "shoot2": true, "shootF": true, "avenger": true, "handgun": true, "doublefire": true,
+	"triplefire": true, "fake": true, "backstep": true, "shot": true, "rapidfire": true, "homing": true,
+	"stormbreath": true, "magnumshot": true, "windshot": true,
+}
+
 // physical is one landed hit of a weapon attack (docs/analysis/client-damage §5), with roll drawing each random
 // factor.
 func (s charStats) physical(a *BotActor, mob *wz.Mob, skill uint32, roll func(lo, hi float64) float64) float64 {
@@ -310,6 +318,13 @@ func (s charStats) physical(a *BotActor, mob *wz.Mob, skill uint32, roll func(lo
 	w := float64(min(max(s.pad, 0), 5000))
 	m := float64(s.mastery) / 100
 	main := func(stat int) float64 { return roll(0.9*m*float64(stat), float64(stat)) }
+	// A ranged weapon hits as a shot only when the client fires it: a skill it swings on its melee path does so by its
+	// own action.
+	action := ""
+	if sk := a.wz.Skills[skill]; sk != nil {
+		action = sk.Action
+	}
+	shot := a.needsProjectile(skill) || shootActions[action]
 	var base float64
 	switch s.weaponType {
 	case 30, 31, 32, 37, 38:
@@ -326,10 +341,19 @@ func (s charStats) physical(a *BotActor, mob *wz.Mob, skill uint32, roll func(lo
 		base = (3.4*main(s.str) + float64(s.dex)) * w / 100
 	case 43, 44:
 		base = (3*main(s.str) + float64(s.dex)) * w / 100
-	case 45:
-		base = (3.4*main(s.dex) + float64(s.str)) * w / 100
-	case 46:
-		base = (3.6*main(s.dex) + float64(s.str)) * w / 100
+	case 45, 46:
+		c := 3.4
+		if s.weaponType == 46 {
+			c = 3.6
+		}
+		switch {
+		case skill == uint32(constant.SkillPowerKnockBack), skill == uint32(constant.SkillPowerKnockBack3201003):
+			base = (3.4*main(s.dex) + float64(s.str)) * w / 150
+		case !shot:
+			base = (main(s.dex) + float64(s.str)) * w / 200
+		default:
+			base = (c*main(s.dex) + float64(s.str)) * w / 100
+		}
 	case 47:
 		switch constant.SkillID(skill) {
 		case constant.SkillLuckySeven, constant.SkillTripleThrow, constant.SkillLuckySevenCygnus, constant.SkillTripleThrowCygnus:
@@ -340,7 +364,14 @@ func (s charStats) physical(a *BotActor, mob *wz.Mob, skill uint32, roll func(lo
 	case 48:
 		base = (4.8*main(s.str) + float64(s.dex)) * w / 100
 	case 49:
-		base = (3.6*main(s.dex) + float64(s.str)) * w / 100
+		switch {
+		case shot:
+			base = (3.6*main(s.dex) + float64(s.str)) * w / 100
+		case action == "somersault" || action == "straight":
+			base = (1.8*main(s.dex) + float64(s.str)) * w / 100
+		default:
+			base = (main(s.dex) + float64(s.str)) * w / 200
+		}
 	default:
 		base = 4.2 * main(s.str) * w / 100
 	}
