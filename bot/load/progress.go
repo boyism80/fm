@@ -1,6 +1,7 @@
 package load
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -82,61 +83,79 @@ func (a *BotActor) spendPoints() {
 	}
 }
 
-// nextStat keeps the second stat at 4 + level, as the build at setup, and puts the rest on the main stat.
+// nextStat raises the first stat below its floor, the build's second stat or what the worn gear asks for, and puts
+// the rest on the main stat.
 func (a *BotActor) nextStat() (constant.Stat, bool) {
-	main, second, _, _ := a.growth()
-	stats := map[string]struct {
-		stat  constant.Stat
-		value uint16
-	}{
-		"힘":  {constant.StatStr, a.b.Str},
-		"덱스": {constant.StatDex, a.b.Dex},
-		"인트": {constant.StatInt, a.b.Int},
-		"럭":  {constant.StatLuk, a.b.Luk},
+	main, _, _, _ := a.growth()
+	var gear []uint32
+	for slot, item := range a.b.Items[constant.InventoryTypeEquipment] {
+		if slot < 0 {
+			gear = append(gear, item.ItemID)
+		}
 	}
-	if int(stats[second].value) < 4+int(a.b.Level) {
-		return stats[second].stat, true
+	floors := a.statFloors(int(a.b.Level), gear)
+	values := map[string]uint16{"힘": a.b.Str, "덱스": a.b.Dex, "인트": a.b.Int, "럭": a.b.Luk}
+	for _, name := range statNames {
+		if name != main && int(values[name]) < floors[name] {
+			return statTypes[name], true
+		}
 	}
-	return stats[main].stat, true
+	return statTypes[main], true
 }
 
-// nextSkill is the first skill of the profile's list the character can still raise: learned up to its master
-// level, its required skills met, and of the character's class line.
+// nextSkill is the first skill of the profile's list the character can still raise, and once the list is done the
+// best of the rest it can learn: the mastery of the weapon it holds, then the attacks it can make, the strongest
+// first, then the others.
 func (a *BotActor) nextSkill() (uint32, bool) {
 	for _, entry := range a.profile.Skills {
 		idText, _, _ := strings.Cut(entry, ":")
-		id64, err := strconv.ParseUint(idText, 10, 32)
-		if err != nil {
-			continue
-		}
-		id := uint32(id64)
-		sk := a.wz.Skills[id]
-		if sk == nil || !a.classLine(id) {
-			continue
-		}
-		top := sk.MaxLevel
-		if sk.MasterLevel > 0 {
-			top = sk.MasterLevel
-		}
-		if int(a.b.Skills[id]) >= top {
-			continue
-		}
-		ready := true
-		for req, lv := range sk.RequiredSkills {
-			if int(a.b.Skills[req]) < lv {
-				ready = false
-			}
-		}
-		if ready {
-			return id, true
+		id, err := strconv.ParseUint(idText, 10, 32)
+		if err == nil && a.raisable(uint32(id)) {
+			return uint32(id), true
 		}
 	}
-	return 0, false
+
+	weaponType := a.stats().weaponType
+	best, bestRank, bestPower := uint32(0), 3, 0.0
+	for id, sk := range a.wz.Skills {
+		if sk.Beginner || !a.raisable(id) {
+			continue
+		}
+		rank, power := 2, 0.0
+		switch {
+		case slices.Contains(weaponMastery[weaponType], id):
+			rank = 0
+		case a.strikes(id):
+			rank = 1
+			if d := sk.GetLevelData(int(a.b.Skills[id]) + 1); d != nil {
+				power = float64(max(d.Damage, d.MAD) * max(d.AttackCount, 1))
+			}
+		}
+		if rank < bestRank || rank == bestRank && (power > bestPower || power == bestPower && id < best) {
+			best, bestRank, bestPower = id, rank, power
+		}
+	}
+	return best, best != 0
 }
 
-// classLine reports whether a skill belongs to the character's class or one it advanced from.
-func (a *BotActor) classLine(skill uint32) bool {
-	owner := int(skill / 10000)
-	class := int(a.b.Class)
-	return owner == class || owner == class/100*100 || owner == class/10*10 || owner == 0
+// raisable reports whether the character can put a point in a skill, as the client and server check it: one its
+// class can learn and SP buys, below its master level, its required skills met, and not one quests give.
+func (a *BotActor) raisable(id uint32) bool {
+	sk := a.wz.Skills[id]
+	if sk == nil || !sk.Distributable || !sk.LearnableBy(constant.ClassType(a.b.Class)) {
+		return false
+	}
+	level := int(a.b.Skills[id])
+	if sk.Invisible && level == 0 && !sk.Beginner && !sk.FourthClass && sk.MaxLevel < 10 {
+		return false
+	}
+	if level >= min(sk.DefaultMasterLevel(), sk.MaxLevel) {
+		return false
+	}
+	for req, lv := range sk.RequiredSkills {
+		if int(a.b.Skills[req]) < lv {
+			return false
+		}
+	}
+	return true
 }
