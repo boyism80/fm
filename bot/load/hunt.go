@@ -292,6 +292,37 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16]) (uint32, []uint32) {
 	return best, targets
 }
 
+// inPlace is the client's count of the attacks made from one spot (UserLocal_LimitAttacksInPlace 0x7A9BB6, state at
+// UserLocal+0x1CD0, limit 100 set at 0x7A1374). An attack 6 px or more across, or 150 px or more up or down, from
+// the spot starts a new count there; past the limit the client makes no attack until the character moves.
+type inPlace struct {
+	at    types.Point[int16]
+	count int
+}
+
+const (
+	inPlaceLimit = 100
+	// inPlaceStep is how far the bot steps toward its target once the client stops attacking from the spot.
+	inPlaceStep = 16
+)
+
+// uncountedShots are the shots UserLocal_TryShootAttack does not count in place. It counts every other shot and
+// UserLocal_TryMagicAttack every spell; UserLocal_TryNormalAttack counts only a swing that hits nothing.
+var uncountedShots = []constant.SkillID{constant.SkillStormArrow, constant.SkillRapidFire, constant.SkillStormArrowCygnus}
+
+// attack reports whether the client lets one more counted attack go from p, and counts it.
+func (c *inPlace) attack(p types.Point[int16]) bool {
+	if absDiff(c.at.X, p.X) >= 6 || absDiff(c.at.Y, p.Y) >= 150 {
+		c.at, c.count = p, 0
+		return true
+	}
+	if c.count >= inPlaceLimit {
+		return false
+	}
+	c.count++
+	return true
+}
+
 // swing sends one attack the way the client builds it and holds the character for the action's delay. When the
 // first target is behind, the client turns first; the server checks the area from the way the bot faces.
 func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targets []uint32) status {
@@ -305,13 +336,22 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 		return status{kind: running}
 	}
 
+	magic := a.magicSkill(skill)
+	if (magic || a.needsProjectile(skill)) && !slices.Contains(uncountedShots, constant.SkillID(skill)) && !a.inPlace.attack(me) {
+		step := types.Point[int16]{X: me.X + inPlaceStep, Y: me.Y}
+		if left {
+			step.X = me.X - inPlaceStep
+		}
+		e.goTo(a, step)
+		return status{kind: running}
+	}
+
 	s := a.stats()
 	data := a.skill(skill)
 	hits := 1
 	if data != nil && data.AttackCount > 0 {
 		hits = data.AttackCount
 	}
-	magic := a.magicSkill(skill)
 	pairs := make([]dto.AttackPair, 0, len(targets))
 	for i, oid := range targets {
 		model := a.wz.Monsters[a.b.Mobs[oid].MobId]

@@ -75,6 +75,7 @@ type BotActor struct {
 	body      *body
 	exclusive time.Time
 	locked    bool
+	inPlace   inPlace
 	// fullest is the most each rechargeable kind has held. The client leaves the recharge cap to the server
 	// (0x62E890), so a mastery bonus past the WZ capacity shows only in the count the server fills in.
 	fullest map[uint32]int
