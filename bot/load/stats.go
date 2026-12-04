@@ -27,13 +27,17 @@ type charStats struct {
 
 // Mastery passives by weapon type; the client picks the one the weapon uses (0x6392AF).
 var weaponMastery = map[int][]uint32{
-	30: {1100000}, 40: {1100000},
+	30: {1100000, 1200000}, 40: {1100000, 1200000},
 	31: {1100001}, 41: {1100001},
 	32: {1200001}, 42: {1200001},
 	43: {1300000}, 44: {1300001},
 	45: {3100000}, 46: {3200000},
 	47: {4100000}, 33: {4200000},
+	48: {5100001}, 49: {5200000},
 }
+
+// Passives whose x the client adds to accuracy and y to avoid (0x64ADD0).
+var accuracyPassives = []uint32{3000000, 4000000, 5000000, 14000000, 15000000}
 
 // How far a shot flies by weapon type, and the passives that lengthen it (UserLocal_TryShootAttack 0x7A9C77): the
 // client shoots along a line in front of the character this long, for a basic shot and a skill with no box alike.
@@ -111,12 +115,18 @@ func (a *BotActor) stats() charStats {
 	if v, ok := b.Buff(constant.BuffFlagBooster); ok {
 		s.attackSpeed += int(v)
 	}
-	s.acc, s.eva = min(max(s.acc, 0), 999), min(max(s.eva, 0), 999)
 	for _, id := range weaponMastery[s.weaponType] {
 		if d := a.skill(id); d != nil && d.Mastery > 0 {
 			s.mastery = d.Mastery
+			s.acc += d.X
 		}
 	}
+	for _, id := range accuracyPassives {
+		if d := a.skill(id); d != nil {
+			s.acc, s.eva = s.acc+d.X, s.eva+d.Y
+		}
+	}
+	s.acc, s.eva = min(max(s.acc, 0), 999), min(max(s.eva, 0), 999)
 	shoot := shootRanges[s.weaponType]
 	s.shootRange = shoot.base
 	for _, id := range shoot.passives {
