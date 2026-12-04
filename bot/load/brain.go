@@ -327,15 +327,17 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 
 // Decide runs the script on a fresh snapshot of the bot. `observe(s)` first takes in what happened, so no event is
 // lost to whatever acts. Then it descends the activity tree (`tree`) and moves the bot to the nodes it settles on.
-// The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity; when none
-// acts, the leaf's `act(s)` does. A leaf that answers nothing changed what the tree stands on (it chose a ground,
-// finished its errands), so the tree is descended again, up to treePasses times.
-func (br *Brain) Decide(a *BotActor, events []string) ([]*Action, string) {
+// The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity. When none
+// acts, the leaf plans: its `act(s)` answers one action or a list of them, and is asked only as the bot comes to the
+// leaf or its plan runs out, so keep is true while the leaf's plan runs on. A leaf that answers nothing changed what
+// the tree stands on (it chose a ground, finished its errands), so the tree is descended again, up to treePasses
+// times.
+func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool) {
 	if a.L == nil {
 		L, err := br.state(a)
 		if err != nil {
 			a.note("brain: " + err.Error())
-			return nil, "error"
+			return nil, false
 		}
 		a.L = L
 	}
@@ -344,25 +346,28 @@ func (br *Brain) Decide(a *BotActor, events []string) ([]*Action, string) {
 	if observe := L.GetGlobal("observe"); observe != lua.LNil {
 		if err := L.CallByParam(lua.P{Fn: observe, NRet: 0, Protect: true}, s); err != nil {
 			a.note("brain: " + err.Error())
-			return nil, "error"
+			return nil, false
 		}
 	}
 	root, ok := L.GetGlobal("tree").(*lua.LTable)
 	if !ok {
 		a.note("brain: no activity tree")
-		return nil, "error"
+		return nil, false
 	}
 
 	for range treePasses {
 		nodes, names, err := br.descend(L, root, s)
 		if err != nil {
 			a.note("brain: " + err.Error())
-			return nil, "error"
+			return nil, false
 		}
+		leaf := nodes[len(nodes)-1]
+		stayed := len(a.activity.nodes) > 0 && a.activity.nodes[len(a.activity.nodes)-1] == leaf
 		if err := br.move(L, a, nodes, s); err != nil {
 			a.note("brain: " + err.Error())
-			return nil, "error"
+			return nil, false
 		}
+		a.activity.path = strings.Join(names, "/")
 
 		for _, n := range nodes {
 			reflexes, ok := n.RawGetString("reflexes").(*lua.LTable)
@@ -373,29 +378,51 @@ func (br *Brain) Decide(a *BotActor, events []string) ([]*Action, string) {
 				ret, via, err := br.answer(L, reflexes.RawGetInt(i), s)
 				if err != nil {
 					a.note("brain: " + err.Error())
-					return nil, "error"
+					return nil, false
 				}
 				if t, ok := ret.(*lua.LTable); ok {
-					act := parseAction(t)
-					a.settle(nodes, names, via, true, act, events)
-					return []*Action{act}, via
+					return parsePlan(t, via, true), false
 				}
 			}
 		}
 
-		ret, via, err := br.answer(L, nodes[len(nodes)-1].RawGetString("act"), s)
+		if stayed && a.orders.active() {
+			return nil, true
+		}
+		ret, via, err := br.answer(L, leaf.RawGetString("act"), s)
 		if err != nil {
 			a.note("brain: " + err.Error())
-			return nil, "error"
+			return nil, false
 		}
 		if t, ok := ret.(*lua.LTable); ok {
-			act := parseAction(t)
-			a.settle(nodes, names, via, false, act, events)
-			return []*Action{act}, via
+			return parsePlan(t, via, false), false
 		}
 	}
 	a.note("brain: the activity tree settled on no action")
-	return nil, "error"
+	return nil, false
+}
+
+// rule asks the script's rule `rules[name](s, to, why)` for the next step of an order, from a fresh snapshot: an
+// action and the branch that chose it, or nil when the rule has none.
+func (br *Brain) rule(a *BotActor, name string, to uint32, why string) (*Action, string) {
+	L := a.L
+	rules, ok := L.GetGlobal("rules").(*lua.LTable)
+	if !ok {
+		a.note("brain: no rules")
+		return nil, ""
+	}
+	s := a.snapshot(L, nil)
+	if err := L.CallByParam(lua.P{Fn: rules.RawGetString(name), NRet: 2, Protect: true}, s, lua.LNumber(to), lua.LString(why)); err != nil {
+		a.note("brain: " + err.Error())
+		return nil, ""
+	}
+	ret, via := L.Get(-2), L.Get(-1)
+	L.Pop(2)
+	t, ok := ret.(*lua.LTable)
+	if !ok {
+		return nil, ""
+	}
+	return parseAction(t), via.String()
 }
 
 // treePasses is how many times one decision descends the tree while leaves answer nothing.
@@ -481,6 +508,34 @@ func (br *Brain) hook(L *lua.LState, node *lua.LTable, name string, s *lua.LTabl
 	return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, s)
 }
 
+// parsePlan reads what a leaf or a reflex answered: one action, or a list of them in order, each with the branch
+// that chose it (`via`, the answer's by default) and the earlier ones of the list it needs done first (`needs`).
+func parsePlan(t *lua.LTable, via string, reflex bool) []*order {
+	if t.RawGetString("kind") != lua.LNil {
+		return []*order{{act: parseAction(t), via: via, reflex: reflex}}
+	}
+	var plan []*order
+	for i := 1; i <= t.Len(); i++ {
+		item, ok := t.RawGetInt(i).(*lua.LTable)
+		if !ok {
+			continue
+		}
+		ord := &order{act: parseAction(item), via: via, reflex: reflex}
+		if v := item.RawGetString("via"); v != lua.LNil {
+			ord.via = v.String()
+		}
+		if needs, ok := item.RawGetString("needs").(*lua.LTable); ok {
+			for j := 1; j <= needs.Len(); j++ {
+				if n := int(lua.LVAsNumber(needs.RawGetInt(j))); n >= 1 && n <= len(plan) {
+					ord.needs = append(ord.needs, plan[n-1])
+				}
+			}
+		}
+		plan = append(plan, ord)
+	}
+	return plan
+}
+
 func parseAction(t *lua.LTable) *Action {
 	num := func(key string) float64 { return float64(lua.LVAsNumber(t.RawGetString(key))) }
 	act := &Action{
@@ -494,6 +549,7 @@ func parseAction(t *lua.LTable) *Action {
 		Skill:  uint32(num("skill")),
 		Until:  make(map[string]float64),
 		Order:  int(num("order")),
+		Why:    lua.LVAsString(t.RawGetString("why")),
 	}
 	if list, ok := t.RawGetString("skills").(*lua.LTable); ok {
 		list.ForEach(func(_, v lua.LValue) {
@@ -609,15 +665,15 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	if r := a.orders.running; r != nil {
 		s.RawSetString("doing", lua.LString(r.act.Kind))
 	}
-	if a.last.kind != "" {
-		last := L.NewTable()
-		last.RawSetString("kind", lua.LString(a.last.kind))
-		last.RawSetString("ok", lua.LBool(a.last.ok))
-		last.RawSetString("why", lua.LString(a.last.why))
-		set(last, "order", float64(a.last.order))
-		set(last, "ago", a.now.Sub(a.last.at).Seconds())
-		s.RawSetString("last", last)
+	plan := L.NewTable()
+	for _, ord := range a.orders.list {
+		o := L.NewTable()
+		set(o, "order", float64(ord.act.Order))
+		o.RawSetString("kind", lua.LString(ord.act.Kind))
+		o.RawSetString("state", lua.LString(orderStates[ord.state]))
+		plan.Append(o)
 	}
+	s.RawSetString("plan", plan)
 	return s
 }
 

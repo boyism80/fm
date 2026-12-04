@@ -17,6 +17,9 @@ function observe(s)
     travel.observe(s)
 end
 
+-- The rules Go's executors ask as they run an order: a travel order asks `go` for each step.
+rules = { go = travel.step }
+
 hunt.children = {
     upkeep,
     require("node.back"),

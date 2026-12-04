@@ -7,37 +7,42 @@ const (
 	orderRunning
 	orderDone
 	orderFailed
+	orderSkipped
 )
 
-// order is one action of the bot's plan, with the executor that runs it once it starts.
+var orderStates = [...]string{"waiting", "running", "done", "failed", "skipped"}
+
+// order is one action of the bot's plan: the branch that asked for it, the orders of the same plan it needs done
+// first, and the executor that runs it once it starts.
 type order struct {
-	act   *Action
-	state orderState
-	exec  executor
+	act    *Action
+	via    string
+	reflex bool
+	needs  []*order
+	state  orderState
+	exec   executor
 }
 
-// orders is the plan the bot runs: the actions the brain put, one at a time in the order they were put. The brain is
-// asked again only when the plan runs out or something happens, and a plan it puts again while it runs keeps running.
+// orders is the plan the bot runs: the actions the brain put, one at a time in the order they were put, each once
+// the orders it needs are done. An order whose need failed or was skipped is skipped. The brain is asked again only
+// when the plan runs out or something happens, and a plan it puts again while it runs keeps running.
 type orders struct {
 	list    []*order
 	running *order
 }
 
-// put makes acts the bot's plan and starts its first order, and reports whether the plan changed: the plan already
-// running from its first order on goes on as it is.
-func (o *orders) put(a *BotActor, acts []*Action) bool {
-	if o.holds(acts) {
+// put makes plan the bot's plan, and reports whether it changed: the plan already running from its running order on
+// goes on as it is.
+func (o *orders) put(a *BotActor, plan []*order) bool {
+	if o.holds(plan) {
 		return false
 	}
 	o.clear(a)
-	for _, act := range acts {
-		o.list = append(o.list, &order{act: act})
-	}
-	o.next(a)
+	o.list = plan
 	return true
 }
 
-func (o *orders) holds(acts []*Action) bool {
+func (o *orders) holds(plan []*order) bool {
 	if o.running == nil {
 		return false
 	}
@@ -47,27 +52,62 @@ func (o *orders) holds(acts []*Action) bool {
 			rest = append(rest, ord)
 		}
 	}
-	if len(rest) != len(acts) {
+	if len(rest) != len(plan) {
 		return false
 	}
 	for i, ord := range rest {
-		if !ord.act.same(acts[i]) {
+		if !ord.act.same(plan[i].act) {
 			return false
 		}
 	}
 	return true
 }
 
-// next starts the first order still waiting, and reports whether there was one.
-func (o *orders) next(a *BotActor) bool {
+// active reports whether the plan still has an order running or waiting.
+func (o *orders) active() bool {
 	for _, ord := range o.list {
-		if ord.state == orderWaiting {
-			ord.state, ord.exec = orderRunning, ord.act.executor(a)
-			o.running = ord
+		if ord.state == orderWaiting || ord.state == orderRunning {
 			return true
 		}
 	}
 	return false
+}
+
+// next starts the first waiting order whose needs are done, and returns it; nil when the plan has run out.
+func (o *orders) next(a *BotActor) *order {
+	// A walk holds only while the bot stands where it led: an order that needs one the bot has left since walks there
+	// again.
+	for _, ord := range o.list {
+		if ord.state != orderWaiting {
+			continue
+		}
+		for _, need := range ord.needs {
+			if need.state == orderDone && need.act.Kind == "go" && need.act.Map != a.b.Map {
+				need.state = orderWaiting
+			}
+		}
+	}
+
+	for _, ord := range o.list {
+		if ord.state != orderWaiting {
+			continue
+		}
+		ready := true
+		for _, need := range ord.needs {
+			if need.state == orderFailed || need.state == orderSkipped {
+				ord.state = orderSkipped
+			}
+			if need.state != orderDone {
+				ready = false
+			}
+		}
+		if ready {
+			ord.state, ord.exec = orderRunning, ord.act.executor(a)
+			o.running = ord
+			return ord
+		}
+	}
+	return nil
 }
 
 // finish ends the running order as done or failed and returns its action.

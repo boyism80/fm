@@ -210,8 +210,9 @@ local function voyage(s, to, why)
 end
 
 -- One step toward map `to` of town `dest_town` by the quickest way the bot has: a return scroll, a taxi, or a portal
--- on the walk; a ship when none leads there, and a nearest-town scroll out when nothing does.
-function travel.go(s, to, why, dest_town)
+-- on the walk; a ship when none leads there, and a nearest-town scroll out when nothing does. Nil when no way leads
+-- there. A travel order asks this for each step.
+function travel.step(s, to, why, dest_town)
     dest_town = dest_town or town_of(to)
     local _, how = travel.trip(s, s.map, to, dest_town)
     if how ~= nil and how.scroll ~= nil then
@@ -234,7 +235,16 @@ function travel.go(s, to, why, dest_town)
     if scroll_home(s) ~= nil then
         return { kind = "scroll", map = s.map, item = bag.NEAREST_TOWN_SCROLL }, why .. ".scroll_out"
     end
-    return { kind = "hold" }, why .. ".stuck"
+    return nil
+end
+
+-- One step toward map `to`, the way `travel.step` finds; with no way there the bot holds where it is.
+function travel.go(s, to, why, dest_town)
+    local act, via = travel.step(s, to, why, dest_town)
+    if act == nil then
+        return { kind = "hold" }, why .. ".stuck"
+    end
+    return act, via
 end
 
 -- Anywhere off the ship and its station the voyage is over, landed or not (a death on the deck sends the bot back to

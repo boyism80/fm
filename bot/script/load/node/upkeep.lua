@@ -1,17 +1,16 @@
--- The errands of the town the bot is in. Town errands are lists of orders, as fb's crew orders: a walk to each shop and
--- the trades there, each needing that walk. An order runs only when the orders it needs are done; one that fails or
--- is skipped skips the orders that need it, and is not planned again in the same visit. A list that ends is planned
--- once more for what is still short, and the visit's errands are over when that plan is empty.
+-- The errands of the town the bot is in. Town errands are a plan of orders, as fb's crew orders: a walk to each
+-- shop and the trades there, each needing that walk; Go runs them (`orders`). A trade that fails or is skipped is not
+-- planned again in the same visit. A plan that runs out is planned once more for what is still short, and the
+-- visit's errands are over when that plan is empty.
 
 local bag = require("lib.bag")
 local memory = require("lib.memory")
-local travel = require("lib.travel")
 
 local SELL_AT = 8 -- free etc or equipment slots below this sell the loot in town
 
 local upkeep = {
     name = "upkeep",
-    errand = nil, -- { town, orders, tried, over } of the town the bot is in
+    errand = nil, -- { town, tried, trades, over } of the town the bot is in
 }
 
 local order_seq = 0
@@ -79,8 +78,10 @@ local function shopping(s, town)
     return wants, sold
 end
 
--- The orders of what the bot should do in town now: sell when the bags fill, buy what is short, recharge stars.
-local function plan_errands(s, town, tried)
+-- The plan of what the bot should do in town now: sell when the bags fill, buy what is short, recharge stars. Each
+-- trade is numbered, so the errand knows which trade an order of the plan ran.
+local function plan_errands(s, errand)
+    local town, tried = errand.town, errand.tried
     local trades = {}
     local function trade(map, act, why)
         if not tried[trade_key(act)] and not blocked(act) then
@@ -130,67 +131,25 @@ local function plan_errands(s, town, tried)
     end
 
     -- One walk to each shop, in the order its first trade comes, and the trades there after it.
-    local orders, walks = {}, {}
-    local function add(o)
-        order_seq = order_seq + 1
-        o.id, o.state = order_seq, "pending"
-        orders[#orders + 1] = o
-        return o.id
-    end
+    local plan, walks = {}, {}
     for _, t in ipairs(trades) do
         if walks[t.map] == nil then
-            walks[t.map] = add({ walk = t.map, why = t.why })
+            plan[#plan + 1] = { kind = "go", map = t.map, why = "supply." .. t.why, via = "supply." .. t.why }
+            walks[t.map] = #plan
             for _, u in ipairs(trades) do
                 if u.map == t.map then
-                    add({ act = u.act, at = u.map, needs = { walks[t.map] }, why = u.why })
+                    order_seq = order_seq + 1
+                    errand.trades[order_seq] = trade_key(u.act)
+                    local act = { order = order_seq, needs = { walks[t.map] }, via = "supply." .. u.why }
+                    for k, v in pairs(u.act) do
+                        act[k] = v
+                    end
+                    plan[#plan + 1] = act
                 end
             end
         end
     end
-    return orders
-end
-
--- The next action of the errand list, or nil when every order is over. A trade the bot comes back to from elsewhere
--- walks to its shop again; trades done stay done.
-local function run_errands(s)
-    local errand = upkeep.errand
-    local by_id = {}
-    for _, o in ipairs(errand.orders) do
-        by_id[o.id] = o
-    end
-    for _, o in ipairs(errand.orders) do
-        if o.state == "pending" then
-            for _, n in ipairs(o.needs or {}) do
-                local need = by_id[n].state
-                if need == "failed" or need == "skipped" then
-                    o.state = "skipped"
-                    errand.tried[trade_key(o.act)] = true
-                end
-            end
-        end
-        if o.state == "pending" and o.walk ~= nil then
-            if s.map == o.walk then
-                o.state = "done"
-            else
-                local act, via = travel.go(s, o.walk, "supply." .. o.why)
-                if via ~= "supply." .. o.why .. ".stuck" then
-                    return act, via
-                end
-                o.state = "failed"
-            end
-        elseif o.state == "pending" then
-            if s.map ~= o.at then
-                by_id[o.needs[1]].state = "pending"
-                return run_errands(s)
-            end
-            local act = { order = o.id }
-            for k, v in pairs(o.act) do
-                act[k] = v
-            end
-            return act, "supply." .. o.why
-        end
-    end
-    return nil
+    return plan
 end
 
 upkeep.when = function(s)
@@ -198,40 +157,37 @@ upkeep.when = function(s)
     return town_of(s.map) ~= nil and (errand == nil or not errand.over)
 end
 
--- The errand list of this visit, planned as the bot comes in; nil once every order is over.
+-- The plan of this visit's errands, planned as the bot comes in and again each time a plan runs out; nil once a plan
+-- comes out empty.
 upkeep.act = function(s)
     local town = town_of(s.map)
     if upkeep.errand == nil or upkeep.errand.town ~= town then
-        upkeep.errand = { town = town, tried = {}, orders = plan_errands(s, town, {}) }
+        upkeep.errand = { town = town, tried = {}, trades = {} }
     end
-    local errand = upkeep.errand
-    while not errand.over do
-        local act, via = run_errands(s)
-        if act ~= nil then
-            return act, via
-        end
-        errand.orders = plan_errands(s, town, errand.tried)
-        errand.over = #errand.orders == 0
+    local plan = plan_errands(s, upkeep.errand)
+    if #plan == 0 then
+        upkeep.errand.over = true
+        return nil
     end
-    return nil
+    return plan
 end
 
--- An order's result comes back with its number on the action that ran it; leaving a town ends its errands.
+-- A trade that failed, or was skipped as its walk failed, is not tried again this visit; leaving a town ends its
+-- errands.
 function upkeep.observe(s)
     local errand = upkeep.errand
-    local last = s.last
-    if errand ~= nil and last ~= nil and last.order ~= 0 then
-        for _, o in ipairs(errand.orders) do
-            if o.id == last.order and o.state == "pending" then
-                o.state = last.ok and "done" or "failed"
-                if not last.ok then
-                    errand.tried[trade_key(o.act)] = true
-                end
-            end
-        end
+    if errand == nil then
+        return
     end
-    if errand ~= nil and errand.town ~= town_of(s.map) then
+    if errand.town ~= town_of(s.map) then
         upkeep.errand = nil
+        return
+    end
+    for _, o in ipairs(s.plan) do
+        local key = errand.trades[o.order]
+        if key ~= nil and (o.state == "failed" or o.state == "skipped") then
+            errand.tried[key] = true
+        end
     end
 end
 

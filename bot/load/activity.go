@@ -11,37 +11,33 @@ import (
 )
 
 // activity is where the bot settled in the brain's activity tree: the nodes from the root down to the leaf, and the
-// branch that chose the last action, the leaf's or a reflex's.
+// place and branch of the last action recorded.
 type activity struct {
-	nodes []*lua.LTable
-	path  string
-	via   string
+	nodes  []*lua.LTable
+	path   string
+	logged string
 }
 
-// settle notes the nodes the bot stands in and the branch that acted, and records the change when they differ from the
-// last decision.
-func (a *BotActor) settle(nodes []*lua.LTable, names []string, via string, reflex bool, act *Action, events []string) {
-	path := strings.Join(names, "/")
-	if path == a.activity.path && via == a.activity.via {
+// settle records the branch that chose an action as it starts, when it or the bot's place in the tree changed since
+// the last action recorded.
+func (a *BotActor) settle(via string, reflex bool, act *Action, events []string) {
+	at := a.activity.path + ":" + via
+	if at == a.activity.logged {
 		return
 	}
 	from := "-"
-	if a.activity.path != "" {
-		from = a.activity.path + ":" + a.activity.via
+	if a.activity.logged != "" {
+		from = a.activity.logged
 	}
-	a.activity = activity{nodes: nodes, path: path, via: via}
+	a.activity.logged = at
 
-	kind := ""
-	if act != nil {
-		kind = act.Kind
-	}
 	by := "act"
 	if reflex {
 		by = "reflex"
 	}
 	me, _ := a.b.Position(a.wz)
-	a.activityLog.write(fmt.Sprintf("%s %s %s -> %s:%s by=%s act=%s events=%s hp=%d/%d mp=%d/%d at=%d(%d,%d)",
-		a.now.Format("15:04:05.000"), a.b.Name, from, path, via, by, kind, strings.Join(events, ","),
+	a.activityLog.write(fmt.Sprintf("%s %s %s -> %s by=%s act=%s events=%s hp=%d/%d mp=%d/%d at=%d(%d,%d)",
+		a.now.Format("15:04:05.000"), a.b.Name, from, at, by, act.Kind, strings.Join(events, ","),
 		a.b.HP, a.b.MaxHP, a.b.MP, a.b.MaxMP, a.b.Map, me.X, me.Y))
 }
 

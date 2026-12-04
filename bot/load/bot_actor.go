@@ -33,15 +33,6 @@ type disconnected struct {
 
 type ticked struct{}
 
-// result is how the last action ended, for the brain to read.
-type result struct {
-	kind  string
-	order int
-	ok    bool
-	why   string
-	at    time.Time
-}
-
 // BotActor plays one bot: it owns the bot state, runs one action at a time, and keeps the routines a client runs
 // on its own (mob control, hit reports, regeneration) going beside it.
 type BotActor struct {
@@ -60,7 +51,6 @@ type BotActor struct {
 
 	L       *lua.LState
 	orders  orders
-	last    result
 	notes   []string
 	buffs   map[uint32]time.Time
 	waiting bool
@@ -254,35 +244,57 @@ func (a *BotActor) tick() {
 			if len(a.events) == 0 {
 				return
 			}
-		case done:
-			act := a.orders.finish(true)
-			a.metrics.add(&a.metrics.ActionsDone, 1)
-			a.last = result{kind: act.Kind, order: act.Order, ok: true, at: a.now}
-		case failed:
-			act := a.orders.finish(false)
-			a.metrics.add(&a.metrics.ActionsFailed, 1)
-			a.metrics.failed(act.Kind + ":" + st.reason)
-			a.fail(act.key(), st.reason)
-			a.last = result{kind: act.Kind, order: act.Order, why: st.reason, at: a.now}
+		default:
+			a.ended(a.orders.finish(st.kind == done), st)
 		}
 	}
-	if len(a.events) == 0 && a.orders.next(a) {
+	if len(a.events) == 0 && a.begin(nil) {
 		return
 	}
 	a.decide()
 }
 
-// decide asks the brain for the plan from a fresh snapshot and puts it; the plan already running goes on.
+// decide asks the brain from a fresh snapshot and puts the plan it answers; a plan the brain keeps runs on.
 func (a *BotActor) decide() {
 	events := a.events
 	a.events = nil
 	start := time.Now()
-	plan, via := a.brain.Decide(a, events)
+	plan, keep := a.brain.Decide(a, events)
 	a.metrics.spent(&a.metrics.DecideTime, start)
 	a.metrics.add(&a.metrics.Decisions, 1)
-	if a.orders.put(a, plan) {
-		a.metrics.decided(via)
+	if keep {
+		return
 	}
+	if a.orders.put(a, plan) {
+		a.begin(events)
+	}
+}
+
+// begin starts the next order of the plan, and reports whether there was one.
+func (a *BotActor) begin(events []string) bool {
+	ord := a.orders.next(a)
+	if ord == nil {
+		return false
+	}
+	a.started(ord.via, ord.reflex, ord.act, events)
+	return true
+}
+
+// started counts an action as it starts and records the branch that chose it.
+func (a *BotActor) started(via string, reflex bool, act *Action, events []string) {
+	a.metrics.decided(via)
+	a.settle(via, reflex, act, events)
+}
+
+// ended counts how an action ended, and blocks it a while when it failed.
+func (a *BotActor) ended(act *Action, st status) {
+	if st.kind == done {
+		a.metrics.add(&a.metrics.ActionsDone, 1)
+		return
+	}
+	a.metrics.add(&a.metrics.ActionsFailed, 1)
+	a.metrics.failed(act.Kind + ":" + st.reason)
+	a.fail(act.key(), st.reason)
 }
 
 func (a *BotActor) event(name string) {

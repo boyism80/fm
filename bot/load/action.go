@@ -30,7 +30,8 @@ type executor interface {
 }
 
 // Action is what the brain decided, in the brain's words; its executor is made when it starts. Order is the number
-// of the brain's order the action runs, 0 for none, and the action's result carries it back.
+// the brain gave the action in its plan, 0 for none, by which it reads how the action ended. Why names the steps of
+// a travel ("go") after the errand it serves.
 type Action struct {
 	Kind   string
 	Map    uint32
@@ -44,6 +45,7 @@ type Action struct {
 	Zone   []int16
 	Until  map[string]float64
 	Order  int
+	Why    string
 }
 
 func (act *Action) key() string {
@@ -74,6 +76,8 @@ func (act *Action) executor(a *BotActor) executor {
 		return newScrollExec(a, act.Item)
 	case "revive":
 		return newReviveExec(a)
+	case "go":
+		return newTravelExec(act)
 	default:
 		return &holdExec{until: a.now.Add(time.Second)}
 	}

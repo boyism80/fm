@@ -196,17 +196,22 @@ func (bd *body) regenerate() {
 
 // standing reports whether the character is still on its feet with nothing playing, as the client regenerates.
 func (a *BotActor) standing() bool {
-	r := a.orders.running
-	if r == nil {
-		return true
+	if r := a.orders.running; r != nil {
+		return a.still(r.exec)
 	}
-	switch e := r.exec.(type) {
+	return true
+}
+
+func (a *BotActor) still(exec executor) bool {
+	switch e := exec.(type) {
 	case *moveExec:
 		return !e.moving(a)
 	case *huntExec:
 		return e.idle(a)
 	case *portalExec:
 		return false
+	case *travelExec:
+		return e.exec == nil || a.still(e.exec)
 	}
 	return true
 }
