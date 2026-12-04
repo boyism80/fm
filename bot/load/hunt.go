@@ -183,14 +183,17 @@ func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) {
 }
 
 // area is the box an attack covers from where the bot stands facing the given way: the skill's lt/rb, the
-// same box the server checks, or the swing of the weapon for a basic attack.
+// same box the server checks; a shot of a skill with no box, or a basic one, flies the weapon's shooting range;
+// a basic swing reaches the weapon's length.
 func (e *huntExec) area(a *BotActor, skill uint32, me types.Point[int16], left bool) types.Rect[int32] {
-	if d := a.skill(skill); d != nil {
+	d := a.skill(skill)
+	shot := a.needsProjectile(skill) && (d == nil || d.LT == (types.Vector2[int32]{}) && d.RB == (types.Vector2[int32]{}))
+	if d != nil && !shot {
 		return d.Area(int32(me.X), int32(me.Y), left)
 	}
 	front := int32(100)
-	if a.ranged() {
-		front = 400
+	if shot {
+		front = int32(a.stats().shootRange)
 	}
 	x, y := int32(me.X), int32(me.Y)
 	if left {

@@ -22,6 +22,7 @@ type charStats struct {
 	attackSpeed            int
 	mastery                int
 	hpRecovery, mpRecovery int
+	shootRange             int
 }
 
 // Mastery passives by weapon type; the client picks the one the weapon uses (0x6392AF).
@@ -32,6 +33,16 @@ var weaponMastery = map[int][]uint32{
 	43: {1300000}, 44: {1300001},
 	45: {3100000}, 46: {3200000},
 	47: {4100000}, 33: {4200000},
+}
+
+// How far a shot flies by weapon type, and the passives that lengthen it (UserLocal_TryShootAttack 0x7A9C77): the
+// client shoots along a line in front of the character this long, for a basic shot and a skill with no box alike.
+var shootRanges = map[int]struct {
+	base     int
+	passives []uint32
+}{
+	45: {300, []uint32{3000002, 13000001}}, 46: {300, []uint32{3000002, 13000001}},
+	47: {200, []uint32{4000001, 14000001}}, 49: {200, nil},
 }
 
 func (a *BotActor) stats() charStats {
@@ -104,6 +115,13 @@ func (a *BotActor) stats() charStats {
 	for _, id := range weaponMastery[s.weaponType] {
 		if d := a.skill(id); d != nil && d.Mastery > 0 {
 			s.mastery = d.Mastery
+		}
+	}
+	shoot := shootRanges[s.weaponType]
+	s.shootRange = shoot.base
+	for _, id := range shoot.passives {
+		if d := a.skill(id); d != nil {
+			s.shootRange += d.Range
 		}
 	}
 	switch {
