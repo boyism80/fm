@@ -330,7 +330,7 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 // The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity; when none
 // acts, the leaf's `act(s)` does. A leaf that answers nothing changed what the tree stands on (it chose a ground,
 // finished its errands), so the tree is descended again, up to treePasses times.
-func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
+func (br *Brain) Decide(a *BotActor, events []string) ([]*Action, string) {
 	if a.L == nil {
 		L, err := br.state(a)
 		if err != nil {
@@ -378,7 +378,7 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 				if t, ok := ret.(*lua.LTable); ok {
 					act := parseAction(t)
 					a.settle(nodes, names, via, true, act, events)
-					return act, via
+					return []*Action{act}, via
 				}
 			}
 		}
@@ -391,7 +391,7 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 		if t, ok := ret.(*lua.LTable); ok {
 			act := parseAction(t)
 			a.settle(nodes, names, via, false, act, events)
-			return act, via
+			return []*Action{act}, via
 		}
 	}
 	a.note("brain: the activity tree settled on no action")
@@ -606,8 +606,8 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 
 	s.RawSetString("party", a.partyTable(L))
 
-	if a.action != nil {
-		s.RawSetString("doing", lua.LString(a.action.Kind))
+	if r := a.orders.running; r != nil {
+		s.RawSetString("doing", lua.LString(r.act.Kind))
 	}
 	if a.last.kind != "" {
 		last := L.NewTable()

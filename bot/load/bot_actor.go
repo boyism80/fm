@@ -59,11 +59,10 @@ type BotActor struct {
 	member  int
 
 	L       *lua.LState
-	action  *Action
+	orders  orders
 	last    result
 	notes   []string
 	buffs   map[uint32]time.Time
-	exec    executor
 	waiting bool
 	fails   map[string]failure
 	events  []string
@@ -234,8 +233,8 @@ func (a *BotActor) receive(msg *packetReceived) {
 	a.receiveParty(pkt)
 	a.mobs.receive(pkt)
 	a.body.receive(pkt)
-	if a.exec != nil {
-		a.exec.receive(a, pkt)
+	if r := a.orders.running; r != nil {
+		r.exec.receive(a, pkt)
 	}
 }
 
@@ -249,48 +248,41 @@ func (a *BotActor) tick() {
 	a.spendPoints()
 	a.mobs.tick()
 	a.body.tick()
-	if a.exec != nil {
-		switch st := a.exec.tick(a); st.kind {
+	if r := a.orders.running; r != nil {
+		switch st := r.exec.tick(a); st.kind {
 		case running:
 			if len(a.events) == 0 {
 				return
 			}
 		case done:
+			act := a.orders.finish(true)
 			a.metrics.add(&a.metrics.ActionsDone, 1)
-			a.last = result{kind: a.action.Kind, order: a.action.Order, ok: true, at: a.now}
-			a.exec, a.action = nil, nil
+			a.last = result{kind: act.Kind, order: act.Order, ok: true, at: a.now}
 		case failed:
+			act := a.orders.finish(false)
 			a.metrics.add(&a.metrics.ActionsFailed, 1)
-			a.metrics.failed(a.action.Kind + ":" + st.reason)
-			a.fail(a.action.key(), st.reason)
-			a.last = result{kind: a.action.Kind, order: a.action.Order, why: st.reason, at: a.now}
-			a.exec, a.action = nil, nil
+			a.metrics.failed(act.Kind + ":" + st.reason)
+			a.fail(act.key(), st.reason)
+			a.last = result{kind: act.Kind, order: act.Order, why: st.reason, at: a.now}
 		}
+	}
+	if len(a.events) == 0 && a.orders.next(a) {
+		return
 	}
 	a.decide()
 }
 
-// decide asks the brain for the next action from a fresh snapshot and swaps the executor only when the action
-// changed; the same action keeps running.
+// decide asks the brain for the plan from a fresh snapshot and puts it; the plan already running goes on.
 func (a *BotActor) decide() {
 	events := a.events
 	a.events = nil
 	start := time.Now()
-	next, via := a.brain.Decide(a, events)
+	plan, via := a.brain.Decide(a, events)
 	a.metrics.spent(&a.metrics.DecideTime, start)
 	a.metrics.add(&a.metrics.Decisions, 1)
-	if next == nil {
-		a.exec, a.action = nil, nil
-		return
+	if a.orders.put(a, plan) {
+		a.metrics.decided(via)
 	}
-	if a.exec != nil && a.action.same(next) {
-		return
-	}
-	if a.exec != nil {
-		a.exec.stop(a)
-	}
-	a.action, a.exec = next, next.executor(a)
-	a.metrics.decided(via)
 }
 
 func (a *BotActor) event(name string) {
