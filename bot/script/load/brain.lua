@@ -20,6 +20,12 @@ end
 -- The rules Go's executors ask as they run an order: a travel order asks `go` for each step.
 rules = { go = travel.step }
 
+local voyage = require("node.voyage")
+voyage.children = {
+    require("node.deck"),
+    require("node.aboard"),
+}
+
 hunt.children = {
     upkeep,
     require("node.back"),
@@ -37,7 +43,7 @@ tree = {
             name = "alive",
             reflexes = require("reflexes"),
             children = {
-                require("node.voyage"),
+                voyage,
                 hunt,
                 require("node.choose"),
             },

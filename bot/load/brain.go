@@ -402,9 +402,9 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool)
 	return nil, false
 }
 
-// rule asks the script's rule `rules[name](s, to, why)` for the next step of an order, from a fresh snapshot: an
-// action and the branch that chose it, or nil when the rule has none.
-func (br *Brain) rule(a *BotActor, name string, to uint32, why string) (*Action, string) {
+// rule asks the script's rule `rules[name](s, to, why, town)` for the next step of an order, from a fresh snapshot:
+// an action and the branch that chose it, or nil when the rule has none.
+func (br *Brain) rule(a *BotActor, name string, act *Action) (*Action, string) {
 	L := a.L
 	rules, ok := L.GetGlobal("rules").(*lua.LTable)
 	if !ok {
@@ -412,7 +412,11 @@ func (br *Brain) rule(a *BotActor, name string, to uint32, why string) (*Action,
 		return nil, ""
 	}
 	s := a.snapshot(L, nil)
-	if err := L.CallByParam(lua.P{Fn: rules.RawGetString(name), NRet: 2, Protect: true}, s, lua.LNumber(to), lua.LString(why)); err != nil {
+	town := lua.LValue(lua.LNil)
+	if act.Town != 0 {
+		town = lua.LNumber(act.Town)
+	}
+	if err := L.CallByParam(lua.P{Fn: rules.RawGetString(name), NRet: 2, Protect: true}, s, lua.LNumber(act.Map), lua.LString(act.Why), town); err != nil {
 		a.note("brain: " + err.Error())
 		return nil, ""
 	}
@@ -550,6 +554,8 @@ func parseAction(t *lua.LTable) *Action {
 		Until:  make(map[string]float64),
 		Order:  int(num("order")),
 		Why:    lua.LVAsString(t.RawGetString("why")),
+		Town:   uint32(num("town")),
+		Wait:   time.Duration(num("seconds") * float64(time.Second)),
 	}
 	if list, ok := t.RawGetString("skills").(*lua.LTable); ok {
 		list.ForEach(func(_, v lua.LValue) {

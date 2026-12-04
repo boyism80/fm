@@ -1,6 +1,5 @@
--- The way to the ground.
+-- The way to the ground, as one travel order; while that way has failed lately the bot holds where it is.
 
-local travel = require("lib.travel")
 local hunt = require("node.hunt")
 
 local go = { name = "go" }
@@ -11,7 +10,11 @@ end
 
 go.act = function(s)
     local g = hunt.ground
-    return travel.go(s, g.map, "go", g.town)
+    local order = { kind = "go", map = g.map, town = g.town, why = "go" }
+    if blocked(order) then
+        return { kind = "hold" }, "go.stuck"
+    end
+    return order, "go"
 end
 
 return go

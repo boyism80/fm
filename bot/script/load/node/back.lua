@@ -1,7 +1,7 @@
--- The way back to the ground's town when the bot runs short of what it carries, out of town.
+-- The way back to the ground's town when the bot runs short of what it carries, out of town, as one travel order;
+-- while that way has failed lately the bot holds where it is.
 
 local bag = require("lib.bag")
-local travel = require("lib.travel")
 local hunt = require("node.hunt")
 
 local back = { name = "back" }
@@ -12,7 +12,12 @@ end
 
 back.act = function(s)
     local g = hunt.ground
-    return travel.go(s, g.town, "town." .. bag.needs_town(s), g.town)
+    local why = "town." .. bag.needs_town(s)
+    local order = { kind = "go", map = g.town, town = g.town, why = why }
+    if blocked(order) then
+        return { kind = "hold" }, why .. ".stuck"
+    end
+    return order, why
 end
 
 return back

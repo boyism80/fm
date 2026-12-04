@@ -13,7 +13,7 @@ local VOYAGE_LIMIT = 1500 -- seconds a voyage may take before the bot stops wait
 local TAXI_MENU = { [1002000] = 2 }
 
 local travel = {
-    aboard = nil, -- the ship the bot boarded, the station it boarded at, and since when
+    aboard = nil, -- the ship the bot boarded, the station it boarded at, since when, and when it lands
 }
 
 -- Ships a player knows: the line whose timetable they keep, who sells the ticket (and which line of its list), who
@@ -196,15 +196,16 @@ local function voyage(s, to, why)
     end
     local at = npc_map(talk.npc)
     if s.map ~= at then
-        return travel.go(s, at, via, town_of(at))
+        return travel.step(s, at, via, town_of(at))
     end
     if talk.npc == f.boarder then
         -- A player knows the timetable: the clerk takes tickets for a while after the ship docks, and the bot waits
         -- at the gate until the clerk will still take its ticket when the talk ends.
-        if sailing(f.line, BOARDING) > 0 then
-            return { kind = "hold" }, via .. ".dock"
+        local opens, lands = sailing(f.line, BOARDING)
+        if opens > 0 then
+            return { kind = "hold", seconds = opens }, via .. ".dock"
         end
-        travel.aboard = { ferry = f, station = at, since = os.time() }
+        travel.aboard = { ferry = f, station = at, since = os.time(), lands = os.time() + lands }
     end
     return talk, via
 end
@@ -245,6 +246,11 @@ function travel.go(s, to, why, dest_town)
         return { kind = "hold" }, why .. ".stuck"
     end
     return act, via
+end
+
+-- The wait aboard until the ship lands, which the timetable told the bot as it boarded.
+function travel.landing()
+    return { kind = "hold", seconds = math.max(travel.aboard.lands - os.time(), 1) }, "voyage.aboard"
 end
 
 -- Anywhere off the ship and its station the voyage is over, landed or not (a death on the deck sends the bot back to

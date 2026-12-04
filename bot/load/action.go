@@ -31,7 +31,8 @@ type executor interface {
 
 // Action is what the brain decided, in the brain's words; its executor is made when it starts. Order is the number
 // the brain gave the action in its plan, 0 for none, by which it reads how the action ended. Why names the steps of
-// a travel ("go") after the errand it serves.
+// a travel ("go") after the errand it serves, and Town is the town its map belongs to, for the taxis there. Wait is
+// how long a hold lasts.
 type Action struct {
 	Kind   string
 	Map    uint32
@@ -46,6 +47,8 @@ type Action struct {
 	Until  map[string]float64
 	Order  int
 	Why    string
+	Town   uint32
+	Wait   time.Duration
 }
 
 func (act *Action) key() string {
@@ -79,7 +82,7 @@ func (act *Action) executor(a *BotActor) executor {
 	case "go":
 		return newTravelExec(act)
 	default:
-		return &holdExec{until: a.now.Add(time.Second)}
+		return &holdExec{until: a.now.Add(max(act.Wait, time.Second))}
 	}
 }
 

@@ -4,22 +4,21 @@ package load
 // (`rules.go`): a portal, a return scroll, a taxi or a ship. A step that fails is blocked a while, so the next way
 // asked goes around it.
 type travelExec struct {
-	to   uint32
-	why  string
-	step *Action
-	exec executor
+	order *Action
+	step  *Action
+	exec  executor
 }
 
 func newTravelExec(act *Action) *travelExec {
-	return &travelExec{to: act.Map, why: act.Why}
+	return &travelExec{order: act}
 }
 
 func (e *travelExec) tick(a *BotActor) status {
 	if e.exec == nil {
-		if a.b.Map == e.to {
+		if a.b.Map == e.order.Map {
 			return status{kind: done}
 		}
-		step, via := a.brain.rule(a, "go", e.to, e.why)
+		step, via := a.brain.rule(a, "go", e.order)
 		if step == nil {
 			return failWith("STUCK")
 		}
