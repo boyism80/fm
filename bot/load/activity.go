@@ -18,12 +18,11 @@ type activity struct {
 	via   string
 }
 
-// settle moves the bot to the nodes the tree led to and records the change when the nodes or the branch differ from
-// the last decision.
+// settle notes the nodes the bot stands in and the branch that acted, and records the change when they differ from the
+// last decision.
 func (a *BotActor) settle(nodes []*lua.LTable, names []string, via string, reflex bool, act *Action, events []string) {
 	path := strings.Join(names, "/")
 	if path == a.activity.path && via == a.activity.via {
-		a.activity.nodes = nodes
 		return
 	}
 	from := "-"

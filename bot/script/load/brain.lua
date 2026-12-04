@@ -57,14 +57,22 @@ local SELL_AT = 8         -- free etc or equipment slots below this sell the loo
 local SHORT_TRIP = 300    -- seconds; potions that run out sooner than this mean the ground burns them too fast
 
 -- Memory of this bot.
-ground = nil                                     -- the hunting ground it chose
 deaths = {}                                      -- map -> deaths there that showed it too hard, when solo
 supply = { hp = 40, mp = 40, projectiles = 800 } -- how much it carries out, raised when it dies short of potions
-aboard = nil                                     -- the ship the bot boarded, and since when
 out_since = nil                                  -- when the bot last started hunting on what it bought in town
 out_worth = nil                                  -- what its meso and loot were worth then
 earned = { worth = 0, seconds = 0 }              -- the meso and loot it gained hunting and the seconds it hunted
 carries = {}                                     -- stat -> the potion it last carried for it
+
+-- The activity nodes keep the state of what the bot is doing in them; the tree at the end puts them together.
+local VOYAGE = { name = "voyage" } -- aboard: the ship the bot boarded, and since when
+local HUNT = { name = "hunt" }     -- ground: the hunting ground it chose
+-- errand: { town, orders, tried, over } of the town the bot is in. Town errands are lists of orders, as fb's crew
+-- orders: a walk to each shop and the trades there, each needing that walk. An order runs only when the orders it
+-- needs are done; one that fails or is skipped skips the orders that need it, and is not planned again in the same
+-- visit. A list that ends is planned once more for what is still short, and the visit's errands are over when that
+-- plan is empty.
+local UPKEEP = { name = "upkeep" }
 
 local function ratio(a, b)
     if b <= 0 then
@@ -535,7 +543,7 @@ local function voyage(s, to, why)
         if sailing(f.line, BOARDING) > 0 then
             return { kind = "hold" }, via .. ".dock"
         end
-        aboard = { ferry = f, station = at, since = os.time() }
+        VOYAGE.aboard = { ferry = f, station = at, since = os.time() }
     end
     return talk, via
 end
@@ -568,11 +576,6 @@ function travel(s, to, why, dest_town)
     return { kind = "hold" }, why .. ".stuck"
 end
 
--- Town errands are lists of orders, as fb's crew orders: a walk to each shop and the trades there, each needing that
--- walk. An order runs only when the orders it needs are done; one that fails or is skipped skips the orders that need
--- it, and is not planned again in the same visit. A list that ends is planned once more for what is still short, and
--- the visit's errands are over when that plan is empty.
-errand = nil -- { town, orders, tried, over } of the town the bot is in
 local order_seq = 0
 
 local function trade_key(act)
@@ -653,14 +656,14 @@ end
 -- An order's result comes back with its number on the action that ran it.
 local function settle_errand(s)
     local last = s.last
-    if errand == nil or last == nil or last.order == 0 then
+    if UPKEEP.errand == nil or last == nil or last.order == 0 then
         return
     end
-    for _, o in ipairs(errand.orders) do
+    for _, o in ipairs(UPKEEP.errand.orders) do
         if o.id == last.order and o.state == "pending" then
             o.state = last.ok and "done" or "failed"
             if not last.ok then
-                errand.tried[trade_key(o.act)] = true
+                UPKEEP.errand.tried[trade_key(o.act)] = true
             end
         end
     end
@@ -670,16 +673,16 @@ end
 -- walks to its shop again; trades done stay done.
 local function run_errands(s)
     local by_id = {}
-    for _, o in ipairs(errand.orders) do
+    for _, o in ipairs(UPKEEP.errand.orders) do
         by_id[o.id] = o
     end
-    for _, o in ipairs(errand.orders) do
+    for _, o in ipairs(UPKEEP.errand.orders) do
         if o.state == "pending" then
             for _, n in ipairs(o.needs or {}) do
                 local need = by_id[n].state
                 if need == "failed" or need == "skipped" then
                     o.state = "skipped"
-                    errand.tried[trade_key(o.act)] = true
+                    UPKEEP.errand.tried[trade_key(o.act)] = true
                 end
             end
         end
@@ -710,16 +713,16 @@ end
 
 -- What the bot does in the town it is in: the errand list of this visit, planned as it comes in.
 local function errands(s, town)
-    if errand == nil or errand.town ~= town then
-        errand = { town = town, tried = {}, orders = plan_errands(s, town, {}) }
+    if UPKEEP.errand == nil or UPKEEP.errand.town ~= town then
+        UPKEEP.errand = { town = town, tried = {}, orders = plan_errands(s, town, {}) }
     end
-    while not errand.over do
+    while not UPKEEP.errand.over do
         local act, via = run_errands(s)
         if act ~= nil then
             return act, via
         end
-        errand.orders = plan_errands(s, town, errand.tried)
-        errand.over = #errand.orders == 0
+        UPKEEP.errand.orders = plan_errands(s, town, UPKEEP.errand.tried)
+        UPKEEP.errand.over = #UPKEEP.errand.orders == 0
     end
     return nil
 end
@@ -795,18 +798,40 @@ function observe(s)
     if s.events.dead then
         review_death(s)
     end
-    -- A new level changes which grounds suit the character; the leader or a solo bot looks again.
-    if s.events.levelup and (s.party == nil or s.party.leader) then
-        log("level " .. s.level .. ": choose the ground again")
-        ground = nil
+
+    -- The ground stands until the hunt there fails or shows it too hard. A new level changes which grounds suit the
+    -- character, so the leader or a solo bot looks again; mates hunt where the leader leads.
+    local g = HUNT.ground
+    if g ~= nil then
+        if s.party ~= nil and not s.party.leader then
+            if g.map ~= s.party.ground then
+                HUNT.ground = nil
+            end
+        elseif s.events.levelup then
+            log("level " .. s.level .. ": choose the ground again")
+            HUNT.ground = nil
+        elseif blocked({ kind = "hunt", map = g.map }) or hardness(s, g.map) > g.hard then
+            HUNT.ground = nil
+        end
     end
+
     -- Anywhere off the ship and its station the voyage is over, landed or not (a death on the deck sends the bot
     -- back to the town it left).
+    local aboard = VOYAGE.aboard
     if aboard ~= nil then
         local f = aboard.ferry
         if os.time() - aboard.since > VOYAGE_LIMIT or (s.map ~= aboard.station and s.map ~= f.waiting and s.map ~= f.deck and s.map ~= f.cabin) then
-            aboard = nil
+            VOYAGE.aboard = nil
         end
+    end
+
+    -- Coming back to town ends a trip out; leaving a town ends its errands.
+    local town = town_of(s.map)
+    if town ~= nil then
+        end_trip(s)
+    end
+    if UPKEEP.errand ~= nil and UPKEEP.errand.town ~= town then
+        UPKEEP.errand = nil
     end
 end
 
@@ -864,67 +889,61 @@ local function keep_buffs(s)
     end
 end
 
--- What the living bot is busy with: the voyage it is on, or hunting and the trips that keep it going.
-local function activity(s)
-    -- Aboard a ship the bot waits until it lands, in the cabin once it sails: a Balrog may board the deck on the way.
-    if aboard ~= nil then
-        local f = aboard.ferry
-        if s.map == f.deck and walk(s, f.cabin) ~= nil then
-            return walk(s, f.cabin), "voyage.cabin"
-        elseif s.map ~= aboard.station then
-            return { kind = "hold" }, "voyage.aboard"
-        end
+-- Aboard a ship the bot waits until it lands, in the cabin once it sails: a Balrog may board the deck on the way. At
+-- the station it boarded from, the voyage has not left yet and the bot goes on with what it was doing.
+VOYAGE.when = function(s)
+    return VOYAGE.aboard ~= nil and s.map ~= VOYAGE.aboard.station
+end
+VOYAGE.act = function(s)
+    local f = VOYAGE.aboard.ferry
+    if s.map == f.deck and walk(s, f.cabin) ~= nil then
+        return walk(s, f.cabin), "voyage.cabin"
     end
+    return { kind = "hold" }, "voyage.aboard"
+end
 
-    -- The leader picks the ground; mates hunt where it leads.
-    if s.party ~= nil and not s.party.leader then
-        if s.party.ground == 0 then
-            return { kind = "hold" }, "party.wait"
-        end
-        if ground == nil or ground.map ~= s.party.ground then
-            ground = find_ground(s, s.party.ground)
-            if ground == nil then
-                return { kind = "hold" }, "party.unknown_ground"
-            end
-        end
-    elseif ground == nil or blocked({ kind = "hunt", map = ground.map }) or hardness(s, ground.map) > ground.hard then
-        ground = choose_ground(s)
-        if ground == nil then
-            return { kind = "hold" }, "no_ground"
-        end
-        if s.party ~= nil then
-            lead_to(ground.map)
-        end
-    end
+-- Hunting is what the bot does once it has a ground: the errands of the town it comes through, the way back to town
+-- when it runs short, the way to the ground, and the hunt there.
+HUNT.when = function(s)
+    return HUNT.ground ~= nil
+end
 
-    -- Supplies: the errands of the town the bot is in.
-    local town = town_of(s.map)
-    if town == nil then
-        errand = nil
-    else
-        end_trip(s)
-        local act, via = errands(s, town)
-        if act ~= nil then
-            return act, via
-        end
-    end
+UPKEEP.when = function(s)
+    local errand = UPKEEP.errand
+    return town_of(s.map) ~= nil and (errand == nil or not errand.over)
+end
+UPKEEP.act = function(s)
+    return errands(s, town_of(s.map))
+end
 
-    local why = needs_town(s)
-    if why ~= nil and town == nil then
-        return travel(s, ground.town, "town." .. why, ground.town)
-    end
+local BACK = { name = "back" }
+BACK.when = function(s)
+    return needs_town(s) ~= nil and town_of(s.map) == nil
+end
+BACK.act = function(s)
+    local g = HUNT.ground
+    return travel(s, g.town, "town." .. needs_town(s), g.town)
+end
 
-    if s.map ~= ground.map then
-        return travel(s, ground.map, "go", ground.town)
-    end
+local GO = { name = "go" }
+GO.when = function(s)
+    return s.map ~= HUNT.ground.map
+end
+GO.act = function(s)
+    local g = HUNT.ground
+    return travel(s, g.map, "go", g.town)
+end
 
+local FIELD = { name = "field" }
+FIELD.act = function(s)
+    local g = HUNT.ground
     if s.events.empty then
-        log("ground " .. ground.map .. " empty")
+        log("ground " .. g.map .. " empty")
     end
     if out_since == nil then
         out_since, out_worth = os.time(), s.meso + s.loot
     end
-    local lo, hi = zone(ground.map, s.party_index, s.party_size)
+    local lo, hi = zone(g.map, s.party_index, s.party_size)
     local limits = { hp = 0.5, free_slots = 2 }
     if potion_count(s, "mp") > 0 then
         limits.mp = 0.3
@@ -934,15 +953,41 @@ local function activity(s)
     end
     return {
         kind = "hunt",
-        map = ground.map,
-        skills = attacks(s, ground),
+        map = g.map,
+        skills = attacks(s, g),
         zone = { lo, hi },
         ["until"] = limits,
     }, "hunt"
 end
 
+HUNT.children = { UPKEEP, BACK, GO, FIELD }
+
+-- Deciding to hunt: the leader or a solo bot picks the ground; mates hunt where it leads. A chosen ground answers
+-- nothing, and the tree goes on into the hunt.
+local CHOOSE = { name = "choose" }
+CHOOSE.act = function(s)
+    if s.party ~= nil and not s.party.leader then
+        if s.party.ground == 0 then
+            return { kind = "hold" }, "party.wait"
+        end
+        HUNT.ground = find_ground(s, s.party.ground)
+        if HUNT.ground == nil then
+            return { kind = "hold" }, "party.unknown_ground"
+        end
+        return nil
+    end
+    HUNT.ground = choose_ground(s)
+    if HUNT.ground == nil then
+        return { kind = "hold" }, "no_ground"
+    end
+    if s.party ~= nil then
+        lead_to(HUNT.ground.map)
+    end
+    return nil
+end
+
 -- The activity tree: Go descends it from the root on every decision (see `Brain.Decide`). A dead bot revives; a
--- living one keeps its reflexes over whatever it is doing.
+-- living one keeps its reflexes over whatever it is doing: a voyage, the hunt on its ground, or choosing one.
 tree = {
     name = "root",
     children = {
@@ -954,9 +999,7 @@ tree = {
         {
             name = "alive",
             reflexes = { survive_hp, survive_mp, answer_rally, keep_buffs },
-            children = {
-                { name = "activity", act = activity },
-            },
+            children = { VOYAGE, HUNT, CHOOSE },
         },
     },
 }

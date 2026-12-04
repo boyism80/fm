@@ -293,10 +293,10 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 }
 
 // Decide runs the script on a fresh snapshot of the bot. `observe(s)` first takes in what happened, so no event is
-// lost to whatever acts. Then it descends the activity tree (`tree`) from the root, at each node into the first
-// child whose `when(s)` holds, leaves the nodes it no longer stands in (`leave`, deepest first) and enters the new
-// ones (`enter`). The reflexes of the nodes it stands in (`reflexes`, outer nodes first) may cut in without leaving
-// the activity; when none acts, the leaf's `act(s)` does. The answer turns into an action.
+// lost to whatever acts. Then it descends the activity tree (`tree`) and moves the bot to the nodes it settles on.
+// The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity; when none
+// acts, the leaf's `act(s)` does. A leaf that answers nothing changed what the tree stands on (it chose a ground,
+// finished its errands), so the tree is descended again, up to treePasses times.
 func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 	if a.L == nil {
 		L, err := br.state(a)
@@ -314,15 +314,66 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 			return nil, "error"
 		}
 	}
-	node, ok := L.GetGlobal("tree").(*lua.LTable)
+	root, ok := L.GetGlobal("tree").(*lua.LTable)
 	if !ok {
 		a.note("brain: no activity tree")
 		return nil, "error"
 	}
 
+	for range treePasses {
+		nodes, names, err := br.descend(L, root, s)
+		if err != nil {
+			a.note("brain: " + err.Error())
+			return nil, "error"
+		}
+		if err := br.move(L, a, nodes, s); err != nil {
+			a.note("brain: " + err.Error())
+			return nil, "error"
+		}
+
+		for _, n := range nodes {
+			reflexes, ok := n.RawGetString("reflexes").(*lua.LTable)
+			if !ok {
+				continue
+			}
+			for i := 1; i <= reflexes.Len(); i++ {
+				ret, via, err := br.answer(L, reflexes.RawGetInt(i), s)
+				if err != nil {
+					a.note("brain: " + err.Error())
+					return nil, "error"
+				}
+				if t, ok := ret.(*lua.LTable); ok {
+					act := parseAction(t)
+					a.settle(nodes, names, via, true, act, events)
+					return act, via
+				}
+			}
+		}
+
+		ret, via, err := br.answer(L, nodes[len(nodes)-1].RawGetString("act"), s)
+		if err != nil {
+			a.note("brain: " + err.Error())
+			return nil, "error"
+		}
+		if t, ok := ret.(*lua.LTable); ok {
+			act := parseAction(t)
+			a.settle(nodes, names, via, false, act, events)
+			return act, via
+		}
+	}
+	a.note("brain: the activity tree settled on no action")
+	return nil, "error"
+}
+
+// treePasses is how many times one decision descends the tree while leaves answer nothing.
+const treePasses = 3
+
+// descend walks the tree from the root, at each node into the first child whose `when(s)` holds (a child with no
+// `when` always does), down to a leaf.
+func (br *Brain) descend(L *lua.LState, root *lua.LTable, s *lua.LTable) ([]*lua.LTable, []string, error) {
 	var nodes []*lua.LTable
 	var names []string
-	for node != nil {
+	for node := root; node != nil; {
 		nodes = append(nodes, node)
 		names = append(names, lua.LVAsString(node.RawGetString("name")))
 		children, ok := node.RawGetString("children").(*lua.LTable)
@@ -341,8 +392,7 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 				break
 			}
 			if err := L.CallByParam(lua.P{Fn: when, NRet: 1, Protect: true}, s); err != nil {
-				a.note("brain: " + err.Error())
-				return nil, "error"
+				return nil, nil, err
 			}
 			holds := lua.LVAsBool(L.Get(-1))
 			L.Pop(1)
@@ -352,58 +402,31 @@ func (br *Brain) Decide(a *BotActor, events []string) (*Action, string) {
 			}
 		}
 		if node == nil {
-			a.note("brain: no child of " + strings.Join(names, "/") + " holds")
-			return nil, "error"
+			return nil, nil, fmt.Errorf("no child of %s holds", strings.Join(names, "/"))
 		}
 	}
+	return nodes, names, nil
+}
 
+// move takes the bot from the nodes it stood in to the given ones: it leaves the nodes it no longer stands in
+// (`leave`, deepest first) and enters the new ones (`enter`, outer first).
+func (br *Brain) move(L *lua.LState, a *BotActor, nodes []*lua.LTable, s *lua.LTable) error {
 	kept := 0
 	for kept < len(nodes) && kept < len(a.activity.nodes) && nodes[kept] == a.activity.nodes[kept] {
 		kept++
 	}
 	for i := len(a.activity.nodes) - 1; i >= kept; i-- {
 		if err := br.hook(L, a.activity.nodes[i], "leave", s); err != nil {
-			a.note("brain: " + err.Error())
-			return nil, "error"
+			return err
 		}
 	}
 	for _, n := range nodes[kept:] {
 		if err := br.hook(L, n, "enter", s); err != nil {
-			a.note("brain: " + err.Error())
-			return nil, "error"
+			return err
 		}
 	}
-
-	for _, n := range nodes {
-		reflexes, ok := n.RawGetString("reflexes").(*lua.LTable)
-		if !ok {
-			continue
-		}
-		for i := 1; i <= reflexes.Len(); i++ {
-			ret, via, err := br.answer(L, reflexes.RawGetInt(i), s)
-			if err != nil {
-				a.note("brain: " + err.Error())
-				return nil, "error"
-			}
-			if t, ok := ret.(*lua.LTable); ok {
-				act := parseAction(t)
-				a.settle(nodes, names, via, true, act, events)
-				return act, via
-			}
-		}
-	}
-
-	ret, via, err := br.answer(L, nodes[len(nodes)-1].RawGetString("act"), s)
-	if err != nil {
-		a.note("brain: " + err.Error())
-		return nil, "error"
-	}
-	var act *Action
-	if t, ok := ret.(*lua.LTable); ok {
-		act = parseAction(t)
-	}
-	a.settle(nodes, names, via, false, act, events)
-	return act, via
+	a.activity.nodes = nodes
+	return nil
 }
 
 // answer calls a leaf's act or a reflex: an action table, or nil when it has nothing to do, and the branch name.
