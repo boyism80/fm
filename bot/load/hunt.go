@@ -206,7 +206,7 @@ func (e *huntExec) tick(a *BotActor) status {
 			return failWith("EMPTY")
 		}
 	}
-	e.goTo(a, e.waypoints[e.way])
+	e.walkTo(a, e.waypoints[e.way])
 	return status{kind: running}
 }
 
@@ -228,32 +228,41 @@ func (e *huntExec) limits(a *BotActor) (status, bool) {
 }
 
 // goTo walks toward p unless the walk under way already ends close to it. It reports false where the way there passes
-// a point the bot does not get past (Bot.Travel): a hit there throws it back each time, so no walk gets there.
+// a point the bot does not get past (Bot.Travel): a hit there throws it back each time, so a walk there loses to
+// what else the hunt could do.
 func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) bool {
+	if e.walk == nil || !e.walk.moving(a) {
+		if travel, ok := a.b.Travel(a.wz, a.mobs.fire()); ok {
+			if _, exposed, ok := travel(p); ok && exposed {
+				return false
+			}
+		}
+	}
+	e.walkTo(a, p)
+	return true
+}
+
+// walkTo walks toward p unless the walk under way already ends close to it, under fire or not: the patrol walks so
+// when nothing else is left to the hunt, as standing where nothing is in reach earns nothing at all.
+func (e *huntExec) walkTo(a *BotActor, p types.Point[int16]) {
 	if e.walk != nil && e.walk.moving(a) {
 		if absDiff(e.walkGoal.X, p.X) < 60 && absDiff(e.walkGoal.Y, p.Y) < 30 {
-			return true
+			return
 		}
 		// A walk to another floor goes on while its goal stays on that floor: a mob there moves along it, and a route
 		// for each of its steps turns the bot back and forth under it.
 		m := a.wz.Maps[a.b.Map]
 		me, _ := a.b.Position(a.wz)
 		if to := lanes.find(m, p); to != nil && to == lanes.find(m, e.walkGoal) && to != lanes.find(m, me) {
-			return true
+			return
 		}
 		e.walk.stop(a)
-		return true
-	}
-	if travel, ok := a.b.Travel(a.wz, a.mobs.fire()); ok {
-		if _, exposed, ok := travel(p); ok && exposed {
-			return false
-		}
+		return
 	}
 	e.walk, e.walkGoal = newMoveExec(a, p, e.choose(a)), p
 	if st := e.walk.tick(a); st.kind == failed {
 		e.walk = nil
 	}
-	return true
 }
 
 // The client sends a skill use only 300 ms after its last exclusive request (Skill_SendGenericPacket 0x7BFDC2).

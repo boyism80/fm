@@ -119,10 +119,15 @@ func (e *huntExec) kite(a *BotActor, me types.Point[int16]) bool {
 	if a.body.holds(me, away < 0) {
 		return false
 	}
-	// A jump over the mob is worth it only where it lands past the mob: one a wall stops lands where the bot stood,
-	// next to the mob again, and the bot would jump on there instead of striking.
+	// A jump over the mob is worth it only where it lands past the mob on the floor it keeps: one a wall stops lands
+	// where the bot stood, next to the mob again, and the bot would jump on there instead of striking; one past the end
+	// of the floor drops it to a floor below, which is what the jump was to keep it from.
 	leap := newLeap(a, -away, false, e.aim(a))
-	return leap.prepare(a) && (int(leap.end.X)-int(near.X))*away < 0 && e.jump(a, me, leap, true)
+	if !leap.prepare(a) || (int(leap.end.X)-int(near.X))*away >= 0 {
+		return false
+	}
+	m := a.wz.Maps[a.b.Map]
+	return lanes.find(m, leap.end) == lanes.find(m, me) && e.jump(a, me, leap, true)
 }
 
 // closing is the closest mob on the bot's floor that reaches it, with its attack or its touch, by the time the bot's
