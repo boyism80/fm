@@ -80,6 +80,20 @@ func (w *World) moveMob(p *request.MoveMob) {
 	w.send(ack)
 }
 
+// attackScripts are what a skill's script does to its user as the attack goes out (services/game script/skill
+// on_activated).
+var attackScripts = map[constant.SkillID]func(w *World, data *wz.SkillLevelData){
+	// Dragon Roar takes x percent of max HP, leaving 1, and stuns its user y seconds (1311006.lua).
+	constant.SkillDragonRoar: func(w *World, data *wz.SkillLevelData) {
+		if loss := int32(w.me.MaxHP) * int32(data.X) / 100; loss > 0 {
+			w.stats(map[constant.Stat]int32{constant.StatHP: max(int32(w.me.HP)-loss, 1)}, false)
+		}
+		if data.Y > 0 {
+			w.debuff(constant.DebuffFlagStun, time.Duration(data.Y)*time.Second, 1, 0, 0)
+		}
+	},
+}
+
 // attack spends the skill's MP and the projectiles a ranged attack throws, lands the hits on the mobs, then runs what
 // the attack leaves behind: a combo orb, the MP a spell eats, and the orbs a finisher spends (services/game
 // Character.Attack, Character.strike, script/skill/hook.lua on_attack).
@@ -90,6 +104,9 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 	}
 	data := w.levelData(info.Skill)
 	w.pay(data)
+	if script := attackScripts[constant.SkillID(info.Skill)]; script != nil && data != nil {
+		script(w, data)
+	}
 	if info.Ranged {
 		count := uint16(1)
 		if data != nil {
@@ -101,7 +118,7 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 		if _, ok := w.me.Buff(constant.BuffFlagShadowPartner); ok {
 			count *= 2
 		}
-		if !w.spend(constant.InventoryTypeConsume, int16(info.Slot), count) {
+		if !w.shoot(int16(info.Slot), count) {
 			return
 		}
 	}

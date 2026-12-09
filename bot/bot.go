@@ -719,6 +719,13 @@ func (b *Bot) Buff(flag constant.BuffFlag) (int32, bool) {
 	return v, ok
 }
 
+// Sick reports whether the character has the disease. Buffs and diseases share one mask in the packets that give and
+// take them (0x15, 0x16), so a disease is kept among the buffs.
+func (b *Bot) Sick(flag constant.DebuffFlag) bool {
+	_, ok := b.buffs[constant.BuffFlag{Mask: flag.Mask, Position: flag.Position}]
+	return ok
+}
+
 // Cooling reports whether the server still holds the skill's cooldown at now.
 func (b *Bot) Cooling(skill uint32, now time.Time) bool {
 	return now.Before(b.cooldowns[skill])

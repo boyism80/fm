@@ -1,7 +1,9 @@
 package load
 
 import (
+	"cmp"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -744,28 +746,171 @@ func (w *World) arrival(mapID uint32, target string) types.Point[int16] {
 	return w.spot(mapID)
 }
 
-// zone is the x range of the i-th of n parts of a map, each part holding about as many spawn points.
-func (w *World) zone(mapID uint32, i, n int) (int16, int16) {
+// zonePart is a piece of a map a party member hunts: the floors in it, the lanes under its mobs, between lo and hi.
+type zonePart struct {
+	lanes  map[*lane]bool
+	lo, hi int16
+}
+
+// floorGap is how far apart two lanes may lie, up or down and across, and still be one floor that one hunter keeps
+// to: a step or a jump between them.
+const floorGap = 100
+
+// zone is the part of a map the i-th party member hunts, nil for the whole map; powers are what each member earns a
+// second hunting the map (crew.powers). The map comes apart by its floors, as a party spreads over a tiered ground
+// (Blue Wyvern nest's three tiers, one member each) where one hunter would ride the ropes from tier to tier: each
+// member keeps its floors and hunts them as flat ground. More members than floors share the floors that hold the most
+// spawn points, each floor cut across into parts that hold about as many; fewer split the floors from top to bottom
+// into runs that hold about as many. The strongest member takes the piece of the most spawn points.
+func (w *World) zone(mapID uint32, i int, powers []float64) []zonePart {
+	n := len(powers)
 	m := w.wz.Maps[mapID]
 	if m == nil || n <= 1 {
-		return -32768, 32767
+		return nil
 	}
-	var xs []int16
+
+	type floor struct {
+		lanes  map[*lane]bool
+		xs     []int16
+		y      float64
+		lo, hi float64
+	}
+	var floors []*floor
+	of := make(map[*lane]*floor)
 	for _, sp := range m.MobSpawns {
-		xs = append(xs, sp.Position.X)
+		l := lanes.find(m, sp.Position)
+		if l == nil {
+			continue
+		}
+		f, ok := of[l]
+		if !ok {
+			f = &floor{lanes: map[*lane]bool{l: true}, lo: l.left, hi: l.right}
+			of[l] = f
+			floors = append(floors, f)
+		}
+		f.xs = append(f.xs, sp.Position.X)
+		f.y += float64(sp.Position.Y)
 	}
-	if len(xs) < n {
-		return -32768, 32767
+	if len(floors) == 0 {
+		return nil
 	}
-	slices.Sort(xs)
-	lo, hi := int16(-32768), int16(32767)
-	if i > 0 {
-		lo = (xs[len(xs)*i/n-1] + xs[len(xs)*i/n]) / 2
+	for _, f := range floors {
+		f.y /= float64(len(f.xs))
 	}
-	if i < n-1 {
-		hi = (xs[len(xs)*(i+1)/n-1] + xs[len(xs)*(i+1)/n]) / 2
+	// Lanes a step apart are one floor.
+	for joined := true; joined; {
+		joined = false
+		for a := 0; a < len(floors) && !joined; a++ {
+			for b := a + 1; b < len(floors) && !joined; b++ {
+				p, q := floors[a], floors[b]
+				if math.Abs(p.y-q.y) > floorGap || q.lo-p.hi > floorGap || p.lo-q.hi > floorGap {
+					continue
+				}
+				p.y = (p.y*float64(len(p.xs)) + q.y*float64(len(q.xs))) / float64(len(p.xs)+len(q.xs))
+				p.xs = append(p.xs, q.xs...)
+				p.lo, p.hi = math.Min(p.lo, q.lo), math.Max(p.hi, q.hi)
+				maps.Copy(p.lanes, q.lanes)
+				floors = slices.Delete(floors, b, b+1)
+				joined = true
+			}
+		}
 	}
-	return lo, hi
+	slices.SortFunc(floors, func(p, q *floor) int { return cmp.Or(cmp.Compare(p.y, q.y), cmp.Compare(p.lo, q.lo)) })
+
+	// The pieces the members take, as many as there are members, each with the spawn points it holds.
+	type piece struct {
+		parts  []zonePart
+		spawns int
+	}
+	var pieces []piece
+	if len(floors) <= n {
+		// Each floor takes a member, and the rest go one at a time to the floor with the most spawn points a member;
+		// a floor of more members is cut across into parts that hold about as many.
+		share := make([]int, len(floors))
+		for k := range share {
+			share[k] = 1
+		}
+		for range n - len(floors) {
+			best := 0
+			for k, f := range floors {
+				if len(f.xs)*share[best] > len(floors[best].xs)*share[k] {
+					best = k
+				}
+			}
+			share[best]++
+		}
+		for k, f := range floors {
+			xs := slices.Sorted(slices.Values(f.xs))
+			for part := range share[k] {
+				from, to := len(xs)*part/share[k], len(xs)*(part+1)/share[k]
+				lo, hi := int16(-32768), int16(32767)
+				if part > 0 {
+					lo = (xs[from-1] + xs[from]) / 2
+				}
+				if part < share[k]-1 {
+					hi = (xs[to-1] + xs[to]) / 2
+				}
+				pieces = append(pieces, piece{parts: []zonePart{{lanes: f.lanes, lo: lo, hi: hi}}, spawns: to - from})
+			}
+		}
+	} else {
+		// Fewer members than floors: each takes a run of floors from the top, the runs cut where the most any
+		// member holds is least.
+		F := len(floors)
+		sum := make([]int, F+1)
+		for k, f := range floors {
+			sum[k+1] = sum[k] + len(f.xs)
+		}
+		// most[g][k] is the least that the most of g members holds, the first k floors cut among them; cut[g][k]
+		// where the last of them starts.
+		most := make([][]int, n+1)
+		cut := make([][]int, n+1)
+		for g := range most {
+			most[g] = make([]int, F+1)
+			cut[g] = make([]int, F+1)
+			for k := range most[g] {
+				most[g][k] = math.MaxInt
+			}
+		}
+		most[0][0] = 0
+		for g := 1; g <= n; g++ {
+			for k := g; k <= F; k++ {
+				for j := g - 1; j < k; j++ {
+					if most[g-1][j] == math.MaxInt {
+						continue
+					}
+					if v := max(most[g-1][j], sum[k]-sum[j]); v < most[g][k] {
+						most[g][k], cut[g][k] = v, j
+					}
+				}
+			}
+		}
+		for end, g := F, n; g > 0; g-- {
+			from := cut[g][end]
+			var p piece
+			for _, f := range floors[from:end] {
+				p.parts = append(p.parts, zonePart{lanes: f.lanes, lo: -32768, hi: 32767})
+				p.spawns += len(f.xs)
+			}
+			pieces = append(pieces, p)
+			end = from
+		}
+	}
+
+	// The member that kills fastest takes the piece with the most spawn points, as a party puts its strongest
+	// attacker where the mobs come thickest.
+	members := make([]int, n)
+	for k := range members {
+		members[k] = k
+	}
+	slices.SortStableFunc(members, func(p, q int) int { return cmp.Compare(powers[q], powers[p]) })
+	slices.SortStableFunc(pieces, func(p, q piece) int { return q.spawns - p.spawns })
+	for k, member := range members {
+		if member == i {
+			return pieces[k].parts
+		}
+	}
+	return nil
 }
 
 // spot is where a warp into a map with no portal named leaves the bot, as a return scroll does: portal 0.

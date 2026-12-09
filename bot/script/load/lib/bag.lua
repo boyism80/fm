@@ -156,6 +156,18 @@ function bag.shoots(s, id)
         (s.weapon_type == 46 and math.floor(id / 1000) == 2061)
 end
 
+-- The kind (id / 10000) of what the bot's claw or gun fires, stars or bullets, which a shop recharges in their slots;
+-- nil for a weapon that fires what it buys anew, or nothing.
+function bag.recharged(s)
+    if s.weapon_type == 47 then
+        return 207
+    end
+    if s.weapon_type == 49 then
+        return 233
+    end
+    return nil
+end
+
 -- Why the bot must go back to town, or nil when it carries enough. It carries drinks for every pool a blow takes:
 -- HP, and MP while Magic Guard takes its share of the blow there (`s.danger_mp`), for a blow that finds no MP takes
 -- it all from HP.

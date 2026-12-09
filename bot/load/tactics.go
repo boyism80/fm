@@ -30,12 +30,17 @@ func (e *huntExec) choose(a *BotActor) strikeChoice {
 	return e.aim(a)
 }
 
-// aim is what pick finds in front of the bot, facing the way it faces, where it earns a second as much as the bot's
-// pace: a strike on the way spends MP as one made standing does.
+// aim is what pick finds in front of the bot, facing the way it faces, where it earns at the bot's pace what it costs
+// the walk: a strike on the floor holds the walk for its action (VecCtrlUser_ReadInput 0x809EF5 reads no input while
+// an attack plays), and one in the air does not, as the character flies on as it jumped; both spend MP.
 func (e *huntExec) aim(a *BotActor) strikeChoice {
 	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, mp int) (uint32, uint8, []uint32) {
 		o := e.pick(a, me, e.walkAttacks(), []bool{left}, air, hit, mp)
-		if len(o.targets) == 0 || o.worth/o.took < e.pace {
+		cost := o.took
+		if air {
+			cost -= o.hold
+		}
+		if len(o.targets) == 0 || o.worth < e.pace*cost {
 			return 0, 0, nil
 		}
 		return o.skill, o.action, o.targets
@@ -177,7 +182,7 @@ func (e *huntExec) evade(a *BotActor, me types.Point[int16]) bool {
 // jump starts the leap planned when it lands in the zone, no lower than the floor it leaves and secure, meets no hit
 // on its way, and where strike is asked, strikes on the way.
 func (e *huntExec) jump(a *BotActor, me types.Point[int16], leap *moveExec, strike bool) bool {
-	if !leap.prepare(a) || !e.inZone(leap.end.X) || leap.end.Y > me.Y+sameFloor || !e.secure(a, leap.end) || strike && leap.struck() == 0 || !a.body.clears(leap.packets) {
+	if !leap.prepare(a) || !e.inZone(a, leap.end) || leap.end.Y > me.Y+sameFloor || !e.secure(a, leap.end) || strike && leap.struck() == 0 || !a.body.clears(leap.packets) {
 		return false
 	}
 	if e.walk != nil {
@@ -378,7 +383,7 @@ func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 			use := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill])}
 			return append([]bot.Outbound{use}, packets...), end, true
 		}
-		if !jump.prepare(a) || !e.inZone(jump.end.X) || jump.end.Y > me.Y+sameFloor {
+		if !jump.prepare(a) || !e.inZone(a, jump.end) || jump.end.Y > me.Y+sameFloor {
 			continue
 		}
 		if !e.secure(a, jump.end) {

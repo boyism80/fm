@@ -302,7 +302,8 @@ func (a *BotActor) tick() {
 	// that ends answered one fact; the brain is asked again before the plan it cut goes on, as another may be due. The
 	// item a reflex uses beside the order goes first: the client's one request at a time (lockExclusive) takes a
 	// potion before the order's own.
-	falling, reconsider := a.body.falling(), false
+	// A stunned bot moves and attacks no more than a falling one.
+	falling, reconsider := a.body.falling() || a.b.Sick(constant.DebuffFlagStun), false
 	if s := a.orders.aside; s != nil && s.exec != nil {
 		if st := s.exec.tick(a); st.kind != running {
 			a.ended(a.orders.finish(a, s, st.kind == done), st)

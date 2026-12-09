@@ -181,13 +181,14 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 1
 	}))
 	L.SetGlobal("forecast", L.NewFunction(func(L *lua.LState) int {
-		rate, targets, hpUse, mpUse, income := a.forecast(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)), float64(L.CheckNumber(3)))
+		rate, targets, hpUse, mpUse, ammo, income := a.forecast(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)), float64(L.CheckNumber(3)))
 		L.Push(lua.LNumber(rate))
 		L.Push(lua.LNumber(targets))
 		L.Push(lua.LNumber(hpUse))
 		L.Push(lua.LNumber(mpUse))
+		L.Push(lua.LNumber(ammo))
 		L.Push(lua.LNumber(income))
-		return 5
+		return 6
 	}))
 	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LNumber(a.ceiling(uint32(L.CheckInt(1)))))
@@ -334,12 +335,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		}
 		L.Push(row)
 		return 1
-	}))
-	L.SetGlobal("zone", L.NewFunction(func(L *lua.LState) int {
-		lo, hi := w.zone(uint32(L.CheckInt(1)), L.CheckInt(2), L.CheckInt(3))
-		L.Push(lua.LNumber(lo))
-		L.Push(lua.LNumber(hi))
-		return 2
 	}))
 	L.SetGlobal("spot", L.NewFunction(func(L *lua.LState) int {
 		p := w.spot(uint32(L.CheckInt(1)))
@@ -660,7 +655,6 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 		Why:    lua.LVAsString(t.RawGetString("why")),
 		Town:   uint32(num("town")),
 		MPTime: num("mp_time"),
-		Pace:   num("pace"),
 		HPTime: num("hp_time"),
 	}
 	if seconds := num("seconds"); seconds > 0 {
@@ -672,9 +666,6 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 				act.Skills = append(act.Skills, attackChoice{ID: uint32(lua.LVAsNumber(c.RawGetString("id")))})
 			}
 		})
-	}
-	if zone, ok := t.RawGetString("zone").(*lua.LTable); ok && zone.Len() == 2 {
-		act.Zone = []int16{int16(lua.LVAsNumber(zone.RawGetInt(1))), int16(lua.LVAsNumber(zone.RawGetInt(2)))}
 	}
 	if until, ok := t.RawGetString("until").(*lua.LTable); ok {
 		until.ForEach(func(k, v lua.LValue) { act.Until[k.String()] = float64(lua.LVAsNumber(v)) })
@@ -727,12 +718,6 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	s.RawSetString("ranged", lua.LBool(a.ranged()))
 	s.RawSetString("soul_arrow", lua.LBool(a.soulArrow()))
 	s.RawSetString("dead", lua.LBool(b.HP == 0))
-	size := 1
-	if a.crew != nil {
-		size = a.crew.size
-	}
-	set(s, "party_size", float64(size))
-	set(s, "party_index", float64(a.member))
 	set(s, "now", float64(a.now.UnixMilli())/1000)
 
 	items := L.NewTable()

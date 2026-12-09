@@ -137,6 +137,39 @@ func (w *World) spend(kind constant.InventoryType, slot int16, count uint16) boo
 	return true
 }
 
+// shoot takes the projectiles of a ranged attack that names the slot (services/game Inventory.useAmmo): a rechargeable
+// from its slot only, arrows from every slot holding the same arrows, in slot order.
+func (w *World) shoot(slot int16, count uint16) bool {
+	bag := w.me.Items[constant.InventoryTypeConsume]
+	held, ok := bag[slot]
+	if !ok {
+		return false
+	}
+	if model := w.wz.Items[held.ItemID]; model == nil || model.GetTraits()&constant.ItemTraitRechargeable != 0 {
+		return w.spend(constant.InventoryTypeConsume, slot, count)
+	}
+	var stacks []int16
+	total := 0
+	for _, s := range sortedSlots(bag) {
+		if s > 0 && bag[s].ItemID == held.ItemID {
+			stacks = append(stacks, s)
+			total += int(bag[s].Count)
+		}
+	}
+	if total < int(count) {
+		return false
+	}
+	for _, s := range stacks {
+		take := min(count, bag[s].Count)
+		w.spend(constant.InventoryTypeConsume, s, take)
+		count -= take
+		if count == 0 {
+			break
+		}
+	}
+	return true
+}
+
 // meso changes the character's meso by delta.
 func (w *World) meso(delta int32) {
 	w.stats(map[constant.Stat]int32{constant.StatMeso: w.me.Meso + delta}, false)

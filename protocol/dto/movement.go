@@ -6,6 +6,7 @@ import (
 )
 
 type MoveFragment interface {
+	GetCommand() uint8
 	GetStance() uint8
 	Serialize(sw *stream.StreamWriter)
 	Deserialize(reader *stream.StreamReader)
@@ -61,6 +62,10 @@ type TeleportMovement struct {
 	Position types.Vector2[int16]
 	Foothold int16
 	Duration int16
+}
+
+func (m *BasicMovement) GetCommand() uint8 {
+	return m.Command
 }
 
 func (m *BasicMovement) GetStance() uint8 {

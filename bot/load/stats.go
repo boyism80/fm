@@ -3,6 +3,7 @@ package load
 import (
 	"math"
 	"slices"
+	"time"
 
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
@@ -46,6 +47,14 @@ var weaponMastery = map[int][]uint32{
 	47: {4100000}, 33: {4200000},
 	48: {5100001}, 49: {5200000},
 }
+
+// Weapon experts by weapon type: one the character learned takes the place of the mastery, and its x adds to the
+// weapon attack where the mastery's adds to the accuracy (Skill_WeaponMastery 0x6392AF, BasicStat_Calc 0x64BB01).
+var weaponExperts = map[int]uint32{45: 3120005, 46: 3220004}
+
+// Skills whose mastery the client adds to a weapon's, learned and not cast: Beholder's to the spear's and the
+// polearm's (Skill_WeaponMastery 0x6393AF, 0x6395BD).
+var masteryBoosts = map[int]uint32{43: 1321007, 44: 1321007}
 
 // Critical passives by weapon type, their prop the chance and damage the percent of a crit (the server's
 // criticalLevelData).
@@ -162,6 +171,13 @@ func (a *BotActor) stats() charStats {
 			s.acc += d.X
 		}
 	}
+	if d := a.skill(weaponExperts[s.weaponType]); d != nil && d.Mastery > 0 {
+		s.mastery = d.Mastery
+		s.pad += d.X
+	}
+	if d := a.skill(masteryBoosts[s.weaponType]); d != nil {
+		s.mastery += d.Mastery
+	}
 	for _, id := range accuracyPassives {
 		if d := a.skill(id); d != nil {
 			s.acc, s.eva = s.acc+d.X, s.eva+d.Y
@@ -215,9 +231,9 @@ func (a *BotActor) swings(skill uint32, mp int, air bool) bool {
 	return !a.needsProjectile(skill) || a.projectileSlot(skill) != 0 || a.soulArrow()
 }
 
-// refusal is why the client would not use the skill now with mp left, "" when it would: the bot has the skill and the
-// MP, a morph lets it use the skill (Skill_Dispatch 0x7BACB9), it carries the items the skill uses, and it is in the
-// state the skill asks (Skill_DoMeleeAttack 0x7BC530).
+// refusal is why the client would not use the skill now with mp left, "" when it would: the bot has the skill, the MP
+// and the HP (Skill_CheckUseCost 0x638F48), a morph lets it use the skill (Skill_Dispatch 0x7BACB9), it carries the
+// items the skill uses, and it is in the state the skill asks (Skill_DoMeleeAttack 0x7BC530).
 func (a *BotActor) refusal(skill uint32, mp int) string {
 	d := a.skill(skill)
 	if d == nil {
@@ -225,6 +241,9 @@ func (a *BotActor) refusal(skill uint32, mp int) string {
 	}
 	if mp < a.mpCost(skill) {
 		return "NO_MP"
+	}
+	if hp := int(a.b.HP); hp <= a.hpCost(skill) || slices.Contains(roars, skill) && hp < int(a.b.MaxHP)/2 {
+		return "NO_HP"
 	}
 	if a.b.Cooling(skill, a.now) {
 		return "COOLING"
@@ -301,6 +320,31 @@ func (a *BotActor) mobCount(skill uint32) int {
 var amplifiedSpells = []uint32{2001004, 2001005, 2101004, 2101005, 2111002, 2111003, 2111006, 2121001, 2121003, 2121006,
 	2121007, 2201004, 2201005, 2211002, 2211003, 2211006, 2221001, 2221003, 2221006, 2221007, 12001003, 12101002, 12101006,
 	12111003, 12111005, 12111006}
+
+// roars are the attacks that take x percent of the user's max HP in place of an hpCon, refused under half of it
+// (Skill_CheckUseCost 0x638F6C), and stun the user y seconds (the server's skill script).
+var roars = []uint32{1311006}
+
+// hpCost is the HP the client takes for the skill (Skill_CheckUseCost 0x638F69): its hpCon, or a roar's share of max
+// HP. The client refuses the skill unless more HP than that is left.
+func (a *BotActor) hpCost(skill uint32) int {
+	d := a.skill(skill)
+	if d == nil {
+		return 0
+	}
+	if slices.Contains(roars, skill) {
+		return int(a.b.MaxHP) * d.X / 100
+	}
+	return d.HPCon
+}
+
+// selfStun is how long the skill stuns its user.
+func (a *BotActor) selfStun(skill uint32) time.Duration {
+	if d := a.skill(skill); d != nil && slices.Contains(roars, skill) {
+		return time.Duration(d.Y) * time.Second
+	}
+	return 0
+}
 
 // mpCost is the MP the client takes for the skill (Skill_CheckUseCost 0x638F48): its mpCon, times the amplifier's x for
 // an amplified spell, none under Infinity, and Concentrate's percent off, rounded up.

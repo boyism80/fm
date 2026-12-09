@@ -47,15 +47,11 @@ type Action struct {
 	// spells spend and what the mobs' blows take.
 	MPTime float64
 	HPTime float64
-	// Pace is the exp a second, at those prices, Go forecasts of the hunt on its ground, before what the bot learned
-	// there (huntExec.average).
-	Pace  float64
-	Zone  []int16
-	Until map[string]float64
-	Order int
-	Why   string
-	Town  uint32
-	Till  time.Time
+	Until  map[string]float64
+	Order  int
+	Why    string
+	Town   uint32
+	Till   time.Time
 }
 
 func (act *Action) key() string {

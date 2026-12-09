@@ -28,7 +28,7 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 		return fmt.Errorf("sim: no load profile with a tape")
 	}
 	seeds := len(cfg.Sim.Seeds)
-	runs := make([]*Metrics, profiles*seeds)
+	runs := make([]simRun, profiles*seeds)
 	errs := make([]error, profiles*seeds)
 	slots := make(chan struct{}, runtime.NumCPU())
 	var wg sync.WaitGroup
@@ -47,17 +47,18 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 	}
 	columns := []struct {
 		name  string
-		value func(m *Metrics) float64
+		value func(r simRun) float64
 	}{
-		{"kills", func(m *Metrics) float64 { return float64(m.Kills.Load()) }},
-		{"exp(M)", func(m *Metrics) float64 { return float64(m.Exp.Load()) / 1e6 }},
-		{"attacks", func(m *Metrics) float64 { return float64(m.Attacks.Load()) }},
-		{"air", func(m *Metrics) float64 { return float64(m.AirStrikes.Load()) }},
-		{"touches", func(m *Metrics) float64 { return float64(m.Hits.Load()) }},
-		{"struck", func(m *Metrics) float64 { return float64(m.AttackHits.Load()) }},
-		{"potions", func(m *Metrics) float64 { return float64(m.Potions.Load()) }},
-		{"loots", func(m *Metrics) float64 { return float64(m.Loots.Load()) }},
-		{"deaths", func(m *Metrics) float64 { return float64(m.Deaths.Load()) }},
+		{"kills", func(r simRun) float64 { return float64(r.metrics.Kills.Load()) }},
+		{"exp(M)", func(r simRun) float64 { return float64(r.metrics.Exp.Load()) / 1e6 }},
+		{"attacks", func(r simRun) float64 { return float64(r.metrics.Attacks.Load()) }},
+		{"air", func(r simRun) float64 { return float64(r.metrics.AirStrikes.Load()) }},
+		{"touches", func(r simRun) float64 { return float64(r.metrics.Hits.Load()) }},
+		{"struck", func(r simRun) float64 { return float64(r.metrics.AttackHits.Load()) }},
+		{"potions", func(r simRun) float64 { return float64(r.metrics.Potions.Load()) }},
+		{"loots", func(r simRun) float64 { return float64(r.metrics.Loots.Load()) }},
+		{"deaths", func(r simRun) float64 { return float64(r.metrics.Deaths.Load()) }},
+		{"meso(k)", func(r simRun) float64 { return float64(r.earned) / 1e3 }},
 	}
 	header := "seed"
 	for _, c := range columns {
@@ -68,18 +69,18 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 		log.Printf("sim: profile %d (class %d, level %d, %s)", p, profile.Class, profile.Level, cfg.Sim.Tapes[p])
 		log.Printf("sim: %s", header)
 		group := runs[p*seeds : (p+1)*seeds]
-		for i, m := range group {
+		for i, r := range group {
 			row := fmt.Sprintf("%4d", cfg.Sim.Seeds[i])
 			for _, c := range columns {
-				row += fmt.Sprintf(" %8.1f", c.value(m))
+				row += fmt.Sprintf(" %8.1f", c.value(r))
 			}
 			log.Printf("sim: %s", row)
 		}
 		mean, se := "mean", "  se"
 		for _, c := range columns {
 			var sum, sq float64
-			for _, m := range group {
-				v := c.value(m)
+			for _, r := range group {
+				v := c.value(r)
 				sum += v
 				sq += v * v
 			}
@@ -100,11 +101,17 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 
 // simulate plays one run: the world makes the recorded character, and the bot then plays at the world's clock, its
 // ticks and the world's packets taken in time order on this goroutine, until the run's time is up or it dies.
-func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, seed uint64) (*Metrics, error) {
+// simRun is what one simulated run did: its metrics, and the meso it earned with its bag counted (wealth).
+type simRun struct {
+	metrics *Metrics
+	earned  int64
+}
+
+func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, seed uint64) (simRun, error) {
 	runID := fmt.Sprintf("sim%d-%d", p, seed)
 	b, err := bot.New(cfg, runID, 1)
 	if err != nil {
-		return nil, err
+		return simRun{}, err
 	}
 	me, _ := bot.New(cfg, runID, 1)
 	scratch, _ := bot.New(cfg, runID, 1)
@@ -130,9 +137,10 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	})
 	started := time.Now()
 	if err := w.Load(cfg.Sim.Tapes[p], scratch); err != nil {
-		return nil, err
+		return simRun{}, err
 	}
 	w.Every(tickInterval, a.tick)
+	opening := newWealth(b, resources)
 
 	end := simStart.Add(time.Duration(cfg.Sim.DurationSec) * time.Second)
 	for at := w.Now(); at.Before(end) && !w.Died(); {
@@ -144,5 +152,5 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	unanswered, uncast := w.Unanswered()
 	log.Printf("sim %s: %s of play in %s, died %v: %s", runID, w.Now().Sub(simStart), time.Since(started).Round(time.Millisecond), w.Died(), metrics)
 	log.Printf("sim %s: unanswered %v, uncast skills %v", runID, unanswered, uncast)
-	return metrics, nil
+	return simRun{metrics: metrics, earned: newWealth(b, resources).total() - opening.total()}, nil
 }

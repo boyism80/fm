@@ -129,6 +129,19 @@ func (a *BotActor) keeps(d bot.Drop) bool {
 	return tab == constant.InventoryTypeConsume && priced
 }
 
+// lootWorth is what a drop brings the bot: its meso, the price a shop pays for loot it sells, or what it pays for a
+// supply it drinks.
+func (a *BotActor) lootWorth(d bot.Drop) int64 {
+	if d.ItemID == 0 {
+		return int64(d.Meso)
+	}
+	tab := constant.InventoryType(d.ItemID / 1000000)
+	if a.sells(tab, d.ItemID) {
+		return int64(a.wz.Items[d.ItemID].SellPrice(1))
+	}
+	return int64(a.brain.world.prices[d.ItemID])
+}
+
 // sells reports whether the bot sells the item it carries in tab as loot: equipment it does not wear, etc items, and
 // use items it has no use for, neither a drink nor a scroll that moves it nor what its weapon shoots or a skill it has
 // uses up. A quest item, one the shops do not take, and one worth nothing stay.

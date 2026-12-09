@@ -80,8 +80,14 @@ func (bd *body) push(left bool, attack *wz.MobAttack, floor bool) (float64, floa
 
 // knocked starts the flight of a hit that landed, away from the mob to the left or right. The player may attack in
 // that flight; an order that aims attacks makes them.
+//
+// Power Stance holds the character where it stands: the client rolls rand%100 against the buff's prop, up to 100, and
+// a roll under it leaves no push (UserLocal_SetDamaged 0x7AE7A1).
 func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	a := bd.a
+	if stance, ok := a.b.Buff(constant.BuffFlagStance); ok && a.rng.IntN(100) < min(int(stance), 100) {
+		return
+	}
 	vx, vy := bd.push(left, attack, a.b.Foothold != 0)
 	if !a.b.Keeps(a.wz, vx, vy) {
 		a.metrics.add(&a.metrics.KnockFalls, 1)

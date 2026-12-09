@@ -20,17 +20,19 @@ import (
 func main() {
 	host, _ := os.Hostname()
 	var (
-		help    = flag.Bool("help", false, "Show help and example bot YAML layout")
-		mode    = flag.String("mode", "integration", "Run mode: integration, master, agent, load or sim")
-		cfgPath = flag.String("config", "config/bot.yaml", "Path to bot YAML (default: config/bot.yaml)")
-		filter  = flag.String("filter", "", "Run suites whose name contains this substring")
-		seats   = flag.Int("seats", -1, "Override config seats when >= 0")
-		junit   = flag.String("junit", "", "Write JUnit XML to this path")
-		listen  = flag.String("listen", "127.0.0.1:8090", "Master: dashboard and agent address")
-		runs    = flag.String("runs", "out/runs", "Master: run history directory")
-		token   = flag.String("token", "", "Master and agent: agent token; without one the master takes only local agents")
-		master  = flag.String("master", "ws://127.0.0.1:8090", "Agent and load: master address; a load run lists its bots on its dashboard")
-		name    = flag.String("name", host, "Agent: name shown on the dashboard")
+		help     = flag.Bool("help", false, "Show help and example bot YAML layout")
+		mode     = flag.String("mode", "integration", "Run mode: integration, master, agent, load, sim, outfit or study")
+		cfgPath  = flag.String("config", "config/bot.yaml", "Path to bot YAML (default: config/bot.yaml)")
+		filter   = flag.String("filter", "", "Run suites whose name contains this substring")
+		seats    = flag.Int("seats", -1, "Override config seats when >= 0")
+		junit    = flag.String("junit", "", "Write JUnit XML to this path")
+		listen   = flag.String("listen", "127.0.0.1:8090", "Master: dashboard and agent address")
+		runs     = flag.String("runs", "out/runs", "Master: run history directory")
+		token    = flag.String("token", "", "Master and agent: agent token; without one the master takes only local agents")
+		master   = flag.String("master", "ws://127.0.0.1:8090", "Agent and load: master address; a load run lists its bots on its dashboard")
+		name     = flag.String("name", host, "Agent: name shown on the dashboard")
+		tapes    = flag.String("tapes", "", "Study: comma-separated tapes of players' hunts (the game server's /사냥시작)")
+		botTapes = flag.String("bot-tapes", "", "Study: comma-separated tapes of load bots' hunts (load.record), read beside -tapes")
 	)
 	flag.Parse()
 
@@ -98,8 +100,12 @@ wz_path: "resources/wz"
 		os.Exit(runLoad(cfg, *master, *token))
 	case "sim":
 		os.Exit(runSim(cfg))
+	case "outfit":
+		os.Exit(runOutfit(cfg))
+	case "study":
+		os.Exit(runStudy(cfg, *tapes, *botTapes))
 	default:
-		log.Printf("unknown mode %q (want integration, master, agent, load or sim)", *mode)
+		log.Printf("unknown mode %q (want integration, master, agent, load, sim, outfit or study)", *mode)
 		os.Exit(2)
 	}
 }
@@ -157,6 +163,46 @@ func runSim(cfg *config.Bot) int {
 	}
 	if err := load.RunSim(cfg, resources, brain); err != nil {
 		log.Printf("sim: %v", err)
+		return 2
+	}
+	return 0
+}
+
+func runOutfit(cfg *config.Bot) int {
+	resources := loadWz(cfg)
+	if resources == nil {
+		return 2
+	}
+	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates))
+	if err != nil {
+		log.Printf("outfit: brain: %v", err)
+		return 2
+	}
+	if err := load.Outfit(cfg, resources, brain); err != nil {
+		log.Printf("outfit: %v", err)
+		return 2
+	}
+	return 0
+}
+
+func runStudy(cfg *config.Bot, tapes, botTapes string) int {
+	var players, bots []string
+	if tapes != "" {
+		players = strings.Split(tapes, ",")
+	}
+	if botTapes != "" {
+		bots = strings.Split(botTapes, ",")
+	}
+	if len(players)+len(bots) == 0 {
+		log.Printf("study: -tapes and -bot-tapes are empty")
+		return 2
+	}
+	resources := loadWz(cfg)
+	if resources == nil {
+		return 2
+	}
+	if err := load.StudyTapes(cfg, resources, players, bots, os.Stdout); err != nil {
+		log.Printf("study: %v", err)
 		return 2
 	}
 	return 0

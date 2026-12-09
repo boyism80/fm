@@ -128,7 +128,7 @@ end
 
 -- How much of its forecasts ground g yields (g.yield), and what the bot spends a second there (returned): what it found
 -- there once it hunted g for LEARNED seconds (g.learned), else what its mobs yielded on the grounds it learned (Go's
--- mobs_yielded), its forecast as it is for mobs it has not met.
+-- mobs_yielded), and for mobs it has not met what all its grounds yielded together.
 local function learn(g)
     local ratio, seconds, spend = yielded(g.map)
     g.learned = seconds >= LEARNED
@@ -139,8 +139,8 @@ local function learn(g)
     return spend
 end
 
--- What the bot earns a second on ground g, how many mobs a crowd there holds, the HP and MP it spends, and the meso its
--- kills drop a second (Go's forecast), at the seconds of hunting a point of HP and of MP costs it there, which the hunt
+-- What the bot earns a second on ground g, how many mobs a crowd there holds, the HP and MP it spends, the meso its
+-- stars, bullets or arrows cost and the meso its kills drop a second (Go's forecast), at the seconds of hunting a point of HP and of MP costs it there, which the hunt
 -- prices its spots and attacks by and the shopping its potions. A point costs the more, the more the bot spends there
 -- past what its kills drop (travel.drink): the first forecast, at the price of the potions alone, tells what it spends,
 -- and the second is at the price that spend sets. A ground whose town sells no potion for HP or MP earns nothing: the
@@ -149,9 +149,10 @@ end
 -- second (yielded): the forecast does not see all a hunt meets, and the bot goes by what it found there, as a player
 -- does. What it picked up there says little: most of what a kill there is worth is gear that drops once in a thousand
 -- kills, which minutes of hunting miss or hit. A ground it has not learned it takes at its forecast held to what its
--- mobs yielded elsewhere: how far the forecast misses on one ground says little of another but for the mobs they share,
--- which hit as hard and throw the bot as far on both, so the bot tries a ground its forecast rates higher than what it
--- found where it hunted, as a player tries a few before it settles, and passes over one whose mobs it found harder.
+-- mobs yielded elsewhere, which hit as hard and throw the bot as far on every ground they keep, and to what all its
+-- grounds yielded for mobs it has not met: the bot tries a ground its forecast rates higher than what it found where it
+-- hunted by more than the forecast misses, as a player tries a few before it settles, and passes over one whose mobs
+-- it found harder.
 local function forecast_ground(s, g)
     g.rate, g.targets, g.hp_use, g.mp_use, g.spend, g.income = 0, 0, 0, 0, 0, 0
     local spend = learn(g)
@@ -164,8 +165,8 @@ local function forecast_ground(s, g)
             return
         end
         g.hp_time, g.mp_time = hp_time, mp_time
-        g.rate, g.targets, g.hp_use, g.mp_use, g.income = forecast(g.map, hp_time, mp_time)
-        g.spend = g.hp_use * hp.per + g.mp_use * mp.per
+        g.rate, g.targets, g.hp_use, g.mp_use, g.ammo, g.income = forecast(g.map, hp_time, mp_time)
+        g.spend = g.hp_use * hp.per + g.mp_use * mp.per + g.ammo
         g.income = g.income * g.yield
         if g.learned then
             g.spend = spend

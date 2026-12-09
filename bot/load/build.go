@@ -65,9 +65,15 @@ var (
 		constant.SkillElementAmplificationCygnus}
 	partners = []constant.SkillID{constant.SkillShadowPartner, constant.SkillShadowPartnerCygnus}
 	expBuffs = []constant.SkillID{constant.SkillHolySymbol}
+	stances  = []constant.SkillID{constant.SkillStance, constant.SkillStance1221002, constant.SkillStance1321002}
 	blinks   = []constant.SkillID{constant.SkillTeleport, constant.SkillTeleport2201002, constant.SkillTeleport2301001,
 		constant.SkillFlashJump, constant.SkillFlashJumpCygnus}
 )
+
+// knockShare is the share of a hunt the character spends flying from the blows that push it, and climbing back where
+// one throws it off its floor: about an eighth on the live runs of every class (ledger fall, 13% on all77-r0).
+// Power Stance keeps its prop of them from pushing it.
+const knockShare = 0.12
 
 // blinkSpeed is the speed a blink is worth.
 const blinkSpeed = 40
@@ -279,8 +285,8 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 	weapon := p.weapons[0]
 	swing := huntSwing.Seconds()
 	speed, pad, mad, stat, partner, amp, charge, expUp, move := 0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0
-	casting := 0.0
-	mastery := 0.1
+	casting, stance := 0.0, 0.0
+	mastery, expert, boost := 0.1, 0.0, 0.0
 	critChance, critPercent := 0.0, 100.0
 	gather := false
 	for id, lv := range levels {
@@ -302,8 +308,14 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		// passive or not.
 		switch {
 		case slices.Contains(weaponMastery[weapon], id) && d.Mastery > 0:
-			mastery = float64(10+5*d.Mastery) / 100
+			mastery = max(mastery, float64(10+5*d.Mastery)/100)
 			continue
+		case id == weaponExperts[weapon] && d.Mastery > 0:
+			expert = float64(10+5*d.Mastery) / 100
+			pad += float64(d.X)
+			continue
+		case id == masteryBoosts[weapon]:
+			boost = float64(5*d.Mastery) / 100
 		case slices.Contains(criticalPassives[weapon], id):
 			critChance, critPercent = float64(d.Prop), float64(d.Damage)
 			continue
@@ -334,6 +346,8 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			partner = float64(d.Y) * uptime
 		case slices.Contains(expBuffs, constant.SkillID(id)):
 			expUp = float64(d.X) * uptime
+		case slices.Contains(stances, constant.SkillID(id)):
+			stance = float64(min(d.Prop, 100)) / 100 * uptime
 		case sk.GivesState() && d.Damage > 100 && d.Prop == 0:
 			charge = max(charge, 1+float64(d.Damage-100)/100*uptime)
 		case d.PAD > 0 || d.MAD > 0 || d.Speed > 0:
@@ -348,6 +362,10 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		}
 	}
 	swing *= float64(16+speed) / 16
+	if expert > 0 {
+		mastery = expert
+	}
+	mastery += boost
 
 	physical := (1 + mastery) / 2 * (1 + critChance/100*(critPercent-100)/100) * (1 + pad/float64(20+p.level)) * charge
 	magical := (1 + mad/float64(20+5*p.level)) * amp
@@ -424,6 +442,6 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 	if gather {
 		walk /= gatherFactor
 	}
-	hunting := (1 - min(casting, 0.5)) / (1 - walk + walk*100/(100+move))
+	hunting := (1 - min(casting, 0.5)) / (1 - walk + walk*100/(100+move)) * (1 - knockShare*(1-stance)) / (1 - knockShare)
 	return rate * statFactor * hunting * (1 + expUp/100)
 }

@@ -1,6 +1,7 @@
 package load
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -39,6 +40,8 @@ type mate struct {
 	invited  time.Time
 	ready    bool
 	finished bool
+	// power is the exp a second the mate's last forecast of each ground found it earns there alone.
+	power map[uint32]float64
 }
 
 // rally is a call to stand near the caster in its map until it casts its party buff.
@@ -76,6 +79,41 @@ func (a *BotActor) publish() {
 	if a.b.MaxHP > 0 {
 		m.hp = float64(a.b.HP) / float64(a.b.MaxHP)
 	}
+}
+
+// tellPower lets the crew know the exp a second the bot earns hunting ground id alone, by its forecast there.
+func (a *BotActor) tellPower(id uint32, rate float64) {
+	c := a.crew
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m := c.mates[a.member]
+	if m == nil {
+		m = &mate{name: a.b.Name}
+		c.mates[a.member] = m
+	}
+	if m.power == nil {
+		m.power = make(map[uint32]float64)
+	}
+	m.power[id] = rate
+}
+
+// powers is the exp a second each member of the crew earns hunting ground id alone, the same for all while one of
+// them has not forecast it.
+func (c *crew) powers(id uint32) []float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]float64, c.size)
+	for i := range out {
+		m := c.mates[i]
+		if m == nil || m.power[id] <= 0 {
+			return slices.Repeat([]float64{1}, c.size)
+		}
+		out[i] = m.power[id]
+	}
+	return out
 }
 
 func (a *BotActor) formParty() {

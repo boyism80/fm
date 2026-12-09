@@ -25,7 +25,6 @@ field.act = function(s)
         log("ground " .. g.map .. " empty")
     end
     memory.start_trip(s)
-    local lo, hi = zone(g.map, s.party_index, s.party_size)
     local limits = { hp = bag.band(s, "hp").low, free_slots = 2 }
     if bag.drinks(s, "mp") > 0 then
         limits.mp = bag.band(s, "mp").low
@@ -39,8 +38,6 @@ field.act = function(s)
         skills = skills.attacks(s, g),
         mp_time = g.mp_time,
         hp_time = g.hp_time,
-        pace = g.rate / g.yield,
-        zone = { lo, hi },
         ["until"] = limits,
     }, "hunt"
 end
