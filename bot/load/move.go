@@ -99,16 +99,17 @@ func (e *moveExec) tick(a *BotActor) status {
 		// The route climbs no rope and walks no floor where a mob would strike the character off it, and a mob that
 		// came at one since the route was planned does too: the walk finds its way again around it before it goes
 		// there, once, since the route found then is the one left. A character in the air flies on as it jumped,
-		// so the walk finds its way again only where it stands or holds a rope.
-		if moves {
-			if !e.holds(a) || !rerouted && a.b.Foothold != 0 && a.b.Exposed(a.wz, move, a.mobs.fire()) {
-				rerouted = true
-				e.routed, e.packets, e.next = false, nil, 0
-				if !e.prepare(a) {
-					return failWith("NO_ROUTE")
-				}
-				continue
+		// so the walk finds its way again only where it stands or holds a rope. An attack planned on the MP the bot
+		// had then that the MP left no longer pays, a hit having taken it since, makes it find its way again as well.
+		exposed := moves && !rerouted && a.b.Foothold != 0 && a.b.Exposed(a.wz, move, a.mobs.fire())
+		unpaid := !moves && !rerouted && e.strikes != nil && !e.strikes.pays(pkt)
+		if moves && !e.holds(a) || exposed || unpaid {
+			rerouted = true
+			e.routed, e.packets, e.next = false, nil, 0
+			if !e.prepare(a) {
+				return failWith("NO_ROUTE")
 			}
+			continue
 		}
 		e.next++
 		if err := a.b.Send(pkt); err != nil {

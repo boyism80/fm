@@ -46,6 +46,8 @@ type huntExec struct {
 	walk      *moveExec
 	walkGoal  types.Point[int16]
 	nextSwing time.Time
+	// low is whether HP or MP was under its ratio when the hunt last looked.
+	low bool
 	// final is the Final Attack the last skill rolled and when it goes.
 	final     uint32
 	finalAt   time.Time
@@ -98,6 +100,14 @@ func (e *huntExec) tick(a *BotActor) status {
 			return st
 		}
 	}
+	// HP or MP falling under its ratio asks the brain again while the hunt goes on, in a spell's action too, as the
+	// client drinks whatever the character does (Action.anytime).
+	b := a.b
+	low := b.MaxHP > 0 && float64(b.HP)/float64(b.MaxHP) < e.act.Until["hp"] || b.MaxMP > 0 && float64(b.MP)/float64(b.MaxMP) < e.act.Until["mp"]
+	if low && !e.low {
+		a.event("low")
+	}
+	e.low = low
 	if a.now.Before(e.nextSwing) || a.now.Before(a.acting) {
 		return status{kind: running}
 	}
@@ -210,14 +220,8 @@ func (e *huntExec) tick(a *BotActor) status {
 	return status{kind: running}
 }
 
-// limits ends the hunt when one of the brain's thresholds is crossed: projectiles, free slots. HP or MP under its
-// ratio asks the brain again while the hunt goes on, as the client drinks whatever the character does
-// (Action.anytime).
+// limits ends the hunt when one of the brain's thresholds is crossed: projectiles, free slots.
 func (e *huntExec) limits(a *BotActor) (status, bool) {
-	b := a.b
-	if b.MaxHP > 0 && float64(b.HP)/float64(b.MaxHP) < e.act.Until["hp"] || b.MaxMP > 0 && float64(b.MP)/float64(b.MaxMP) < e.act.Until["mp"] {
-		a.event("low")
-	}
 	if v, ok := e.act.Until["projectiles"]; ok && float64(a.projectiles()) < v {
 		return status{kind: done}, true
 	}

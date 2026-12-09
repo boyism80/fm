@@ -284,6 +284,13 @@ func (s *striker) strike(at types.Point[int16], left, air bool) (bot.Outbound, t
 	return pkt, st.delay, true
 }
 
+// pays reports whether the bot's MP still pays a planned attack beside the share Magic Guard keeps (BotActor.spare):
+// the walk planned its attacks on the MP it had then, and a hit since may have taken that MP. Another packet it pays.
+func (s *striker) pays(pkt bot.Outbound) bool {
+	st := s.planned[pkt]
+	return st == nil || s.a.spare() >= st.mp
+}
+
 // sent notes a planned attack the walk sent; another packet it leaves alone.
 func (s *striker) sent(pkt bot.Outbound) {
 	if st := s.planned[pkt]; st != nil {
