@@ -37,12 +37,9 @@ var huntCrowds = []struct {
 	share   float64
 }{{0.5, 0.3}, {1, 0.4}, {2, 0.3}}
 
-// The width an attack strikes across when its data gives no box: a melee swing's reach, and how far a shot flies
+// meleeWidth is the width a melee swing strikes across when its data gives no box; a shot strikes as far as it flies
 // (shootRanges).
-const (
-	meleeWidth = 100
-	shotWidth  = 350
-)
+const meleeWidth = 100
 
 // huntSwing is how long a swing of a weapon of normal speed takes (swingO1, 800 ms at speed 6).
 const huntSwing = 800 * time.Millisecond
@@ -286,6 +283,7 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 	swing := huntSwing.Seconds()
 	speed, pad, mad, stat, partner, amp, charge, expUp, move := 0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0
 	casting, stance := 0.0, 0.0
+	reach := shootRanges[weapon].base
 	mastery, expert, boost := 0.1, 0.0, 0.0
 	critChance, critPercent := 0.0, 100.0
 	gather := false
@@ -303,6 +301,9 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		}
 		if slices.Contains(blinks, constant.SkillID(id)) {
 			move += blinkSpeed
+		}
+		if slices.Contains(shootRanges[weapon].passives, id) {
+			reach += int(d.Range)
 		}
 		// The masteries, critical passives and amplifiers work as they are learned, whether their data marks them
 		// passive or not.
@@ -348,6 +349,8 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			expUp = float64(d.X) * uptime
 		case slices.Contains(stances, constant.SkillID(id)):
 			stance = float64(min(d.Prop, 100)) / 100 * uptime
+		case slices.Contains(combos, constant.SkillID(id)):
+			charge = max(charge, 1+(p.orbPercent(levels, id, lv)/100-1)*uptime)
 		case sk.GivesState() && d.Damage > 100 && d.Prop == 0:
 			charge = max(charge, 1+float64(d.Damage-100)/100*uptime)
 		case d.PAD > 0 || d.MAD > 0 || d.Speed > 0:
@@ -417,7 +420,7 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			case d.Range > 0:
 				width = int32(d.Range)
 			case sk.Projectile:
-				width = shotWidth
+				width = int32(reach)
 			default:
 				width = meleeWidth
 			}
@@ -442,6 +445,38 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 	if gather {
 		walk /= gatherFactor
 	}
+	// A shooter walks to where its shot reaches the next mob, so the longer the shot, the less of the hunt it walks.
+	if base := shootRanges[weapon].base; base > 0 {
+		walk *= float64(base) / float64(reach)
+	}
 	hunting := (1 - min(casting, 0.5)) / (1 - walk + walk*100/(100+move)) * (1 - knockShare*(1-stance)) / (1 - knockShare)
 	return rate * statFactor * hunting * (1 + expUp/100)
+}
+
+// combos are the Combo Attacks, whose orbs raise every attack (skillPlan.orbPercent).
+var combos = []constant.SkillID{constant.SkillComboAttack, constant.SkillComboAttackCygnus}
+
+// orbPercent is the damage percent the orbs of Combo Attack id at level lv give an attack, the mean over a round
+// from one orb to the most it holds, as the bot spends them all on a finisher and gathers them again (combo.spends):
+// Advanced Combo raises the most and, once Combo Attack is at its cap, the percent (BotActor.combo).
+func (p *skillPlan) orbPercent(levels map[uint32]int, id uint32, lv int) float64 {
+	advanced, capLevel := constant.SkillAdvancedCombo, 30
+	if constant.SkillID(id) == constant.SkillComboAttackCygnus {
+		advanced, capLevel = constant.SkillAdvancedComboCygnus, 20
+	}
+	data := p.wz.Skills[id].LevelData[lv]
+	most := data.X
+	if sk := p.wz.Skills[uint32(advanced)]; sk != nil && levels[uint32(advanced)] > 0 {
+		if adv := sk.LevelData[levels[uint32(advanced)]]; adv != nil {
+			most = adv.X
+			if lv >= capLevel {
+				data = adv
+			}
+		}
+	}
+	sum := 0.0
+	for orbs := 1; orbs <= most; orbs++ {
+		sum += data.ComboPercent(lv, orbs, false)
+	}
+	return sum / float64(max(most, 1))
 }
