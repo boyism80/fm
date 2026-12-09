@@ -66,7 +66,7 @@ func (l *looter) tick() {
 	}
 	for oid, d := range a.b.Drops {
 		try := l.tries[oid]
-		if d.Owner != a.b.CharID || !l.reaches(me, d.Position) || a.blocked(dropKey(oid)) || try.n > 0 && a.now.Sub(try.last) < lootRetry {
+		if !a.mayLoot(d) || !l.reaches(me, d.Position) || a.blocked(dropKey(oid)) || try.n > 0 && a.now.Sub(try.last) < lootRetry {
 			continue
 		}
 		if try.n >= lootTries {

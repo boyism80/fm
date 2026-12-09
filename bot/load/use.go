@@ -70,12 +70,14 @@ func (e *useExec) tick(a *BotActor) status {
 func (e *useExec) receive(*BotActor, any) {}
 func (e *useExec) stop(*BotActor)         {}
 
-// castExec casts a buff on the bot (and the party in reach) and holds for the skill's action like the client.
+// castExec casts a buff on the bot (and the party in reach), or a skill that gives none such as a party heal, and
+// holds for the skill's action like the client. The server answers a buff with the buff, and a skill without one
+// with the stats that free the client's next request.
 type castExec struct {
-	skill  uint32
-	sentAt time.Time
-	until  time.Time
-	buffed bool
+	skill    uint32
+	sentAt   time.Time
+	until    time.Time
+	answered bool
 }
 
 func newCastExec(a *BotActor, skill uint32) *castExec {
@@ -87,7 +89,7 @@ func (e *castExec) tick(a *BotActor) status {
 		if a.now.Before(e.until) {
 			return status{kind: running}
 		}
-		if !e.buffed {
+		if !e.answered {
 			return failWith("NO_BUFF")
 		}
 		return status{kind: done}
@@ -113,9 +115,13 @@ func (e *castExec) tick(a *BotActor) status {
 }
 
 func (e *castExec) receive(a *BotActor, pkt any) {
-	switch pkt.(type) {
+	switch p := pkt.(type) {
 	case *response.UpdateSelfBuff, *response.UpdateSelfRidding:
-		e.buffed = true
+		e.answered = true
+	case *response.UpdateStats:
+		if d := a.skill(e.skill); p.UnlockAction && d != nil && d.Time == 0 {
+			e.answered = true
+		}
 	}
 }
 

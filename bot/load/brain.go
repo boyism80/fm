@@ -191,7 +191,7 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 6
 	}))
 	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LNumber(a.ceiling(uint32(L.CheckInt(1)))))
+		L.Push(lua.LNumber(a.ceiling(uint32(L.CheckInt(1)), nil)))
 		return 1
 	}))
 	L.SetGlobal("yielded", L.NewFunction(func(L *lua.LState) int {
@@ -417,6 +417,10 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	t.RawSetString("party", lua.LBool(sk.PartyArea))
 	t.RawSetString("elem", lua.LString(sk.ElemAttr))
 	t.RawSetString("refusal", lua.LString(a.refusal(id, int(a.b.MP))))
+	if mends := a.mends(id); mends > 0 {
+		t.RawSetString("mends", lua.LNumber(mends))
+		t.RawSetString("seconds", lua.LNumber(strikeTime(id, a.meanDelay(id, a.stats())).Seconds()))
+	}
 	return t
 }
 

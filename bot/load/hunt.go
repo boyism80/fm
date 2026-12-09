@@ -41,8 +41,8 @@ var (
 type huntExec struct {
 	act   *Action
 	mapID uint32
-	// zone is the part of the map the bot hunts in its party (World.zone), nil for all of it.
-	zone      []zonePart
+	// zone is the part of the map the bot hunts in its party (BotActor.zone), nil for all of it.
+	zone      zone
 	walk      *moveExec
 	walkGoal  types.Point[int16]
 	nextSwing time.Time
@@ -61,7 +61,7 @@ type huntExec struct {
 func newHuntExec(a *BotActor, act *Action) *huntExec {
 	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now}
 	if a.crew != nil {
-		e.zone = a.brain.world.zone(a.b.Map, a.member, a.crew.powers(a.b.Map))
+		e.zone = a.zone(act)
 	}
 	if m := a.wz.Maps[a.b.Map]; m != nil {
 		for _, sp := range m.MobSpawns {
@@ -76,11 +76,7 @@ func newHuntExec(a *BotActor, act *Action) *huntExec {
 
 // inZone reports whether pos lies in the bot's part of the map: over one of its floors, between its ends.
 func (e *huntExec) inZone(a *BotActor, pos types.Point[int16]) bool {
-	if e.zone == nil {
-		return true
-	}
-	l := lanes.find(a.wz.Maps[e.mapID], pos)
-	return slices.ContainsFunc(e.zone, func(p zonePart) bool { return p.lanes[l] && pos.X >= p.lo && pos.X <= p.hi })
+	return e.zone.holds(a.wz.Maps[e.mapID], pos)
 }
 
 // idle reports whether the character stands still between swings, when the client regenerates.
@@ -1198,7 +1194,7 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, 
 	}
 	var list []loot
 	for oid, d := range a.b.Drops {
-		if d.Owner != a.b.CharID || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
+		if !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
 			continue
 		}
 		earn := math.Inf(1)

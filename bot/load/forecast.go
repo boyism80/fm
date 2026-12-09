@@ -52,7 +52,7 @@ func (a *BotActor) dropWorth(d wz.Drop) float64 {
 
 // crowds are the mobs the spawn points of map m keep, as many at each as it refills to, and where on its floor the
 // bot may stand to strike each: a map that keeps fewer than its points hold (MobLimit) keeps each by that share.
-func (a *BotActor) crowds(m *wz.Map) []*crowd {
+func (a *BotActor) crowds(m *wz.Map, z zone) []*crowd {
 	var crowds []*crowd
 	capacity := 0.0
 	worths := make(map[uint32]float64)
@@ -78,6 +78,11 @@ func (a *BotActor) crowds(m *wz.Map) []*crowd {
 			}
 			worths[sp.ID] = meso
 		}
+		capacity += full
+		// A party member's zone keeps the spawn points in it, the map's mob limit still shared by all.
+		if !z.holds(m, sp.Position) {
+			continue
+		}
 		c := &crowd{pos: sp.Position, floor: floor, mob: mob, body: mob.BodyAt(sp.Position, false), full: full, meso: meso}
 		for _, off := range forecastOffsets {
 			x := min(max(float64(c.pos.X)+float64(off), floor.left), floor.right)
@@ -85,7 +90,6 @@ func (a *BotActor) crowds(m *wz.Map) []*crowd {
 			c.stands = append(c.stands, types.Point[int16]{X: int16(x), Y: int16(y)})
 		}
 		crowds = append(crowds, c)
-		capacity += full
 	}
 	if limit := float64(m.MobLimit); limit > 0 && capacity > limit {
 		for _, c := range crowds {
@@ -95,9 +99,9 @@ func (a *BotActor) crowds(m *wz.Map) []*crowd {
 	return crowds
 }
 
-// ceiling is the most exp a second forecast can find on map id: every mob the map keeps, killed each time the map
-// refills them, which a lap that ends sooner waits for.
-func (a *BotActor) ceiling(id uint32) float64 {
+// ceiling is the most exp a second forecast can find on map id, within zone z of it (all of it for nil): every mob
+// the map keeps, killed each time the map refills them, which a lap that ends sooner waits for.
+func (a *BotActor) ceiling(id uint32, z zone) float64 {
 	m := a.wz.Maps[id]
 	if m == nil {
 		return 0
@@ -107,7 +111,7 @@ func (a *BotActor) ceiling(id uint32) float64 {
 		return math.Inf(1)
 	}
 	exp := 0.0
-	for _, c := range a.crowds(m) {
+	for _, c := range a.crowds(m, z) {
 		exp += c.full * float64(c.mob.EXP)
 	}
 	return exp / interval
@@ -190,13 +194,27 @@ func (a *BotActor) mobsYielded(id uint32, learned float64) float64 {
 // ledger the exp a second the bot earns there with nothing priced (ledger.promises), against which its hunting there is
 // held.
 func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) (rate, targets, hpUse, mpUse, ammo, income float64) {
+	l := a.lap(id, hpTime, mpTime, nil)
+	a.ledger.promises(id, l.pace*a.brain.world.rates.Exp)
+	return l.rate, l.targets, l.hpUse, l.mpUse, l.ammo, l.income
+}
+
+// lapped is what a lap of a map (BotActor.lap) earns: the exp a second with the MP and HP priced (rate) and with
+// nothing priced (pace), the mobs a strike hits, the HP, MP, projectiles and meso a second, and the seconds the HP it
+// spends is priced at an exp (hpPrice), which a healer beside it takes off.
+type lapped struct {
+	rate, pace, targets, hpUse, mpUse, ammo, income, seconds, hpPrice float64
+}
+
+// lap is the forecast of the bot's best lap of map id, within zone z of it (all of it for nil).
+func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 	m := a.wz.Maps[id]
 	if m == nil {
-		return 0, 0, 0, 0, 0, 0
+		return lapped{}
 	}
-	crowds := a.crowds(m)
+	crowds := a.crowds(m, z)
 	if len(crowds) == 0 {
-		return 0, 0, 0, 0, 0, 0
+		return lapped{}
 	}
 
 	// A hunting bot keeps its Shadow Partner out (skills.BUFFS; its kit carries the rocks it takes), so a ground is
@@ -375,9 +393,6 @@ func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) (rate, targets, h
 	// take more than they give. A map that brings back only a share of the mobs it lacks each interval
 	// (Map.TickMobSpawns) holds on a lap what came back of its crowds since the last lap emptied them: the longer the
 	// lap, the fuller it finds them, and a lap over crowds that full takes its walks and a share of its strikes.
-	type lapped struct {
-		rate, pace, targets, hpUse, mpUse, ammo, income, seconds float64
-	}
 	div := float64(m.MobSpawnQuotaDivisor)
 	// closed is the lap that turns back after the crowds it struck so far: the exp, meso, the priced and the plain
 	// seconds of their strikes, the HP and MP they spend, and the walks.
@@ -390,8 +405,12 @@ func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) (rate, targets, h
 		}
 		seconds := math.Max(share*stood+walked, interval)
 		spent := math.Max(share*took+walked, interval)
-		return lapped{rate: share * exp / spent, pace: share * exp / seconds, targets: targets, hpUse: share * hpUsed / seconds,
+		l := lapped{rate: share * exp / spent, pace: share * exp / seconds, targets: targets, hpUse: share * hpUsed / seconds,
 			mpUse: share * mpUsed / seconds, ammo: share * ammo / seconds, income: share * meso / seconds, seconds: seconds}
+		if exp > 0 {
+			l.hpPrice = hpUsed * hpTime / exp
+		}
+		return l
 	}
 	lap := func() lapped {
 		for _, c := range crowds {
@@ -468,8 +487,5 @@ func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) (rate, targets, h
 		}
 		return best
 	}
-	l := lap()
-	a.ledger.promises(id, l.pace*a.brain.world.rates.Exp)
-	a.tellPower(id, l.rate)
-	return l.rate, l.targets, l.hpUse, l.mpUse, l.ammo, l.income
+	return lap()
 }

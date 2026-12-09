@@ -17,7 +17,24 @@ local function keep_summons(s)
     end
 end
 
-local field = { name = "field", reflexes = { keep_summons } }
+-- Heal the party when the HP it gives back to the bot and the mates in its area, at the ground's price of HP, is worth
+-- more than the cast: its MP at the price of MP and the seconds of hunting its action takes.
+local function mend(s)
+    if s.party == nil or s.skills[skills.HEAL] == nil then
+        return
+    end
+    local sk = skill(skills.HEAL)
+    local cast = { kind = "cast", skill = skills.HEAL }
+    if sk == nil or sk.mends == nil or sk.refusal ~= "" or blocked(cast) then
+        return
+    end
+    local g = hunt.ground
+    if sk.mends * g.hp_time > sk.seconds + sk.mp * g.mp_time then
+        return cast, "mend"
+    end
+end
+
+local field = { name = "field", reflexes = { mend, keep_summons } }
 
 field.act = function(s)
     local g = hunt.ground

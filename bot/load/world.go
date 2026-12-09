@@ -752,18 +752,28 @@ type zonePart struct {
 	lo, hi int16
 }
 
+// zone is the part of a map a party member hunts, nil for all of it.
+type zone []zonePart
+
+// holds reports whether pos on map m lies in the zone: over one of its floors, between its ends.
+func (z zone) holds(m *wz.Map, pos types.Point[int16]) bool {
+	if z == nil {
+		return true
+	}
+	l := lanes.find(m, pos)
+	return slices.ContainsFunc(z, func(p zonePart) bool { return p.lanes[l] && pos.X >= p.lo && pos.X <= p.hi })
+}
+
 // floorGap is how far apart two lanes may lie, up or down and across, and still be one floor that one hunter keeps
 // to: a step or a jump between them.
 const floorGap = 100
 
-// zone is the part of a map the i-th party member hunts, nil for the whole map; powers are what each member earns a
-// second hunting the map (crew.powers). The map comes apart by its floors, as a party spreads over a tiered ground
-// (Blue Wyvern nest's three tiers, one member each) where one hunter would ride the ropes from tier to tier: each
-// member keeps its floors and hunts them as flat ground. More members than floors share the floors that hold the most
-// spawn points, each floor cut across into parts that hold about as many; fewer split the floors from top to bottom
-// into runs that hold about as many. The strongest member takes the piece of the most spawn points.
-func (w *World) zone(mapID uint32, i int, powers []float64) []zonePart {
-	n := len(powers)
+// pieces are the parts of a map that n party members hunt, one each, nil for a map one hunts whole. The map comes
+// apart by its floors, as a party spreads over a tiered ground (Blue Wyvern nest's three tiers, one member each) where
+// one hunter would ride the ropes from tier to tier: each member keeps its floors and hunts them as flat ground. A
+// floor past a member's even share of the spawn points is cut across, more members than parts cut the floors that
+// hold the most spawn points a part further, and the parts go from top to bottom in runs that hold about as many.
+func (w *World) pieces(mapID uint32, n int) []zone {
 	m := w.wz.Maps[mapID]
 	if m == nil || n <= 1 {
 		return nil
@@ -817,100 +827,92 @@ func (w *World) zone(mapID uint32, i int, powers []float64) []zonePart {
 	}
 	slices.SortFunc(floors, func(p, q *floor) int { return cmp.Or(cmp.Compare(p.y, q.y), cmp.Compare(p.lo, q.lo)) })
 
-	// The pieces the members take, as many as there are members, each with the spawn points it holds.
-	type piece struct {
-		parts  []zonePart
+	// How many parts each floor is cut across into. A floor that holds more than a member's even share is cut into
+	// parts of about that share, so no member is left with a whole crowded floor while the others wait on small ones.
+	// Members past the parts then go one at a time to the floor with the most spawn points a part.
+	share := make([]int, len(floors))
+	total := 0
+	for _, f := range floors {
+		total += len(f.xs)
+	}
+	even := (total + n - 1) / n
+	parts := 0
+	for k, f := range floors {
+		share[k] = (len(f.xs) + even - 1) / even
+		parts += share[k]
+	}
+	for range n - parts {
+		best := 0
+		for k, f := range floors {
+			if len(f.xs)*share[best] > len(floors[best].xs)*share[k] {
+				best = k
+			}
+		}
+		share[best]++
+	}
+
+	// The parts from top to bottom, each floor's from left to right, with the spawn points each holds.
+	type unit struct {
+		part   zonePart
 		spawns int
 	}
-	var pieces []piece
-	if len(floors) <= n {
-		// Each floor takes a member, and the rest go one at a time to the floor with the most spawn points a member;
-		// a floor of more members is cut across into parts that hold about as many.
-		share := make([]int, len(floors))
-		for k := range share {
-			share[k] = 1
-		}
-		for range n - len(floors) {
-			best := 0
-			for k, f := range floors {
-				if len(f.xs)*share[best] > len(floors[best].xs)*share[k] {
-					best = k
-				}
+	var units []unit
+	for k, f := range floors {
+		xs := slices.Sorted(slices.Values(f.xs))
+		for part := range share[k] {
+			from, to := len(xs)*part/share[k], len(xs)*(part+1)/share[k]
+			lo, hi := int16(-32768), int16(32767)
+			if part > 0 {
+				lo = (xs[from-1] + xs[from]) / 2
 			}
-			share[best]++
-		}
-		for k, f := range floors {
-			xs := slices.Sorted(slices.Values(f.xs))
-			for part := range share[k] {
-				from, to := len(xs)*part/share[k], len(xs)*(part+1)/share[k]
-				lo, hi := int16(-32768), int16(32767)
-				if part > 0 {
-					lo = (xs[from-1] + xs[from]) / 2
-				}
-				if part < share[k]-1 {
-					hi = (xs[to-1] + xs[to]) / 2
-				}
-				pieces = append(pieces, piece{parts: []zonePart{{lanes: f.lanes, lo: lo, hi: hi}}, spawns: to - from})
+			if part < share[k]-1 {
+				hi = (xs[to-1] + xs[to]) / 2
 			}
-		}
-	} else {
-		// Fewer members than floors: each takes a run of floors from the top, the runs cut where the most any
-		// member holds is least.
-		F := len(floors)
-		sum := make([]int, F+1)
-		for k, f := range floors {
-			sum[k+1] = sum[k] + len(f.xs)
-		}
-		// most[g][k] is the least that the most of g members holds, the first k floors cut among them; cut[g][k]
-		// where the last of them starts.
-		most := make([][]int, n+1)
-		cut := make([][]int, n+1)
-		for g := range most {
-			most[g] = make([]int, F+1)
-			cut[g] = make([]int, F+1)
-			for k := range most[g] {
-				most[g][k] = math.MaxInt
-			}
-		}
-		most[0][0] = 0
-		for g := 1; g <= n; g++ {
-			for k := g; k <= F; k++ {
-				for j := g - 1; j < k; j++ {
-					if most[g-1][j] == math.MaxInt {
-						continue
-					}
-					if v := max(most[g-1][j], sum[k]-sum[j]); v < most[g][k] {
-						most[g][k], cut[g][k] = v, j
-					}
-				}
-			}
-		}
-		for end, g := F, n; g > 0; g-- {
-			from := cut[g][end]
-			var p piece
-			for _, f := range floors[from:end] {
-				p.parts = append(p.parts, zonePart{lanes: f.lanes, lo: -32768, hi: 32767})
-				p.spawns += len(f.xs)
-			}
-			pieces = append(pieces, p)
-			end = from
+			units = append(units, unit{part: zonePart{lanes: f.lanes, lo: lo, hi: hi}, spawns: to - from})
 		}
 	}
 
-	// The member that kills fastest takes the piece with the most spawn points, as a party puts its strongest
-	// attacker where the mobs come thickest.
-	members := make([]int, n)
-	for k := range members {
-		members[k] = k
+	// Each member takes a run of parts, the runs cut where the most any member holds is least: most[g][k] is the
+	// least that the most of g members holds, the first k parts cut among them, and cut[g][k] where the last of them
+	// starts.
+	U := len(units)
+	sum := make([]int, U+1)
+	for k, u := range units {
+		sum[k+1] = sum[k] + u.spawns
 	}
-	slices.SortStableFunc(members, func(p, q int) int { return cmp.Compare(powers[q], powers[p]) })
-	slices.SortStableFunc(pieces, func(p, q piece) int { return q.spawns - p.spawns })
-	for k, member := range members {
-		if member == i {
-			return pieces[k].parts
+	most := make([][]int, n+1)
+	cut := make([][]int, n+1)
+	for g := range most {
+		most[g] = make([]int, U+1)
+		cut[g] = make([]int, U+1)
+		for k := range most[g] {
+			most[g][k] = math.MaxInt
 		}
 	}
-	return nil
+	most[0][0] = 0
+	for g := 1; g <= n; g++ {
+		for k := g; k <= U; k++ {
+			for j := g - 1; j < k; j++ {
+				if most[g-1][j] == math.MaxInt {
+					continue
+				}
+				if v := max(most[g-1][j], sum[k]-sum[j]); v < most[g][k] {
+					most[g][k], cut[g][k] = v, j
+				}
+			}
+		}
+	}
+	pieces := make([]zone, 0, n)
+	for end, g := U, n; g > 0; g-- {
+		from := cut[g][end]
+		var parts zone
+		for _, u := range units[from:end] {
+			parts = append(parts, u.part)
+		}
+		pieces = append(pieces, parts)
+		end = from
+	}
+	return pieces
 }
 
 // spot is where a warp into a map with no portal named leaves the bot, as a return scroll does: portal 0.

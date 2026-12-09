@@ -1,10 +1,13 @@
 package load
 
 import (
-	"slices"
+	"fmt"
+	"math"
 	"sync"
 	"time"
 
+	"github.com/boyism80/fm/bot"
+	"github.com/boyism80/fm/maple/constant"
 	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
@@ -33,15 +36,19 @@ type crew struct {
 
 type mate struct {
 	name     string
+	charID   uint32
 	mapID    uint32
 	pos      types.Point[int16]
 	hp       float64
+	maxHP    float64
 	joined   bool
 	invited  time.Time
 	ready    bool
 	finished bool
-	// power is the exp a second the mate's last forecast of each ground found it earns there alone.
-	power map[uint32]float64
+	// laps are the mate's forecasts of each piece of each cut of a map (BotActor.zone), the whole map first.
+	laps map[uint32][][]lapped
+	// healAmount and healSeconds are the mate's best party heal (BotActor.heals).
+	healAmount, healSeconds float64
 }
 
 // rally is a call to stand near the caster in its map until it casts its party buff.
@@ -75,45 +82,241 @@ func (a *BotActor) publish() {
 		m = &mate{name: a.b.Name}
 		c.mates[a.member] = m
 	}
-	m.mapID, m.pos, m.ready = a.b.Map, me, a.ready
+	m.charID, m.mapID, m.pos, m.ready, m.maxHP = a.b.CharID, a.b.Map, me, a.ready, float64(a.b.MaxHP)
 	if a.b.MaxHP > 0 {
 		m.hp = float64(a.b.HP) / float64(a.b.MaxHP)
 	}
 }
 
-// tellPower lets the crew know the exp a second the bot earns hunting ground id alone, by its forecast there.
-func (a *BotActor) tellPower(id uint32, rate float64) {
+// mayLoot reports whether the server lets the bot pick up drop d: its own, or a party drop a mate's kill left
+// (Map.isDropOwnerInParty).
+func (a *BotActor) mayLoot(d bot.Drop) bool {
+	if d.Owner == a.b.CharID {
+		return true
+	}
 	c := a.crew
-	if c == nil {
-		return
+	if c == nil || d.Type != constant.DropTypeParty {
+		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	m := c.mates[a.member]
-	if m == nil {
-		m = &mate{name: a.b.Name}
-		c.mates[a.member] = m
+	for _, m := range c.mates {
+		if m.charID == d.Owner && m.joined {
+			return true
+		}
 	}
-	if m.power == nil {
-		m.power = make(map[uint32]float64)
-	}
-	m.power[id] = rate
+	return false
 }
 
-// powers is the exp a second each member of the crew earns hunting ground id alone, the same for all while one of
-// them has not forecast it.
-func (c *crew) powers(id uint32) []float64 {
+// healAmount is the HP a cast of party heal skill restores to each in its area, 0 for a skill that heals none: the
+// server's heal gives each total magic times 3 to 5 times the skill's hp percent, at most what it lacks
+// (script/lib/skill.lua get_heal_recovery_amount, script/skill/2301002.lua).
+func (a *BotActor) healAmount(skill uint32) float64 {
+	d := a.skill(skill)
+	if d == nil || d.HP <= 0 || !a.wz.Skills[skill].PartyArea {
+		return 0
+	}
+	return float64(a.stats().mad) * 4 * float64(d.HP) / 100
+}
+
+// mends is the HP a cast of party heal skill restores to the bot and the mates in its area, facing either way.
+func (a *BotActor) mends(skill uint32) float64 {
+	amount := a.healAmount(skill)
+	if amount <= 0 {
+		return 0
+	}
+	sum := math.Min(amount, float64(a.b.MaxHP)-float64(a.b.HP))
+	c := a.crew
+	if c == nil {
+		return sum
+	}
+	d := a.skill(skill)
+	me, _ := a.b.Position(a.wz)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make([]float64, c.size)
-	for i := range out {
-		m := c.mates[i]
-		if m == nil || m.power[id] <= 0 {
-			return slices.Repeat([]float64{1}, c.size)
+	for i, m := range c.mates {
+		if i == a.member || m.mapID != a.b.Map {
+			continue
 		}
-		out[i] = m.power[id]
+		at := types.Point[int32]{X: int32(m.pos.X), Y: int32(m.pos.Y)}
+		if d.Area(int32(me.X), int32(me.Y), true).ContainsPoint(at) || d.Area(int32(me.X), int32(me.Y), false).ContainsPoint(at) {
+			sum += math.Min(amount, m.maxHP*(1-m.hp))
+		}
 	}
-	return out
+	return sum
+}
+
+// heals is the bot's best party heal: the HP a cast restores to each in its area, and the seconds the cast takes
+// with its MP priced at mpTime; 0, 0 for a bot with none.
+func (a *BotActor) heals(mpTime float64) (amount, seconds float64) {
+	for id := range a.b.Skills {
+		hp := a.healAmount(id)
+		if hp <= 0 {
+			continue
+		}
+		took := strikeTime(id, a.meanDelay(id, a.stats())).Seconds() + float64(a.skill(id).MP)*mpTime
+		if amount == 0 || hp/took > amount/seconds {
+			amount, seconds = hp, took
+		}
+	}
+	return amount, seconds
+}
+
+// zone is the part of its map the bot hunts with its crew. The map comes apart into from one to as many pieces as
+// members (World.pieces), a member to a piece and as many to one as the crew earns more together: each member
+// forecasts each piece once a map, the members of a piece earn what their forecasts there sum to, at most all the
+// piece refills (BotActor.ceiling), and a healer among them takes the HP of each off its price for the seconds its
+// casts take (crew.earns). So a frail caster keeps off a ledge where the mobs' shots keep throwing it off, the strongest
+// takes the piece it does best on, and a priest hunts beside the knight whose potions it saves. The bot holds its
+// hunting there against its forecast of the piece it takes (ledger.promises).
+func (a *BotActor) zone(act *Action) zone {
+	c := a.crew
+	id := a.b.Map
+	splits := make([][]zone, c.size)
+	ceilings := make([][]float64, c.size)
+	for k := range c.size {
+		splits[k] = []zone{nil}
+		if k > 0 {
+			splits[k] = a.brain.world.pieces(id, k+1)
+		}
+		for _, z := range splits[k] {
+			ceilings[k] = append(ceilings[k], a.ceiling(id, z))
+		}
+	}
+	c.mu.Lock()
+	m := c.mates[a.member]
+	var laps [][]lapped
+	if m != nil {
+		laps = m.laps[id]
+	}
+	c.mu.Unlock()
+	if m == nil {
+		return nil
+	}
+	if laps == nil {
+		laps = make([][]lapped, len(splits))
+		for k, pieces := range splits {
+			for _, z := range pieces {
+				laps[k] = append(laps[k], a.lap(id, act.HPTime, act.MPTime, z))
+			}
+		}
+		amount, seconds := a.heals(act.MPTime)
+		c.mu.Lock()
+		if m.laps == nil {
+			m.laps = make(map[uint32][][]lapped)
+		}
+		m.laps[id] = laps
+		m.healAmount, m.healSeconds = amount, seconds
+		c.mu.Unlock()
+	}
+
+	k, pick := c.split(id, ceilings)
+	a.note(fmt.Sprintf("hunts piece %d of %d on %d (crew %v)", pick[a.member]+1, k+1, id, pick))
+	a.ledger.promises(id, laps[k][pick[a.member]].pace*a.brain.world.rates.Exp)
+	return splits[k][pick[a.member]]
+}
+
+// split is how the crew hunts map id: of every way to cut it into from one to as many pieces as members and send each
+// member to one, every piece held, the one the members earn the most a second in, the fewest pieces first of those that
+// tie. It gives the index of the cut, pieces less one, and the piece of each member. ceilings are what each piece of
+// each cut refills a second. A member that has not forecast the map yet earns nothing anywhere, so until all have, the
+// others decide.
+func (c *crew) split(id uint32, ceilings [][]float64) (int, []int) {
+	c.mu.Lock()
+	members := make([]mate, c.size)
+	for i := range members {
+		if m := c.mates[i]; m != nil {
+			members[i] = mate{laps: map[uint32][][]lapped{id: m.laps[id]}, healAmount: m.healAmount, healSeconds: m.healSeconds}
+		}
+	}
+	c.mu.Unlock()
+
+	bestK, best, bestSum := 0, make([]int, c.size), -1.0
+	pick := make([]int, c.size)
+	for k, pieces := range ceilings {
+		var try func(i int)
+		try = func(i int) {
+			if i < c.size {
+				for p := range pieces {
+					pick[i] = p
+					try(i + 1)
+				}
+				return
+			}
+			sum := 0.0
+			for p, ceiling := range pieces {
+				var in []int
+				for j, q := range pick {
+					if q == p {
+						in = append(in, j)
+					}
+				}
+				if len(in) == 0 {
+					return
+				}
+				sum += c.earns(members, id, k, p, in, ceiling)
+			}
+			if sum > bestSum*(1+1e-9) {
+				bestK, bestSum = k, sum
+				copy(best, pick)
+			}
+		}
+		try(0)
+	}
+	return bestK, best
+}
+
+// earns is what the members in hunting piece p of cut k of map id earn a second together, by their forecasts as split
+// took them (members): each its forecast there, or,
+// where it does more, with one healer among them healing them all. The healer casts as often as the one that loses HP
+// fastest needs and hunts for the rest of its time, and each healed earns as fast as its HP cost nothing
+// (lapped.hpPrice). The members kill at most what the piece refills (ceiling): past that, they share it.
+func (c *crew) earns(members []mate, id uint32, k, p int, in []int, ceiling float64) float64 {
+	lap := func(j int) lapped {
+		laps := members[j].laps[id]
+		if k >= len(laps) || p >= len(laps[k]) {
+			return lapped{}
+		}
+		return laps[k][p]
+	}
+	shared := func(rate, pace float64) float64 {
+		if pace > ceiling {
+			return rate * ceiling / pace
+		}
+		return rate
+	}
+	rate, pace, need := 0.0, 0.0, 0.0
+	for _, j := range in {
+		rate += lap(j).rate
+		pace += lap(j).pace
+		need = max(need, lap(j).hpUse)
+	}
+	best := shared(rate, pace)
+	for _, h := range in {
+		healer := members[h]
+		if healer.healAmount <= 0 {
+			continue
+		}
+		busy := need / healer.healAmount * healer.healSeconds
+		if busy >= 1 {
+			continue
+		}
+		healed, paced := 0.0, 0.0
+		for _, j := range in {
+			l := lap(j)
+			r, v := l.rate, l.pace
+			if r > 0 && l.hpPrice > 0 {
+				r = min(1/max(1/r-l.hpPrice, 1e-9), l.pace)
+			}
+			if j == h {
+				r, v = r*(1-busy), v*(1-busy)
+			}
+			healed += r
+			paced += v
+		}
+		best = max(best, shared(healed, paced))
+	}
+	return best
 }
 
 func (a *BotActor) formParty() {

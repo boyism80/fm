@@ -138,6 +138,7 @@ type Drop struct {
 	ItemID   uint32
 	Meso     int32
 	Owner    uint32
+	Type     constant.DropType
 	Position types.Point[int16]
 }
 
@@ -484,9 +485,9 @@ func (b *Bot) Update(pkt any) {
 		b.Skills[p.SkillID] = p.Level
 		b.Masters[p.SkillID] = p.MasterLevel
 	case *response.SpawnItem:
-		b.Drops[p.ID] = Drop{ItemID: p.ItemModel.GetID(), Owner: p.OwnerID, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
+		b.Drops[p.ID] = Drop{ItemID: p.ItemModel.GetID(), Owner: p.OwnerID, Type: p.DropType, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
 	case *response.SpawnMeso:
-		b.Drops[p.ID] = Drop{Meso: p.Count, Owner: p.OwnerID, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
+		b.Drops[p.ID] = Drop{Meso: p.Count, Owner: p.OwnerID, Type: p.DropType, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
 	case *response.RemoveItem:
 		delete(b.Drops, p.OID)
 	case *response.SpawnReactor:
