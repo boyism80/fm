@@ -31,8 +31,8 @@ type executor interface {
 
 // Action is what the brain decided, in the brain's words; its executor is made when it starts. Order is the number
 // the brain gave the action in its plan, 0 for none, by which it reads how the action ended. Why names the steps of
-// a travel ("go") after the errand it serves, and Town is the town its map belongs to, for the taxis there. Wait is
-// how long a hold lasts.
+// a travel ("go") after the errand it serves, and Town is the town its map belongs to, for the taxis there. Till is
+// when a hold ends, so a hold that a reflex cut into still ends then.
 type Action struct {
 	Kind   string
 	Map    uint32
@@ -43,12 +43,19 @@ type Action struct {
 	Count  int
 	Skill  uint32
 	Skills []attackChoice
-	Zone   []int16
-	Until  map[string]float64
-	Order  int
-	Why    string
-	Town   uint32
-	Wait   time.Duration
+	// MPTime and HPTime are the seconds of hunting one MP and one HP cost the bot, the prices the brain puts on what its
+	// spells spend and what the mobs' blows take.
+	MPTime float64
+	HPTime float64
+	// Pace is the exp a second, at those prices, Go forecasts of the hunt on its ground, before what the bot learned
+	// there (huntExec.average).
+	Pace  float64
+	Zone  []int16
+	Until map[string]float64
+	Order int
+	Why   string
+	Town  uint32
+	Till  time.Time
 }
 
 func (act *Action) key() string {
@@ -59,12 +66,18 @@ func (act *Action) same(o *Action) bool {
 	return act.key() == o.key() && act.Pos == o.Pos
 }
 
+// anytime reports whether the character makes the action whatever it does: the client uses an item as it falls, walks
+// or strikes (SendUseItem 0x83C227), but starts nothing else before it lands.
+func (act *Action) anytime() bool {
+	return act.Kind == "use"
+}
+
 func (act *Action) executor(a *BotActor) executor {
 	switch act.Kind {
 	case "move":
-		return newMoveExec(a, act.Pos)
+		return newMoveExec(a, act.Pos, a.passing(act.Skills))
 	case "portal":
-		return newPortalExec(a, act.Portal)
+		return newPortalExec(a, act.Portal, a.passing(act.Skills))
 	case "hunt":
 		return newHuntExec(a, act)
 	case "use":
@@ -77,12 +90,17 @@ func (act *Action) executor(a *BotActor) executor {
 		return newTalkExec(a, act)
 	case "scroll":
 		return newScrollExec(a, act.Item)
+	case "warp":
+		return newWarpExec(act.Map)
 	case "revive":
 		return newReviveExec(a)
 	case "go":
 		return newTravelExec(act)
 	default:
-		return &holdExec{until: a.now.Add(max(act.Wait, time.Second))}
+		if act.Till.IsZero() {
+			return &holdExec{until: a.now.Add(time.Second)}
+		}
+		return &holdExec{until: act.Till}
 	}
 }
 
@@ -98,6 +116,15 @@ func (a *BotActor) fail(key, why string) {
 	f.count++
 	f.why = why
 	f.until = a.now.Add(time.Duration(min(1<<min(f.count, 6), 60)) * time.Second)
+	a.fails[key] = f
+}
+
+// keepOff blocks an action until what stands in its way leaves.
+func (a *BotActor) keepOff(key, why string, until time.Time) {
+	f := a.fails[key]
+	f.count++
+	f.why = why
+	f.until = until
 	a.fails[key] = f
 }
 
@@ -118,8 +145,7 @@ func (e *holdExec) tick(a *BotActor) status {
 func (e *holdExec) receive(*BotActor, any) {}
 func (e *holdExec) stop(*BotActor)         {}
 
-// attackChoice is an attack skill the brain lets the hunt use, with what one hit of it on one mob is worth.
+// attackChoice is an attack skill the brain lets the hunt use; the hunt weighs it by the damage it does.
 type attackChoice struct {
-	ID    uint32
-	Power float64
+	ID uint32
 }

@@ -44,3 +44,23 @@ func (m *Mob) Serialize(writer *stream.StreamWriter) error {
 	}
 	return nil
 }
+
+// Deserialize reads what Serialize writes: the mask, each status in the order of its bit, then a reflection for each
+// reflect status.
+func (m *Mob) Deserialize(reader *stream.StreamReader) {
+	m.StatusMask = reader.Read32()
+	m.Statuses = nil
+	m.Reflections = nil
+	for flag := constant.MobBuffFlag(1); flag != 0; flag <<= 1 {
+		if uint32(m.StatusMask)&uint32(flag) == 0 {
+			continue
+		}
+		m.Statuses = append(m.Statuses, MobBuffEntry{X: reader.Read16(), Reason: reader.ReadU32()})
+		reader.Skip(2)
+	}
+	for _, flag := range []constant.MobBuffFlag{constant.MobBuffWeaponDamageReflect, constant.MobBuffMagicDamageReflect} {
+		if uint32(m.StatusMask)&uint32(flag) != 0 {
+			m.Reflections = append(m.Reflections, reader.Read32())
+		}
+	}
+}

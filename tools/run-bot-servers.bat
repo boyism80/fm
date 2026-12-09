@@ -26,6 +26,9 @@ if errorlevel 1 exit /b 1
 echo Starting game server channel 0 with %CH_CFG%...
 start "FM Game Ch0" cmd /k "cd /d services\game && go run ../../cmd/game -config=%CH_CFG%"
 
+echo Starting bot dashboard on http://127.0.0.1:8090...
+start "FM Bot Dashboard" cmd /k "cd /d bot && go run ../cmd/bot -mode master -config ../config/bot.yaml"
+
 echo.
-echo Bot servers started, including game channel 0.
+echo Bot servers started, including game channel 0 and the bot dashboard.
 endlocal

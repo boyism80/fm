@@ -30,18 +30,23 @@ func NewQuadTreeNode[T constraints.Integer, U AnySpatial[T]](bounds Rect[T], dep
 	return &QuadTreeNode[T, U]{Bounds: bounds, Depth: depth, Items: []U{}}
 }
 
-func (n *QuadTreeNode[T, U]) subdivide() {
-	mid := Point[T]{
-		X: (n.Bounds.Left + n.Bounds.Right) / 2,
-		Y: (n.Bounds.Top + n.Bounds.Bottom) / 2,
+// quadrant is the bounds of child idx of n.
+func (n *QuadTreeNode[T, U]) quadrant(idx int) Rect[T] {
+	midX, midY := (n.Bounds.Left+n.Bounds.Right)/2, (n.Bounds.Top+n.Bounds.Bottom)/2
+	switch idx {
+	case NW:
+		return Rect[T]{n.Bounds.Left, n.Bounds.Top, midX, midY}
+	case NE:
+		return Rect[T]{midX + 1, n.Bounds.Top, n.Bounds.Right, midY}
+	case SW:
+		return Rect[T]{n.Bounds.Left, midY + 1, midX, n.Bounds.Bottom}
+	default:
+		return Rect[T]{midX + 1, midY + 1, n.Bounds.Right, n.Bounds.Bottom}
 	}
-
-	n.Children[NW] = NewQuadTreeNode[T, U](Rect[T]{n.Bounds.Left, n.Bounds.Top, mid.X, mid.Y}, n.Depth+1)
-	n.Children[NE] = NewQuadTreeNode[T, U](Rect[T]{mid.X + 1, n.Bounds.Top, n.Bounds.Right, mid.Y}, n.Depth+1)
-	n.Children[SW] = NewQuadTreeNode[T, U](Rect[T]{n.Bounds.Left, mid.Y + 1, mid.X, n.Bounds.Bottom}, n.Depth+1)
-	n.Children[SE] = NewQuadTreeNode[T, U](Rect[T]{mid.X + 1, mid.Y + 1, n.Bounds.Right, n.Bounds.Bottom}, n.Depth+1)
 }
 
+// Insert puts item in the deepest node whose quadrant holds it whole. A child is made only when an item goes in it, so
+// a query walks no empty quadrant.
 func (n *QuadTreeNode[T, U]) Insert(item U) bool {
 	b := item.Bounds()
 	if !n.Bounds.Intersects(b) {
@@ -51,13 +56,12 @@ func (n *QuadTreeNode[T, U]) Insert(item U) bool {
 		n.Items = append(n.Items, item)
 		return true
 	}
-	if n.Children[NW] == nil {
-		n.subdivide()
-	}
-	for _, idx := range []int{NW, NE, SW, SE} {
-		c := n.Children[idx]
-		if c.Bounds.ContainsRect(b) {
-			return c.Insert(item)
+	for idx := range n.Children {
+		if q := n.quadrant(idx); q.ContainsRect(b) {
+			if n.Children[idx] == nil {
+				n.Children[idx] = NewQuadTreeNode[T, U](q, n.Depth+1)
+			}
+			return n.Children[idx].Insert(item)
 		}
 	}
 	n.Items = append(n.Items, item)
@@ -73,9 +77,9 @@ func (n *QuadTreeNode[T, U]) QueryRange(r Rect[T], out *[]U) {
 			*out = append(*out, item)
 		}
 	}
-	if n.Children[NW] != nil {
-		for _, idx := range []int{NW, NE, SW, SE} {
-			n.Children[idx].QueryRange(r, out)
+	for _, c := range n.Children {
+		if c != nil {
+			c.QueryRange(r, out)
 		}
 	}
 }

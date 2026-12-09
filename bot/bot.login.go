@@ -34,7 +34,7 @@ func (b *Bot) login() error {
 	if err != nil {
 		return fmt.Errorf("login %s: %w", addr, err)
 	}
-	b.conn = c
+	b.use(c)
 
 	var auth *response.Authenticate
 	for attempt := 0; attempt < 5; attempt++ {
@@ -351,7 +351,7 @@ func (b *Bot) EnterCashShop(ip string, port uint16) error {
 	if err != nil {
 		return fmt.Errorf("cash shop %s: %w", addr, err)
 	}
-	b.conn = c
+	b.use(c)
 	b.Gen++
 	if err := b.conn.Send(&request.LoginGame{PlayerId: b.CharID}); err != nil {
 		b.Close()
@@ -386,7 +386,7 @@ func (b *Bot) joinGame(ip string, port uint16, charID uint32) error {
 	if err != nil {
 		return fmt.Errorf("game %s: %w", addr, err)
 	}
-	b.conn = c
+	b.use(c)
 	b.Gen++
 	if err := b.conn.Send(&request.LoginGame{PlayerId: charID}); err != nil {
 		return err

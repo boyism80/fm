@@ -20,16 +20,24 @@ import (
 // activity the bot is in, one action, and the branch that chose it. Each bot runs it in its own Lua state, so the
 // script's state is that bot's memory. `brain.lua` puts the tree together from the modules beside it, which it
 // requires by their path (`node/hunt.lua` is `node.hunt`); every file is compiled once for all bots. The variant
-// names the version of the script under trial, which the script reads as VARIANT.
+// names the version of the script under trial, which the script reads as VARIANT; FERRY_WARP tells it to cross the
+// sea by the map command rather than by ship, TRAVEL_WARP to take every trip by it, and GROUND is the ground the bot's
+// profile pins, 0 when it pins none.
 type Brain struct {
-	proto   *lua.FunctionProto
-	modules map[string]*lua.FunctionProto
-	world   *World
-	variant string
+	proto      *lua.FunctionProto
+	modules    map[string]*lua.FunctionProto
+	world      *World
+	variant    string
+	ferryWarp  bool
+	travelWarp bool
+	// casts are the buffs and summons the script keeps up (skills.BUFFS and skills.SUMMONS): a buff of no other id
+	// is never cast.
+	casts map[uint32]bool
 }
 
-func NewBrain(dir, variant string, world *World) (*Brain, error) {
-	br := &Brain{modules: make(map[string]*lua.FunctionProto), world: world, variant: variant}
+func NewBrain(dir, variant string, ferryWarp, travelWarp bool, world *World) (*Brain, error) {
+	br := &Brain{modules: make(map[string]*lua.FunctionProto), world: world, variant: variant, ferryWarp: ferryWarp,
+		travelWarp: travelWarp}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || filepath.Ext(path) != ".lua" {
 			return err
@@ -64,7 +72,39 @@ func NewBrain(dir, variant string, world *World) (*Brain, error) {
 	if br.proto == nil {
 		return nil, fmt.Errorf("no brain.lua in %s", dir)
 	}
+	if br.casts, err = br.castList(); err != nil {
+		return nil, err
+	}
 	return br, nil
+}
+
+// castList reads the buffs and summons the script keeps up from its skills module.
+func (br *Brain) castList() (map[uint32]bool, error) {
+	proto := br.modules["lib.skills"]
+	if proto == nil {
+		return nil, fmt.Errorf("no lib/skills.lua")
+	}
+	L := lua.NewState()
+	defer L.Close()
+	L.Push(L.NewFunctionFromProto(proto))
+	if err := L.PCall(0, 1, nil); err != nil {
+		return nil, err
+	}
+	module, ok := L.Get(-1).(*lua.LTable)
+	if !ok {
+		return nil, fmt.Errorf("lib/skills.lua returns no table")
+	}
+	casts := make(map[uint32]bool)
+	for _, name := range []string{"BUFFS", "SUMMONS"} {
+		if list, ok := module.RawGetString(name).(*lua.LTable); ok {
+			list.ForEach(func(id, _ lua.LValue) {
+				if n, ok := id.(lua.LNumber); ok {
+					casts[uint32(n)] = true
+				}
+			})
+		}
+	}
+	return casts, nil
 }
 
 // state makes the Lua state of one bot with the world queries the script may call.
@@ -72,12 +112,21 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	L := lua.NewState(lua.Options{CallStackSize: 64, RegistrySize: 1024 * 4})
 	w := br.world
 	L.SetGlobal("VARIANT", lua.LString(br.variant))
+	L.SetGlobal("FERRY_WARP", lua.LBool(br.ferryWarp))
+	L.SetGlobal("TRAVEL_WARP", lua.LBool(br.travelWarp))
+	L.SetGlobal("USE_GAP", lua.LNumber(useGap.Seconds()))
+	L.SetGlobal("GROUND", lua.LNumber(a.profile.Ground))
+	L.SetGlobal("claim", L.NewFunction(func(L *lua.LState) int {
+		a.claim(uint32(L.CheckInt(1)))
+		return 0
+	}))
 	L.SetGlobal("grounds", L.NewFunction(func(L *lua.LState) int {
 		lo, hi := L.CheckInt(1), L.CheckInt(2)
 		from := uint32(L.CheckInt(3))
-		reach := w.reachable(from)
-		s, skill := a.stats(), a.strongest()
-		yields := make(map[uint32]float64)
+		opened := w.opened(int(a.b.Level))
+		reach := w.reachable(from, opened)
+		s := a.stats()
+		losses := make(map[uint32][2]float64)
 		t := L.NewTable()
 		for _, g := range w.grounds {
 			if g.level < float64(lo) || g.level > float64(hi) {
@@ -86,17 +135,29 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			if !reach[g.mapID] {
 				continue
 			}
-			var yield float64
-			for id, n := range g.mobs {
-				y, ok := yields[id]
+			var hit, mpHit float64
+			meet := func(id uint32) {
+				loss, ok := losses[id]
 				if !ok {
-					y = s.yield(a, w.wz.Monsters[id], skill)
-					yields[id] = y
+					hp, mp := s.hardestHit(a, w.wz.Monsters[id])
+					loss = [2]float64{hp, mp}
+					losses[id] = loss
 				}
-				yield += y * float64(n)
+				hit, mpHit = max(hit, loss[0]), max(mpHit, loss[1])
+			}
+			for id := range g.mobs {
+				meet(id)
+			}
+			// The mobs of the maps on the walk from the ground's town, hunted or not, strike the bot on its way there
+			// and back, so their hardest blow counts as the ground's too.
+			for _, id := range w.passed(g.town, g.mapID, opened) {
+				for _, sp := range w.wz.Maps[id].MobSpawns {
+					if w.wz.Monsters[sp.ID] != nil {
+						meet(sp.ID)
+					}
+				}
 			}
 			row := L.NewTable()
-			row.RawSetString("yield", lua.LNumber(yield/float64(g.spawns)))
 			row.RawSetString("map", lua.LNumber(g.mapID))
 			row.RawSetString("town", lua.LNumber(g.town))
 			row.RawSetString("level", lua.LNumber(g.level))
@@ -104,7 +165,10 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			row.RawSetString("max_level", lua.LNumber(g.maxLevel))
 			row.RawSetString("spawns", lua.LNumber(g.spawns))
 			row.RawSetString("undead", lua.LNumber(g.undead))
-			row.RawSetString("touch", lua.LNumber(g.touch))
+			row.RawSetString("hit", lua.LNumber(hit))
+			row.RawSetString("mp_hit", lua.LNumber(mpHit))
+			row.RawSetString("room", lua.LNumber(g.room))
+			row.RawSetString("others", lua.LNumber(a.roster.crowd(g.mapID, a.b.Channel(), a.b.Name)))
 			row.RawSetString("acc", lua.LNumber(g.accuracy))
 			row.RawSetString("exp", lua.LNumber(g.exp))
 			row.RawSetString("hp", lua.LNumber(g.hp))
@@ -114,6 +178,30 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			t.Append(row)
 		}
 		L.Push(t)
+		return 1
+	}))
+	L.SetGlobal("forecast", L.NewFunction(func(L *lua.LState) int {
+		rate, targets, hpUse, mpUse, income := a.forecast(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)), float64(L.CheckNumber(3)))
+		L.Push(lua.LNumber(rate))
+		L.Push(lua.LNumber(targets))
+		L.Push(lua.LNumber(hpUse))
+		L.Push(lua.LNumber(mpUse))
+		L.Push(lua.LNumber(income))
+		return 5
+	}))
+	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(a.ceiling(uint32(L.CheckInt(1)))))
+		return 1
+	}))
+	L.SetGlobal("yielded", L.NewFunction(func(L *lua.LState) int {
+		ratio, seconds, _, spend := a.ledger.yielded(uint32(L.CheckInt(1)))
+		L.Push(lua.LNumber(ratio))
+		L.Push(lua.LNumber(seconds))
+		L.Push(lua.LNumber(spend))
+		return 3
+	}))
+	L.SetGlobal("mobs_yielded", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(a.mobsYielded(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)))))
 		return 1
 	}))
 	L.SetGlobal("walk_time", L.NewFunction(func(L *lua.LState) int {
@@ -131,13 +219,17 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 1
 	}))
 	L.SetGlobal("route", L.NewFunction(func(L *lua.LState) int {
-		step, ok := w.route(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)))
+		step, ok := w.route(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)), w.opened(int(a.b.Level)))
 		if !ok {
 			L.Push(lua.LNil)
 			return 1
 		}
 		L.Push(lua.LString(step.portal))
 		L.Push(lua.LNumber(step.steps))
+		if step.npc != 0 {
+			L.Push(lua.LNumber(step.npc))
+			return 3
+		}
 		return 2
 	}))
 	L.SetGlobal("shops", L.NewFunction(func(L *lua.LState) int {
@@ -178,7 +270,7 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 1
 	}))
 	L.SetGlobal("taxi", L.NewFunction(func(L *lua.LState) int {
-		t, ok := w.rideFrom(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)))
+		t, ok := w.rideFrom(uint32(L.CheckInt(1)), uint32(L.CheckInt(2)), w.opened(int(a.b.Level)))
 		if !ok {
 			L.Push(lua.LNil)
 			return 1
@@ -234,7 +326,13 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 1
 	}))
 	L.SetGlobal("skill", L.NewFunction(func(L *lua.LState) int {
-		L.Push(skillTable(L, a, uint32(L.CheckInt(1))))
+		id := uint32(L.CheckInt(1))
+		row, ok := a.skillRows[id]
+		if !ok {
+			row = skillTable(L, a, id)
+			a.skillRows[id] = row
+		}
+		L.Push(row)
 		return 1
 	}))
 	L.SetGlobal("zone", L.NewFunction(func(L *lua.LState) int {
@@ -250,7 +348,7 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 2
 	}))
 	L.SetGlobal("blocked", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LBool(a.blocked(parseAction(L.CheckTable(1)).key())))
+		L.Push(lua.LBool(a.blocked(parseAction(L.CheckTable(1), a.now).key())))
 		return 1
 	}))
 	L.SetGlobal("log", L.NewFunction(func(L *lua.LState) int {
@@ -312,16 +410,18 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	}
 	t := L.NewTable()
 	t.RawSetString("level", lua.LNumber(a.b.Skills[id]))
-	t.RawSetString("mp", lua.LNumber(d.MPCon))
+	t.RawSetString("mp", lua.LNumber(a.mpCost(id)))
 	t.RawSetString("hp", lua.LNumber(d.HP))
 	t.RawSetString("damage", lua.LNumber(d.Damage))
+	t.RawSetString("x", lua.LNumber(d.X))
 	t.RawSetString("mad", lua.LNumber(d.MAD))
 	t.RawSetString("mob_count", lua.LNumber(d.MobCount))
-	t.RawSetString("attack_count", lua.LNumber(d.AttackCount))
+	t.RawSetString("hits", lua.LNumber(d.Hits()))
 	t.RawSetString("time", lua.LNumber(d.Time.Seconds()))
 	t.RawSetString("attack", lua.LBool(a.strikes(id)))
 	t.RawSetString("party", lua.LBool(sk.PartyArea))
 	t.RawSetString("elem", lua.LString(sk.ElemAttr))
+	t.RawSetString("refusal", lua.LString(a.refusal(id, int(a.b.MP))))
 	return t
 }
 
@@ -340,8 +440,11 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool)
 			return nil, false
 		}
 		a.L = L
+		a.skillRows = make(map[uint32]lua.LValue)
 	}
 	L := a.L
+	// A skill's row holds for the whole decision: the bot does not change while the script runs.
+	clear(a.skillRows)
 	s := a.snapshot(L, events)
 	if observe := L.GetGlobal("observe"); observe != lua.LNil {
 		if err := L.CallByParam(lua.P{Fn: observe, NRet: 0, Protect: true}, s); err != nil {
@@ -381,7 +484,7 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool)
 					return nil, false
 				}
 				if t, ok := ret.(*lua.LTable); ok {
-					return parsePlan(t, via, true), false
+					return parsePlan(t, via, true, a.now), false
 				}
 			}
 		}
@@ -395,7 +498,7 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool)
 			return nil, false
 		}
 		if t, ok := ret.(*lua.LTable); ok {
-			return parsePlan(t, via, false), false
+			return parsePlan(t, via, false, a.now), false
 		}
 	}
 	a.note("brain: the activity tree settled on no action")
@@ -426,7 +529,7 @@ func (br *Brain) rule(a *BotActor, name string, act *Action) (*Action, string) {
 	if !ok {
 		return nil, ""
 	}
-	return parseAction(t), via.String()
+	return parseAction(t, a.now), via.String()
 }
 
 // treePasses is how many times one decision descends the tree while leaves answer nothing.
@@ -514,9 +617,9 @@ func (br *Brain) hook(L *lua.LState, node *lua.LTable, name string, s *lua.LTabl
 
 // parsePlan reads what a leaf or a reflex answered: one action, or a list of them in order, each with the branch
 // that chose it (`via`, the answer's by default) and the earlier ones of the list it needs done first (`needs`).
-func parsePlan(t *lua.LTable, via string, reflex bool) []*order {
+func parsePlan(t *lua.LTable, via string, reflex bool, now time.Time) []*order {
 	if t.RawGetString("kind") != lua.LNil {
-		return []*order{{act: parseAction(t), via: via, reflex: reflex}}
+		return []*order{{act: parseAction(t, now), via: via, reflex: reflex}}
 	}
 	var plan []*order
 	for i := 1; i <= t.Len(); i++ {
@@ -524,7 +627,7 @@ func parsePlan(t *lua.LTable, via string, reflex bool) []*order {
 		if !ok {
 			continue
 		}
-		ord := &order{act: parseAction(item), via: via, reflex: reflex}
+		ord := &order{act: parseAction(item, now), via: via, reflex: reflex}
 		if v := item.RawGetString("via"); v != lua.LNil {
 			ord.via = v.String()
 		}
@@ -540,7 +643,8 @@ func parsePlan(t *lua.LTable, via string, reflex bool) []*order {
 	return plan
 }
 
-func parseAction(t *lua.LTable) *Action {
+// parseAction reads an action table; a hold of `seconds` ends that long after now.
+func parseAction(t *lua.LTable, now time.Time) *Action {
 	num := func(key string) float64 { return float64(lua.LVAsNumber(t.RawGetString(key))) }
 	act := &Action{
 		Kind:   lua.LVAsString(t.RawGetString("kind")),
@@ -555,12 +659,17 @@ func parseAction(t *lua.LTable) *Action {
 		Order:  int(num("order")),
 		Why:    lua.LVAsString(t.RawGetString("why")),
 		Town:   uint32(num("town")),
-		Wait:   time.Duration(num("seconds") * float64(time.Second)),
+		MPTime: num("mp_time"),
+		Pace:   num("pace"),
+		HPTime: num("hp_time"),
+	}
+	if seconds := num("seconds"); seconds > 0 {
+		act.Till = now.Add(time.Duration(seconds * float64(time.Second)))
 	}
 	if list, ok := t.RawGetString("skills").(*lua.LTable); ok {
 		list.ForEach(func(_, v lua.LValue) {
 			if c, ok := v.(*lua.LTable); ok {
-				act.Skills = append(act.Skills, attackChoice{ID: uint32(lua.LVAsNumber(c.RawGetString("id"))), Power: float64(lua.LVAsNumber(c.RawGetString("power")))})
+				act.Skills = append(act.Skills, attackChoice{ID: uint32(lua.LVAsNumber(c.RawGetString("id")))})
 			}
 		})
 	}
@@ -586,6 +695,9 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "y", float64(me.Y))
 	set(s, "hp", float64(b.HP))
 	set(s, "max_hp", float64(b.MaxHP))
+	hp, mp := a.danger()
+	set(s, "danger", hp)
+	set(s, "danger_mp", mp)
 	set(s, "mp", float64(b.MP))
 	set(s, "max_mp", float64(b.MaxMP))
 	set(s, "level", float64(b.Level))
@@ -633,16 +745,6 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 		}
 	}
 	s.RawSetString("items", items)
-	// What the loot the bot carries sells for: its etc items and the equipment it does not wear.
-	loot := 0
-	for _, tab := range []constant.InventoryType{constant.InventoryTypeETC, constant.InventoryTypeEquipment} {
-		for slot, it := range b.Items[tab] {
-			if model := a.wz.Items[it.ItemID]; slot > 0 && model != nil {
-				loot += int(model.GetPrice()) * int(it.Count)
-			}
-		}
-	}
-	set(s, "loot", float64(loot))
 
 	skills := L.NewTable()
 	for id, lv := range b.Skills {
@@ -653,8 +755,8 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	s.RawSetString("skills", skills)
 
 	buffs := L.NewTable()
-	for id, until := range a.buffs {
-		if left := until.Sub(a.now); left > 0 {
+	for id, b := range a.buffs {
+		if left := b.left(a.now); left > 0 {
 			buffs.RawSetInt(int(id), lua.LNumber(left.Seconds()))
 		}
 	}

@@ -11,6 +11,11 @@ script_dir: "script/integration"
 game_script_dir: "../services/game/script"
 wz_path: "resources/wz"
 load:
+  # the dev game servers' rate.exp, rate.drop and rate.meso (config/dev/game-ch*.yaml)
+  rates:
+    exp: 100
+    drop: 10
+    meso: 1
   spawn_per_second: 1
   duration_sec: 300
   brain_dir: "script/load"

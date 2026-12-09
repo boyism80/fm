@@ -16,7 +16,8 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-type outbound interface {
+// Outbound is a packet a client sends.
+type Outbound interface {
 	Opcode() byte
 	Serialize(writer *stream.StreamWriter) error
 }
@@ -81,7 +82,7 @@ func (c *Conn) handshake() error {
 	return err
 }
 
-func (c *Conn) Send(pkt outbound) error {
+func (c *Conn) Send(pkt Outbound) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

@@ -191,7 +191,7 @@ type Mob struct {
 	EVA                   int            `yaml:"eva,omitempty"`
 	EXP                   uint32         `yaml:"exp,omitempty"`
 	Undead                bool           `yaml:"undead,omitempty"`
-	Pushed                bool           `yaml:"pushed,omitempty"`
+	Pushed                int            `yaml:"pushed,omitempty"`
 	Boss                  bool           `yaml:"boss,omitempty"`
 	FfaLoot               bool           `yaml:"ffa_loot,omitempty"`
 	ExplosiveReward       bool           `yaml:"explosive_reward,omitempty"`

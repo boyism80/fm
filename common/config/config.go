@@ -289,29 +289,62 @@ type Bot struct {
 	ReportDir      string   `yaml:"report_dir"`
 	WzPath         string   `yaml:"wz_path"`
 	Load           BotLoad  `yaml:"load"`
+	Sim            BotSim   `yaml:"sim"`
+}
+
+// BotSim is a run of the load profiles' bots against a server in the bot's own process, at a clock of its own, once
+// for each seed: the bot of the i-th profile is the character a live run recorded on Tapes[i] (BotLoad.Record), and
+// the server answers after LatencyMs.
+type BotSim struct {
+	Tapes       []string `yaml:"tapes"`
+	DurationSec int      `yaml:"duration_sec"`
+	Seeds       []uint64 `yaml:"seeds"`
+	LatencyMs   int      `yaml:"latency_ms"`
 }
 
 // BotLoad is a load run: bots join at SpawnPerSecond and play on their own for DurationSec.
 type BotLoad struct {
-	SpawnPerSecond float64      `yaml:"spawn_per_second"`
-	DurationSec    int          `yaml:"duration_sec"`
-	BrainDir       string       `yaml:"brain_dir"`
-	Variant        string       `yaml:"variant"`
-	Profiles       []BotProfile `yaml:"profiles"`
+	SpawnPerSecond float64 `yaml:"spawn_per_second"`
+	DurationSec    int     `yaml:"duration_sec"`
+	BrainDir       string  `yaml:"brain_dir"`
+	Variant        string  `yaml:"variant"`
+	// FerryWarp crosses the sea by the GM map command at the ship's gate instead of boarding and waiting out the
+	// voyage, so a watched run does not sit through the timetable.
+	FerryWarp bool `yaml:"ferry_warp"`
+	// TravelWarp takes every trip by the GM map command, so a run that measures hunting does not sit through the
+	// walks; the bot still weighs the walks when it chooses where to go.
+	TravelWarp bool `yaml:"travel_warp"`
+	// Rates are the game server's exp, drop and meso rates (its rate.exp, rate.drop and rate.meso), which a player
+	// knows of the server it plays on: they weigh what a ground's kills give and drop.
+	Rates    BotRates     `yaml:"rates"`
+	Profiles []BotProfile `yaml:"profiles"`
+	// Record writes every packet each bot sends and receives, with its time, to <report_dir>/<bot name>.tape.
+	Record bool `yaml:"record"`
+}
+
+// BotRates are a server's exp rate, which multiplies the exp of every kill, its drop rate, which multiplies the
+// chance of every drop row up to a sure drop, and its meso rate, which multiplies each meso drop (Mob drops in the
+// game server).
+type BotRates struct {
+	Exp  float64 `yaml:"exp"`
+	Drop float64 `yaml:"drop"`
+	Meso float64 `yaml:"meso"`
 }
 
 // BotProfile is a group of bots that start as one character; profiles that name the same crew form parties of one
-// bot from each, in order. A profile has class, level, meso, the town it starts in, items by
-// id:count, and skills by id:level.
+// bot from each, in order. A profile has class, level, meso, the town it starts in, the channel it plays on when not
+// the config's, the one ground its bots hunt when it pins one, items by id:count, and skills by id:level.
 type BotProfile struct {
-	Count  int      `yaml:"count"`
-	Crew   string   `yaml:"crew"`
-	Class  uint16   `yaml:"class"`
-	Level  uint8    `yaml:"level"`
-	Meso   int      `yaml:"meso"`
-	Map    uint32   `yaml:"map"`
-	Items  []string `yaml:"items"`
-	Skills []string `yaml:"skills"`
+	Count   int      `yaml:"count"`
+	Crew    string   `yaml:"crew"`
+	Class   uint16   `yaml:"class"`
+	Level   uint8    `yaml:"level"`
+	Meso    int      `yaml:"meso"`
+	Map     uint32   `yaml:"map"`
+	Channel *int     `yaml:"channel"`
+	Ground  uint32   `yaml:"ground"`
+	Items   []string `yaml:"items"`
+	Skills  []string `yaml:"skills"`
 }
 
 func LoadBot(path string) (*Bot, error) {
@@ -349,6 +382,15 @@ func LoadBot(path string) (*Bot, error) {
 	}
 	if b.ReportDir == "" {
 		b.ReportDir = "out"
+	}
+	if b.Load.Rates.Exp == 0 {
+		b.Load.Rates.Exp = 1
+	}
+	if b.Load.Rates.Drop == 0 {
+		b.Load.Rates.Drop = 1
+	}
+	if b.Load.Rates.Meso == 0 {
+		b.Load.Rates.Meso = 1
 	}
 	if b.WzPath == "" {
 		b.WzPath = "resources/wz"

@@ -1,0 +1,461 @@
+package load
+
+import (
+	"maps"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/types"
+)
+
+// forecastOffsets are where, along the floor under a spawn point, the bot may stand to strike the crowd there: on the
+// point and up to a short walk to either side, before it or in among the mobs.
+var forecastOffsets = []int16{-200, -100, 0, 100, 200}
+
+// crowd is the mobs alive at a spawn point of a map the bot forecasts, of the full count the point keeps on average,
+// and the meso one of them brings on average (dropWorth). The counts are expected ones: a map that keeps fewer
+// mobs than its points hold fills points it takes at random, so each holds its share of the map's limit.
+type crowd struct {
+	pos   types.Point[int16]
+	floor *lane
+	mob   *wz.Mob
+	body  types.Rect[int32]
+	// stands are where on its floor the bot may stand to strike it (forecastOffsets).
+	stands []types.Point[int16]
+	full   float64
+	alive  float64
+	meso   float64
+}
+
+// dropWorth is the meso a drop row brings the bot a kill on average: its chance by the server's drop rate, at most a
+// sure drop, of its meso by the meso rate, or of the price a shop pays for the item where the bot sells it as loot
+// (sells). A row only a quest shows the bot drops it nothing.
+func (a *BotActor) dropWorth(d wz.Drop) float64 {
+	rates := a.brain.world.rates
+	chance := min(float64(d.Prob)*rates.Drop, 1)
+	if d.Item == 0 {
+		return chance * d.MeanMeso() * rates.Meso
+	}
+	model := a.wz.Items[d.Item]
+	if d.Quest != 0 || model == nil || !a.sells(constant.InventoryType(d.Item/1000000), d.Item) {
+		return 0
+	}
+	count := 1.0
+	if d.Min != 0 && d.Max != 0 {
+		count = float64(d.Min+d.Max) / 2
+	}
+	return chance * count * float64(model.SellPrice(1))
+}
+
+// crowds are the mobs the spawn points of map m keep, as many at each as it refills to, and where on its floor the
+// bot may stand to strike each: a map that keeps fewer than its points hold (MobLimit) keeps each by that share.
+func (a *BotActor) crowds(m *wz.Map) []*crowd {
+	var crowds []*crowd
+	capacity := 0.0
+	worths := make(map[uint32]float64)
+	for _, key := range slices.Sorted(maps.Keys(m.MobSpawns)) {
+		sp := m.MobSpawns[key]
+		mob := a.wz.Monsters[sp.ID]
+		if mob == nil || mob.Boss || sp.MobTime > 0 {
+			continue
+		}
+		floor := lanes.find(m, sp.Position)
+		if floor == nil {
+			continue
+		}
+		// A point refills a mob that walks or flies while it holds fewer than two (MobSpawn.ready).
+		full := 1.0
+		if sp.MobTime == 0 && mob.Mobile {
+			full = 2
+		}
+		meso, ok := worths[sp.ID]
+		if !ok {
+			for _, d := range a.wz.MobDrops[sp.ID] {
+				meso += a.dropWorth(d)
+			}
+			worths[sp.ID] = meso
+		}
+		c := &crowd{pos: sp.Position, floor: floor, mob: mob, body: mob.BodyAt(sp.Position, false), full: full, meso: meso}
+		for _, off := range forecastOffsets {
+			x := min(max(float64(c.pos.X)+float64(off), floor.left), floor.right)
+			_, y := floor.at(x)
+			c.stands = append(c.stands, types.Point[int16]{X: int16(x), Y: int16(y)})
+		}
+		crowds = append(crowds, c)
+		capacity += full
+	}
+	if limit := float64(m.MobLimit); limit > 0 && capacity > limit {
+		for _, c := range crowds {
+			c.full *= limit / capacity
+		}
+	}
+	return crowds
+}
+
+// ceiling is the most exp a second forecast can find on map id: every mob the map keeps, killed each time the map
+// refills them, which a lap that ends sooner waits for.
+func (a *BotActor) ceiling(id uint32) float64 {
+	m := a.wz.Maps[id]
+	if m == nil {
+		return 0
+	}
+	interval := m.MobSpawnInterval.Seconds()
+	if interval <= 0 {
+		return math.Inf(1)
+	}
+	exp := 0.0
+	for _, c := range a.crowds(m) {
+		exp += c.full * float64(c.mob.EXP)
+	}
+	return exp / interval
+}
+
+// mobsYielded is how much of its forecasts map id would yield by what its mobs yielded where the bot hunted them: each
+// ground it hunted for learned seconds or more yielded what it did (ledger.yielded) for the mobs it keeps, by the share
+// of its exp each keeps, and map id yields that for each of its mobs by the share of its exp the mob keeps, as forecast
+// for a mob the bot has not learned. What a forecast misses is mostly the mobs': how hard they hit, how far a hit
+// throws the bot, and how they crowd it as it climbs to them, which hold on every ground they keep.
+func (a *BotActor) mobsYielded(id uint32, learned float64) float64 {
+	shares := func(m *wz.Map) map[uint32]float64 {
+		exp := make(map[uint32]float64)
+		total := 0.0
+		for _, sp := range m.MobSpawns {
+			if mob := a.wz.Monsters[sp.ID]; mob != nil && !mob.Boss && sp.MobTime == 0 {
+				exp[sp.ID] += float64(mob.EXP)
+				total += float64(mob.EXP)
+			}
+		}
+		for mob := range exp {
+			exp[mob] /= total
+		}
+		return exp
+	}
+	m := a.wz.Maps[id]
+	if m == nil {
+		return 1
+	}
+	type weighed struct{ ratio, weight float64 }
+	mobs := make(map[uint32]weighed)
+	for ground := range a.ledger.yields {
+		ratio, seconds, _, _ := a.ledger.yielded(ground)
+		hunted := a.wz.Maps[ground]
+		if ground == id || seconds < learned || hunted == nil {
+			continue
+		}
+		for mob, share := range shares(hunted) {
+			w := mobs[mob]
+			w.ratio += ratio * share * seconds
+			w.weight += share * seconds
+			mobs[mob] = w
+		}
+	}
+	yield := 0.0
+	for mob, share := range shares(m) {
+		ratio := 1.0
+		if w := mobs[mob]; w.weight > 0 {
+			ratio = w.ratio / w.weight
+		}
+		yield += share * ratio
+	}
+	return yield
+}
+
+// forecast is the exp a second the bot would earn hunting map id alone, how many mobs a crowd it strikes holds on
+// average, the HP and MP it spends a second there, and the meso its kills bring a second (dropWorth), at hpTime and
+// mpTime seconds of hunting a point of HP and of MP costs it. It plays one lap of the map as a hunter does: from the
+// floor that keeps the most exp, under a spawn point with mobs left it strikes, with its best attack from its best
+// place on that floor, the crowd it reaches there until that crowd is dead, picks up their drops where they fell, then
+// walks the route graph (ropes, jumps and floors) to the nearest point with mobs left, and turns back to where it began
+// after the crowd that leaves the lap earning most a second. The walks go from spawn point to spawn point, as the place
+// it strikes from lies on the floor beside its point: they are the same at any price, so the next choice of ground
+// finds them again (Bot.Walks). The map refills its mobs once a spawn interval, so a lap that ends sooner waits for
+// them. A spread map loses its time to the walks; a crowded one to nothing but the strikes. Blows land as they do on
+// the hunt (huntExec.exposure): from each mob left near the place the bot strikes from, its crowd's and the others',
+// for as long as it stands there, and a hit throws it into a flight and, where it comes down off its floor, costs the
+// way back (Bot.Falls), so a crowd it kills in fewer strikes lands fewer blows. A place where a hit throws it below
+// every floor is none it strikes from. It promises the ledger the exp a second the bot earns there with nothing priced
+// (ledger.promises), against which its hunting there is held.
+func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) (rate, targets, hpUse, mpUse, income float64) {
+	m := a.wz.Maps[id]
+	if m == nil {
+		return 0, 0, 0, 0, 0
+	}
+	crowds := a.crowds(m)
+	if len(crowds) == 0 {
+		return 0, 0, 0, 0, 0
+	}
+
+	// A hunting bot keeps its Shadow Partner out (skills.BUFFS; its kit carries the rocks it takes), so a ground is
+	// weighed with the one it learned whether or not one is out as it chooses.
+	s := a.stats()
+	for _, id := range partners {
+		if d := a.skill(uint32(id)); d != nil {
+			s.partner = d
+		}
+	}
+	// An attack finds its mobs in the same zone wherever it is made from, moved there (strikeZone.moved).
+	type attack struct {
+		skill   uint32
+		hold    float64
+		mp      float64
+		limit   int
+		zones   [2]strikeZone
+		reaches [2]bool
+	}
+	var attacks []attack
+	add := func(skill uint32) {
+		atk := attack{skill: skill, limit: a.mobCount(skill), hold: strikeTime(skill, a.meanDelay(skill, s)).Seconds(),
+			mp: float64(a.mpCost(skill))}
+		for i, left := range []bool{false, true} {
+			atk.zones[i], atk.reaches[i] = a.meanArea(skill, s, types.Point[int16]{}, left)
+		}
+		attacks = append(attacks, atk)
+	}
+	add(0)
+	for skill := range a.b.Skills {
+		// A skill with a cooldown is no attack a hunt keeps making, and one that costs more MP than the bot has is
+		// none it makes at all.
+		if d := a.skill(skill); a.strikes(skill) && d != nil && d.Cooldown == 0 && a.mpCost(skill) <= int(a.b.MaxMP) {
+			add(skill)
+		}
+	}
+	slices.SortFunc(attacks, func(p, q attack) int { return int(p.skill) - int(q.skill) })
+	// The lap walks between the crowds' points and stands at their stands: what the route graph tells of them all is
+	// asked at once, and found without it at the next choice of ground.
+	var points, stands []types.Point[int16]
+	for _, c := range crowds {
+		if !slices.Contains(points, c.pos) {
+			points = append(points, c.pos)
+		}
+		stands = append(stands, c.stands...)
+	}
+	walk := a.b.Walks(a.wz, id, points)
+	fall := a.b.Falls(a.wz, id, stands)
+	// nearest is the crowd of list the bot walks to soonest from at, and the seconds it walks. A point the route
+	// graph does not reach is out of the lap: the bot never gets to its floor.
+	nearest := func(at types.Point[int16], list []*crowd) (int, float64) {
+		i, best := -1, math.Inf(1)
+		for j, o := range list {
+			if t, reach := walk(at, o.pos); reach && t.Seconds() < best {
+				i, best = j, t.Seconds()
+			}
+		}
+		return i, best
+	}
+
+	// engagement is the crowd the bot kills from one place: the exp it earns and the meso its kills drop, the seconds
+	// it takes with its MP and the blows it takes priced, the seconds it stands there, the HP the blows and the MP its
+	// spells and the blows spend, and the mobs it kills at each point.
+	type engagement struct {
+		exp, meso, took, stand float64
+		hpUse, mpUse           float64
+		killed                 map[*crowd]float64
+	}
+	// A blow of an attack on a mob, the i-th of the n it hits, is the same each time the lap weighs it.
+	type blowKey struct {
+		mob   *wz.Mob
+		skill uint32
+		i, n  int
+	}
+	blows := make(map[blowKey]float64)
+	worth := func(mob *wz.Mob, skill uint32, i, n int) float64 {
+		key := blowKey{mob: mob, skill: skill, i: i, n: n}
+		dmg, ok := blows[key]
+		if !ok {
+			dmg = s.worth(a, foe{Mob: mob}, skill, i, n, math.Inf(1))
+			blows[key] = dmg
+		}
+		return dmg
+	}
+
+	// engage is the crowd the bot kills from the floor under c, of which c is part: the bot came for c.
+	engage := func(c *crowd) engagement {
+		var best engagement
+		for _, at := range c.stands {
+			for _, atk := range attacks {
+				for side := range atk.zones {
+					if !atk.reaches[side] {
+						continue
+					}
+					area := atk.zones[side].moved(at)
+					var hit []*crowd
+					n := 0.0
+					for _, o := range crowds {
+						if o.alive > 0 && (atk.skill != healSkill || o.mob.Undead) && area.meets(o.pos, o.body) {
+							hit = append(hit, o)
+							n += o.alive
+						}
+					}
+					slices.SortFunc(hit, func(p, q *crowd) int {
+						return int(absDiff(p.pos.X, at.X)) - int(absDiff(q.pos.X, at.X))
+					})
+					n = min(n, float64(atk.limit))
+					exp, meso, casts, i := 0.0, 0.0, 1.0, 0.0
+					killed := make(map[*crowd]float64)
+					for _, o := range hit {
+						// A crowd's part of a mob is the chance it stands there: it counts by that share, and
+						// takes as long to kill as a whole one.
+						for left := o.alive; left > 0 && i < n; left-- {
+							share := min(left, 1, n-i)
+							dmg := worth(o.mob, atk.skill, int(i), int(math.Ceil(n)))
+							i += share
+							if dmg <= 0 {
+								continue
+							}
+							// The rolls spread the strike that finishes a mob: on average it dies half a strike
+							// past its HP over the mean one.
+							casts = math.Max(casts, math.Max(float64(o.mob.MaxHP), 1)/dmg+0.5)
+							exp += share * float64(o.mob.EXP)
+							meso += share * o.meso
+							killed[o] += share
+						}
+					}
+					if killed[c] == 0 {
+						continue
+					}
+					stand := casts * atk.hold
+					spells := casts * atk.mp
+					var x exposure
+					for _, o := range crowds {
+						if o.alive > 0 {
+							x.meet(a, s, o.floor == c.floor, o.mob, o.pos, at, o.alive, stand, hpTime, mpTime)
+						}
+					}
+					x.end(stand, func() (time.Duration, time.Duration, bool) { return fall(at) })
+					if x.lost {
+						continue
+					}
+					took := stand + spells*mpTime + x.over()
+					if best.took == 0 || exp/took > best.exp/best.took {
+						best = engagement{exp: exp, meso: meso, took: took, stand: stand, hpUse: x.blows * x.hp,
+							mpUse: spells + x.blows*x.mp, killed: killed}
+					}
+				}
+			}
+		}
+		return best
+	}
+
+	interval := m.MobSpawnInterval.Seconds()
+	// The lap begins on the floor whose points keep the most exp, at its middle point: a hunter settles where the mobs
+	// are thickest and goes farther only while that pays.
+	floors := make(map[*lane]float64)
+	for _, c := range crowds {
+		floors[c.floor] += c.full * float64(c.mob.EXP)
+	}
+	var rich []*crowd
+	for _, c := range crowds {
+		if len(rich) == 0 || floors[c.floor] > floors[rich[0].floor] {
+			rich = []*crowd{c}
+		} else if c.floor == rich[0].floor {
+			rich = append(rich, c)
+		}
+	}
+	slices.SortFunc(rich, func(p, q *crowd) int { return int(p.pos.X) - int(q.pos.X) })
+	first := rich[len(rich)/2]
+	// lap plays a lap of the map: what forecast gives, the exp a second it earns with nothing priced, and the seconds
+	// the lap lasts. The lap goes from crowd to nearest crowd and turns back to where it began after the crowd that
+	// earns it most a second: a short lap waits out the refill of the crowds it killed, a long one walks to crowds that
+	// take more than they give. A map that brings back only a share of the mobs it lacks each interval
+	// (Map.TickMobSpawns) holds on a lap what came back of its crowds since the last lap emptied them: the longer the
+	// lap, the fuller it finds them, and a lap over crowds that full takes its walks and a share of its strikes.
+	type lapped struct {
+		rate, pace, targets, hpUse, mpUse, income, seconds float64
+	}
+	div := float64(m.MobSpawnQuotaDivisor)
+	// closed is the lap that turns back after the crowds it struck so far: the exp, meso, the priced and the plain
+	// seconds of their strikes, the HP and MP they spend, and the walks.
+	closed := func(exp, meso, took, stood, hpUsed, mpUsed, walked, targets float64) lapped {
+		share := 1.0
+		if div > 1 {
+			for range 20 {
+				share = 1 - math.Pow(1-1/div, math.Max(share*stood+walked, interval)/interval)
+			}
+		}
+		seconds := math.Max(share*stood+walked, interval)
+		spent := math.Max(share*took+walked, interval)
+		return lapped{rate: share * exp / spent, pace: share * exp / seconds, targets: targets, hpUse: share * hpUsed / seconds,
+			mpUse: share * mpUsed / seconds, income: share * meso / seconds, seconds: seconds}
+	}
+	lap := func() lapped {
+		for _, c := range crowds {
+			c.alive = c.full
+		}
+		var best lapped
+		var exp, meso, took, stood, walked, hpUsed, mpUsed, kills float64
+		struck := 0
+		next := first
+		var start, at types.Point[int16]
+		for next != nil {
+			e := engage(next)
+			at = next.pos
+			if len(e.killed) == 0 {
+				// Nothing the bot has kills the mobs here; they stay out of the lap.
+				next.alive = 0
+			}
+			if kills == 0 {
+				start = at
+			}
+			exp, meso, took, stood = exp+e.exp, meso+e.meso, took+e.took, stood+e.stand
+			hpUsed, mpUsed = hpUsed+e.hpUse, mpUsed+e.mpUse
+			for _, o := range crowds {
+				n, ok := e.killed[o]
+				if !ok {
+					continue
+				}
+				// The shares add up to what the crowd held but for rounding, which would leave a sliver to walk back to.
+				if o.alive -= n; o.alive < 1e-9 {
+					o.alive = 0
+				}
+				kills += n
+			}
+			if len(e.killed) > 0 {
+				struck++
+			}
+			// The bot picks up what its kills dropped where they fell, at the points of the crowds it killed, and goes
+			// after the next crowd from the last of them.
+			var loot []*crowd
+			for _, o := range crowds {
+				if e.killed[o] > 0 {
+					loot = append(loot, o)
+				}
+			}
+			for len(loot) > 0 {
+				i, t := nearest(at, loot)
+				if i < 0 {
+					break
+				}
+				walked += t
+				at = loot[i].pos
+				loot = slices.Delete(loot, i, i+1)
+			}
+			if kills > 0 {
+				back := 0.0
+				if t, ok := walk(at, start); ok {
+					back = t.Seconds()
+				}
+				if l := closed(exp, meso, took, stood, hpUsed, mpUsed, walked+back, kills/float64(struck)); l.rate > best.rate {
+					best = l
+				}
+			}
+			var alive []*crowd
+			for _, o := range crowds {
+				if o.alive > 0 {
+					alive = append(alive, o)
+				}
+			}
+			next = nil
+			if i, t := nearest(at, alive); i >= 0 {
+				next = alive[i]
+				walked += t
+			}
+		}
+		return best
+	}
+	l := lap()
+	a.ledger.promises(id, l.pace*a.brain.world.rates.Exp)
+	return l.rate, l.targets, l.hpUse, l.mpUse, l.income
+}

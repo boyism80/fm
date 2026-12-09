@@ -43,4 +43,26 @@ func (p *UpdateSelfRidding) Serialize(writer *stream.StreamWriter) error {
 	return nil
 }
 
-func (p *UpdateSelfRidding) Deserialize(_ *stream.StreamReader) {}
+func (p *UpdateSelfRidding) Deserialize(reader *stream.StreamReader) {
+	var flags []constant.BuffFlag
+	for i := 0; i < constant.MaxBuffFlag; i++ {
+		mask := uint32(reader.Read32())
+		for bit := uint32(1); bit != 0; bit <<= 1 {
+			if mask&bit != 0 {
+				flags = append(flags, constant.BuffFlag{Mask: bit, Position: i + 1})
+			}
+		}
+	}
+	for _, flag := range flags {
+		if reader.Remaining() < 10 {
+			return
+		}
+		value := int32(reader.Read16())
+		p.MountID = reader.Read32()
+		p.BuffID = reader.Read32()
+		if flag == constant.BuffFlagMonsterRiding {
+			value = p.MountID
+		}
+		p.Buffs = append(p.Buffs, dto.BuffEntry{Buff: flag, Value: value})
+	}
+}

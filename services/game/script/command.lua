@@ -1263,6 +1263,18 @@ local command_funcs = {
             return true
         end,
     },
+    ["따라가기"] = {
+        privilege = ROLE.Admin,
+        usage = "<이름> - 이 채널의 그 캐릭터에게 가장 가까운 포탈로 이동",
+        command = function(me, args)
+            if not args[1] or args[1] == "" then
+                me:message("사용법: /따라가기 <이름>")
+                return true
+            end
+            me:follow(args[1])
+            return true
+        end,
+    },
     ["인스턴스이동"] = {
         privilege = ROLE.Admin,
         usage = "<맵이름|맵ID> <슬롯> [스폰포인트] - 슬롯별 인스턴스 맵 입장 (없으면 생성)",

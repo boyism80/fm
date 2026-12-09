@@ -603,7 +603,7 @@ func loadWeapons(path string) (Item, error) {
 	}
 	model.setTradeFlags(node)
 
-	for _, intField := range node.Ints {
+	for _, intField := range slices.Concat(node.Ints, node.Shorts) {
 		switch intField.Name {
 		case "reqJob":
 			model.Required.Class = intField.Value
@@ -655,6 +655,8 @@ func loadWeapons(path string) (Item, error) {
 			model.Price = intField.Value
 		case "attackSpeed":
 			model.AttackSpeed = intField.Value
+		case "attack":
+			model.Attack = intField.Value
 		case "cash":
 			if intField.Value == 1 {
 				model.Traits |= constant.ItemTraitCash
@@ -689,6 +691,7 @@ func loadWeapons(path string) (Item, error) {
 		case "kaiserOffsetX":
 		case "kaiserOffsetY":
 		case "knockback":
+			model.Knockback = intField.Value
 		case "noMoveToLocker":
 		case "weekly":
 		case "cashTradeBlock":
@@ -2044,6 +2047,9 @@ func loadTamingMob(path string) (*TamingMob, error) {
 	return &TamingMob{ID: uint32(id), Fatigue: info.Int("fatigue", 1)}, nil
 }
 
+// mobHitActions names a mob's hit actions in the order of their numbers.
+var mobHitActions = []string{"hit1", "hit2", "hitF"}
+
 func loadMob(path string) (*Mob, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -2082,7 +2088,7 @@ func loadMob(path string) (*Mob, error) {
 	model.EVA = info.Int("eva", 0)
 	model.EXP = uint32(info.Int("exp", 0))
 	model.Undead = info.Int("undead", 0) == 1
-	model.Pushed = info.Int("pushed", 0) == 1
+	model.Pushed = info.Int("pushed", 1)
 	model.SummonType = uint8(info.Int("summonType", 0))
 	model.MobType = uint8(info.Int("mobType", 0))
 	model.Boss = info.Int("boss", 0) != 0
@@ -2235,6 +2241,27 @@ func loadMob(path string) (*Mob, error) {
 			for _, frame := range motion.Canvases {
 				model.Skills[i].Duration += frame.Int("delay", 0)
 			}
+		}
+	}
+	// The client counts every action named hit... and plays hit1, hit2, hitF as actions 6, 7, 8 (sub_5BC5FD 0x5BE16B).
+	for _, child := range root.Children {
+		if len(child.Name) < 3 || !strings.EqualFold(child.Name[:3], "hit") {
+			continue
+		}
+		name := mobHitActions[min(len(model.Hits), len(mobHitActions)-1)]
+		duration := 0
+		if motion := root.find(name); motion != nil {
+			for _, frame := range motion.Canvases {
+				duration += frame.Int("delay", 0)
+			}
+		}
+		model.Hits = append(model.Hits, duration)
+	}
+	// The bot does not follow the mob's frames, so it takes the first one the mob stands, moves or flies in.
+	for _, name := range []string{"stand", "move", "fly"} {
+		if motion := root.find(name); motion != nil && len(motion.Canvases) > 0 {
+			model.Body = GetRectFromWzNode(&motion.Canvases[0])
+			break
 		}
 	}
 	model.Fly = root.find("fly") != nil
@@ -2607,7 +2634,20 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			// (0x638EB4), but for these three.
 			Passive: skillID/1000%10 == 0 && !slices.Contains([]int{5210000, 5220002, 5220011}, skillID),
 			Melee:   slices.Contains(meleeSkills, skillID),
-			Action:  skillChild.find("action").Text("0", ""),
+			Meso:    skillID == int(constant.SkillMesoExplosion),
+		}
+
+		if action := skillChild.find("action"); action != nil {
+			for _, name := range action.Strings {
+				skill.Actions = append(skill.Actions, name.Value)
+			}
+		}
+		if prepare := skillChild.find("prepare"); prepare != nil {
+			for _, field := range prepare.Strings {
+				if field.Name == "action" {
+					skill.Prepare = field.Value
+				}
+			}
 		}
 
 		for _, strField := range skillChild.Strings {
@@ -2623,6 +2663,8 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 				skill.MasterLevel = intField.Value
 			case "weapon":
 				skill.Weapon = intField.Value
+			case "skillType":
+				skill.FinalActions = intField.Value == 3
 			case "invisible":
 				if intField.Value > 0 {
 					skill.Invisible = true
@@ -2634,6 +2676,19 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			case "combatOrders":
 				if intField.Value > 0 {
 					skill.CombatOrders = true
+				}
+			}
+		}
+
+		if final := skillChild.find("finalAttack"); final != nil {
+			skill.FinalAttacks = make(map[uint32][]int, len(final.Children))
+			for _, fa := range final.Children {
+				faID, err := strconv.ParseUint(fa.Name, 10, 32)
+				if err != nil {
+					continue
+				}
+				for _, weapon := range fa.Ints {
+					skill.FinalAttacks[uint32(faID)] = append(skill.FinalAttacks[uint32(faID)], weapon.Value)
 				}
 			}
 		}
@@ -2677,6 +2732,19 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			skill.SummonMobCount = 1
 			if info := attack.find("info"); info != nil {
 				skill.SummonMobCount = info.Int("mobCount", 1)
+				if area := info.find("range"); area != nil {
+					for _, v := range area.Vectors {
+						switch v.Name {
+						case "lt":
+							skill.SummonLT = types.Vector2[int32]{X: int32(v.X), Y: int32(v.Y)}
+						case "rb":
+							skill.SummonRB = types.Vector2[int32]{X: int32(v.X), Y: int32(v.Y)}
+						case "sp":
+							skill.SummonSP = types.Vector2[int32]{X: int32(v.X), Y: int32(v.Y)}
+						}
+					}
+					skill.SummonRange = area.Int("r", 0)
+				}
 			}
 		}
 
@@ -2846,9 +2914,10 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 		// A skill that affects the party around its user (WZ affected) gives magic attack as mad too (Meditation); one
 		// with a hit effect also strikes (Heal). A passive one only adds to other attacks (Critical Shot). One that
 		// reaches mobs with no damage and no hit effect only changes their state (Threaten, Slow), which the client
-		// sends apart from attacks.
+		// sends apart from attacks. One that gives a state other skills swing from is a buff, though its damage adds
+		// to them (a charge).
 		hit := skillChild.find("hit") != nil
-		buff := skill.PartyArea && !hit
+		buff := skill.PartyArea && !hit || skill.GivesState()
 		for _, data := range skill.LevelData {
 			if buff || skill.Passive {
 				break

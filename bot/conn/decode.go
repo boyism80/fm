@@ -74,30 +74,37 @@ var decoders = func() []decoder {
 			return len(body) >= 11 && pconst.PartySubOpcode(body[0]) == pconst.PartyS2CPartyUpdate && match(body)
 		}
 	}
-	// A self buff packet starts with the buff masks; every bit set in them is a buff flag the bot knows.
-	knownBuffs := func(body []byte) bool {
-		if len(body) < constant.MaxBuffFlag*4 {
-			return false
-		}
-		known := make(map[constant.BuffFlag]bool)
-		for _, flag := range constant.AllBuffFlags() {
-			known[flag] = flag != constant.BuffFlagMonsterRiding
-		}
-		found := false
-		for i := 0; i < constant.MaxBuffFlag; i++ {
-			mask := binary.LittleEndian.Uint32(body[i*4:])
-			for bit := uint32(1); bit != 0; bit <<= 1 {
-				if mask&bit == 0 {
-					continue
-				}
-				if !known[constant.BuffFlag{Mask: bit, Position: i + 1}] {
-					return false
-				}
-				found = true
+	// A self buff packet starts with the buff masks; every bit set in them is a buff flag the bot knows. A ride lays
+	// out its stats apart from a buff (UpdateSelfRidding), so riding says whether the ride's bit is to be set or not;
+	// a cancel takes either.
+	selfBuffs := func(riding bool) func([]byte) bool {
+		return func(body []byte) bool {
+			if len(body) < constant.MaxBuffFlag*4 {
+				return false
 			}
+			known := make(map[constant.BuffFlag]bool)
+			for _, flag := range constant.AllBuffFlags() {
+				known[flag] = true
+			}
+			found, ride := false, false
+			for i := 0; i < constant.MaxBuffFlag; i++ {
+				mask := binary.LittleEndian.Uint32(body[i*4:])
+				for bit := uint32(1); bit != 0; bit <<= 1 {
+					if mask&bit == 0 {
+						continue
+					}
+					flag := constant.BuffFlag{Mask: bit, Position: i + 1}
+					if !known[flag] {
+						return false
+					}
+					found = true
+					ride = ride || flag == constant.BuffFlagMonsterRiding
+				}
+			}
+			return found && ride == riding
 		}
-		return found
 	}
+	knownBuffs := selfBuffs(false)
 
 	return []decoder{
 		newDecoder[response.Authenticate](func(body []byte) bool { return len(body) > 0 && body[0] == 0 }),
@@ -139,7 +146,8 @@ var decoders = func() []decoder {
 		newDecoder[response.UpdateStats](nil),
 		newDecoder[response.DamageCharacter](nil),
 		newDecoder[response.UpdateSelfBuff](knownBuffs),
-		newDecoder[response.CancelSelfBuff](knownBuffs),
+		newDecoder[response.UpdateSelfRidding](selfBuffs(true)),
+		newDecoder[response.CancelSelfBuff](func(body []byte) bool { return knownBuffs(body) || selfBuffs(true)(body) }),
 		newDecoder[response.UpdateBuff](func(body []byte) bool {
 			flag := constant.BuffFlagWkCharge
 			at := 4 + 4*int(flag.Position-1)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/boyism80/fm/bot"
+	"github.com/boyism80/fm/common/config"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
 	"github.com/robfig/cron/v3"
@@ -29,14 +30,17 @@ type ground struct {
 	maxLevel int
 	spawns   int
 	undead   float64
-	touch    int
 	accuracy int
 	exp      float64
 	hp       float64
 	weak     map[string]float64
 	immune   map[string]float64
 	decHP    int
-	mobs     map[uint32]int
+	// mobs are every mob the map spawns, the bosses and the timed ones it does not hunt as well: each strikes the bot
+	// there.
+	mobs map[uint32]int
+	// room is the most mobs the map keeps alive at once (MobLimit, TickMobSpawns in the game server).
+	room int
 }
 
 // How long a warp through a portal takes, from the request to standing in the next map.
@@ -88,6 +92,20 @@ var (
 // fareRow is a row of a taxi script's routes: { map, fare, beginner fare }.
 var fareRow = regexp.MustCompile(`\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}`)
 
+// What an NPC script asks of the player: its calls on it, the move to a map (at a portal, or the map's first), and
+// the level below which it refuses.
+var (
+	playerCall = regexp.MustCompile(`me:(\w+)\(`)
+	mapCall    = regexp.MustCompile(`me:map\((\d+)(?:,\s*(\d+))?\)`)
+	levelBar   = regexp.MustCompile(`me:level\(\)\s*<\s*(\d+)`)
+)
+
+// gateCalls are the calls of an NPC that takes anyone of its level on: its words, a yes, the level, the move.
+var gateCalls = map[string]bool{"dialog": true, "dialog_yes_no": true, "level": true, "map": true}
+
+// How long the talk with a gate's NPC takes: the click, its words, and the yes.
+const gateTalk = 3 * time.Second
+
 // World is what every bot knows of the game before playing: hunting grounds, towns and their shops, the lowest price
 // a shop sells each item for, return scrolls, ship timetables, and the portal ways between maps. It is built once
 // from WZ and the scripts and only read afterwards.
@@ -100,18 +118,64 @@ type World struct {
 	lines   map[string]timetable
 	npcs    map[uint32]uint32
 	towns   map[uint32]uint32
+	gates   map[uint32][]gate
+	// bars are the levels the gates ask, lowest first: a bot passes the gates of the first `opened` of them.
+	bars []int
+	// obtainable is what a player comes by in the world: what its shops sell and its mobs drop.
+	obtainable map[uint32]bool
+	rates      config.BotRates
 
 	mu        sync.Mutex
-	routes    map[[2]uint32]routeStep
-	reach     map[uint32]map[uint32]bool
+	routes    map[routeKey]routeStep
+	reach     map[reachKey]map[uint32]bool
 	crossings map[crossing]walk
 }
 
-// crossing is a walk across one map from a point into one of its portals.
+// gate is an NPC that takes a player of at least `level` from the map it stands in to portal `portal` of map `to`
+// after its words and a yes, as Jeff does up the El Nath Mountains: a way the portals do not give.
+type gate struct {
+	npc    uint32
+	at     types.Point[int16]
+	to     uint32
+	portal uint8
+	level  int
+}
+
+// crossing is a walk across one map from a point into one of its portals, or to the NPC of one of its gates.
 type crossing struct {
 	mapID uint32
 	from  types.Point[int16]
 	to    wz.Portal
+	gate  gate
+}
+
+// target is the map a crossing takes the bot to.
+func (c crossing) target() uint32 {
+	if c.gate.npc != 0 {
+		return c.gate.to
+	}
+	return uint32(c.to.TargetMapId)
+}
+
+// landing is where a crossing leaves the bot in its target map.
+func (w *World) landing(c crossing) types.Point[int16] {
+	if c.gate.npc == 0 {
+		return w.arrival(c.target(), c.to.Target)
+	}
+	if p, ok := w.wz.Maps[c.gate.to].Portals[c.gate.portal]; ok {
+		return p.Position
+	}
+	return w.spot(c.gate.to)
+}
+
+type routeKey struct {
+	from, to uint32
+	opened   int
+}
+
+type reachKey struct {
+	from   uint32
+	opened int
 }
 
 // walk is how long a crossing takes, and whether the client's walk gets there at all.
@@ -120,15 +184,17 @@ type walk struct {
 	ok   bool
 }
 
+// routeStep is the first way out of the walk route finds, a portal or a gate's NPC, with the whole walk.
 type routeStep struct {
 	portal string
+	npc    uint32
 	steps  int
-	path   []wz.Portal
+	path   []crossing
 	ok     bool
 }
 
-func NewWorld(resources *wz.Resources, scripts string) *World {
-	w := &World{wz: resources, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), routes: make(map[[2]uint32]routeStep), reach: make(map[uint32]map[uint32]bool), crossings: make(map[crossing]walk)}
+func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *World {
+	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
@@ -136,19 +202,22 @@ func NewWorld(resources *wz.Resources, scripts string) *World {
 			}
 		}
 	}
-	// WZ marks the buildings of a town as towns too; a town is the one its own return scroll leads to.
+	// A town is a WZ town the maps around it send a player back to. WZ marks the buildings of a town as towns of their
+	// own that each return to itself (Ellinia's shops, Omega Sector's), and gives some towns no return map (Mu Lung).
 	for _, m := range resources.Maps {
-		if m.IsTown && uint32(m.ReturnMapId) == m.ID {
-			w.collectShops(m.ID)
+		if town := resources.Maps[uint32(m.ReturnMapId)]; town != nil && town.IsTown && town.ID != m.ID {
+			w.towns[town.ID] = town.ID
 		}
+	}
+	towns := slices.Sorted(maps.Keys(w.towns))
+	for _, town := range towns {
+		w.collectShops(town)
 	}
 	// A town's taxi is the driver standing in it whose list shows other towns; its script builds the list from rows of
 	// { map, fare, beginner fare }. The name does not tell: Lith Harbor's driver has none of a taxi, and the deluxe
 	// taxis of Lith Harbor and Ellinia drive only to the Ant Tunnel.
-	for _, m := range resources.Maps {
-		if !m.IsTown || uint32(m.ReturnMapId) != m.ID {
-			continue
-		}
+	for _, town := range towns {
+		m := resources.Maps[town]
 		for _, sp := range m.NpcSpawns {
 			data, err := os.ReadFile(filepath.Join(scripts, "npc", strconv.Itoa(int(sp.ID))+".lua"))
 			if err != nil {
@@ -159,8 +228,8 @@ func NewWorld(resources *wz.Resources, scripts string) *World {
 				to, _ := strconv.Atoi(row[1])
 				full, _ := strconv.Atoi(row[2])
 				beginner, _ := strconv.Atoi(row[3])
-				if town := resources.Maps[uint32(to)]; town != nil && town.IsTown && uint32(town.ReturnMapId) == town.ID && town.ID != m.ID {
-					fares[town.ID] = [2]int{full, beginner}
+				if town := uint32(to); w.towns[town] == town && town != m.ID {
+					fares[town] = [2]int{full, beginner}
 				}
 			}
 			if len(fares) > 0 {
@@ -169,7 +238,10 @@ func NewWorld(resources *wz.Resources, scripts string) *World {
 			}
 		}
 	}
-	// A ship line is a state machine script that keeps its own timetable; the server runs its cron on local time.
+	w.collectGates(scripts)
+	// A ship line is a state machine script that keeps its own timetable, or a route of the shared ferry library that
+	// keeps one for all its lines; the server runs its cron on local time.
+	routes, _ := os.ReadFile(filepath.Join(scripts, "lib", "ferry_route.lua"))
 	files, _ := filepath.Glob(filepath.Join(scripts, "state_machine", "*.lua"))
 	for _, file := range files {
 		data, err := os.ReadFile(file)
@@ -177,6 +249,9 @@ func NewWorld(resources *wz.Resources, scripts string) *World {
 			continue
 		}
 		text := string(data)
+		if strings.Contains(text, `require("script/lib/ferry_route")`) {
+			text = string(routes)
+		}
 		cronRow, entry, takeoff, sail := dockCron.FindStringSubmatch(text), entryMs.FindStringSubmatch(text), takeoffMs.FindStringSubmatch(text), sailMs.FindStringSubmatch(text)
 		if cronRow == nil || entry == nil || takeoff == nil || sail == nil {
 			continue
@@ -191,6 +266,21 @@ func NewWorld(resources *wz.Resources, scripts string) *World {
 		}
 		w.lines[strings.TrimSuffix(filepath.Base(file), ".lua")] = timetable{docks: docks, entry: ms(entry), leaves: ms(takeoff), sails: ms(sail)}
 	}
+	w.obtainable = make(map[uint32]bool)
+	for _, sh := range resources.Shops {
+		for _, it := range sh.Items {
+			w.obtainable[it.ItemID] = true
+		}
+	}
+	for _, m := range resources.Maps {
+		for _, sp := range m.MobSpawns {
+			for _, d := range resources.MobDrops[sp.ID] {
+				if d.Quest == 0 {
+					w.obtainable[d.Item] = true
+				}
+			}
+		}
+	}
 	for _, m := range resources.Maps {
 		if g, ok := w.summarize(m); ok {
 			w.grounds = append(w.grounds, g)
@@ -200,8 +290,92 @@ func NewWorld(resources *wz.Resources, scripts string) *World {
 	return w
 }
 
-// collectShops finds the shops of a town: in the town and in the buildings a few portals from it, leaving out the
-// buildings WZ gives to another town.
+// collectGates finds the gates: the NPCs whose script moves the player to one map, asking nothing but a yes and,
+// when it refuses below a level, that level.
+func (w *World) collectGates(scripts string) {
+	rules := make(map[uint32]*gate)
+	rule := func(npc uint32) *gate {
+		if g, ok := rules[npc]; ok {
+			return g
+		}
+		rules[npc] = nil
+		data, err := os.ReadFile(filepath.Join(scripts, "npc", strconv.Itoa(int(npc))+".lua"))
+		if err != nil {
+			return nil
+		}
+		text := string(data)
+		moves := mapCall.FindAllStringSubmatch(text, -1)
+		if len(moves) != 1 {
+			return nil
+		}
+		for _, call := range playerCall.FindAllStringSubmatch(text, -1) {
+			if !gateCalls[call[1]] {
+				return nil
+			}
+		}
+		to, _ := strconv.Atoi(moves[0][1])
+		portal, _ := strconv.Atoi(moves[0][2])
+		g := &gate{npc: npc, to: uint32(to), portal: uint8(portal)}
+		if bar := levelBar.FindStringSubmatch(text); bar != nil {
+			g.level, _ = strconv.Atoi(bar[1])
+		}
+		if w.wz.Maps[g.to] == nil {
+			return nil
+		}
+		rules[npc] = g
+		return g
+	}
+	for _, id := range slices.Sorted(maps.Keys(w.wz.Maps)) {
+		m := w.wz.Maps[id]
+		for _, key := range slices.Sorted(maps.Keys(m.NpcSpawns)) {
+			sp := m.NpcSpawns[key]
+			g := rule(sp.ID)
+			if g == nil || g.to == id {
+				continue
+			}
+			at := *g
+			at.at = types.Point[int16]{X: sp.Position.X, Y: sp.CollisionY}
+			w.gates[id] = append(w.gates[id], at)
+			if !slices.Contains(w.bars, at.level) {
+				w.bars = append(w.bars, at.level)
+			}
+		}
+	}
+	slices.Sort(w.bars)
+}
+
+// opened is how many of the gates' levels a bot of level `level` has reached.
+func (w *World) opened(level int) int {
+	n := 0
+	for n < len(w.bars) && w.bars[n] <= level {
+		n++
+	}
+	return n
+}
+
+// exits are the ways out of map `id` from point `at`: its plain portals, and the gates of the first `opened` levels.
+func (w *World) exits(id uint32, at types.Point[int16], opened int) []crossing {
+	m := w.wz.Maps[id]
+	if m == nil {
+		return nil
+	}
+	var out []crossing
+	for _, key := range slices.Sorted(maps.Keys(m.Portals)) {
+		p := m.Portals[key]
+		if _, ok := w.leads(p); ok {
+			out = append(out, crossing{mapID: id, from: at, to: p})
+		}
+	}
+	for _, g := range w.gates[id] {
+		if w.opened(g.level) <= opened {
+			out = append(out, crossing{mapID: id, from: at, gate: g})
+		}
+	}
+	return out
+}
+
+// collectShops finds the shops of a town: in the town and in the buildings a few portals from it, leaving out other
+// towns.
 func (w *World) collectShops(town uint32) {
 	depth := map[uint32]int{town: 0}
 	queue := []uint32{town}
@@ -238,7 +412,7 @@ func (w *World) collectShops(town uint32) {
 			}
 			next := uint32(p.TargetMapId)
 			nm := w.wz.Maps[next]
-			if _, seen := depth[next]; seen || nm == nil || len(nm.MobSpawns) > 0 || (nm.IsTown && nm.ReturnMapId != noReturnMap && uint32(nm.ReturnMapId) != town) {
+			if _, seen := depth[next]; seen || nm == nil || len(nm.MobSpawns) > 0 || w.towns[next] == next {
 				continue
 			}
 			depth[next] = depth[cur] + 1
@@ -253,23 +427,25 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 	if m.IsTown || len(m.MobSpawns) < 4 || m.ReturnMapId <= 0 || m.ReturnMapId == noReturnMap || m.FieldLimit != 0 {
 		return ground{}, false
 	}
-	town := uint32(m.ReturnMapId)
-	if len(w.shops[town]) == 0 {
+	town, ok := w.supplier(uint32(m.ReturnMapId))
+	if !ok {
 		return ground{}, false
 	}
 	g := ground{mapID: m.ID, town: town, minLevel: 999, weak: map[string]float64{}, immune: map[string]float64{}, decHP: m.DecHP, mobs: map[uint32]int{}}
 	for _, sp := range m.MobSpawns {
 		mob := w.wz.Monsters[sp.ID]
-		if mob == nil || mob.Boss || sp.MobTime > 0 {
+		if mob == nil {
+			continue
+		}
+		g.mobs[sp.ID]++
+		if mob.Boss || sp.MobTime > 0 {
 			continue
 		}
 		g.spawns++
-		g.mobs[sp.ID]++
 		g.level += float64(mob.Level)
 		g.minLevel, g.maxLevel = min(g.minLevel, int(mob.Level)), max(g.maxLevel, int(mob.Level))
 		g.exp += float64(mob.EXP)
 		g.hp += float64(mob.MaxHP)
-		g.touch = max(g.touch, mob.PADamage)
 		g.accuracy = max(g.accuracy, mob.ACC)
 		if mob.Undead {
 			g.undead++
@@ -288,23 +464,55 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 	}
 	n := float64(g.spawns)
 	g.level, g.exp, g.hp, g.undead = g.level/n, g.exp/n, g.hp/n, g.undead/n
+	g.room = m.MobLimit
 	for elem := range g.weak {
 		g.weak[elem] /= n
 	}
 	for elem := range g.immune {
 		g.immune[elem] /= n
 	}
-	if !w.reachable(town)[m.ID] {
+	// A ground is there for a bot of any level: every gate is open.
+	if !w.reachable(town, len(w.bars))[m.ID] {
 		return ground{}, false
 	}
 	return g, true
 }
 
+// supplier is the town a player hunting the maps that return to map `home` buys from: home itself, or where home
+// has no shop (Sleepywood keeps its one in the paid sauna) or is no town, the town fewest plain portals away that
+// has one.
+func (w *World) supplier(home uint32) (uint32, bool) {
+	if len(w.shops[home]) > 0 {
+		return home, true
+	}
+	seen := map[uint32]bool{home: true}
+	queue := []uint32{home}
+	for len(queue) > 0 {
+		m := w.wz.Maps[queue[0]]
+		queue = queue[1:]
+		if m == nil {
+			continue
+		}
+		for _, id := range slices.Sorted(maps.Keys(m.Portals)) {
+			next, ok := w.leads(m.Portals[id])
+			if !ok || seen[next] {
+				continue
+			}
+			if len(w.shops[next]) > 0 {
+				return next, true
+			}
+			seen[next] = true
+			queue = append(queue, next)
+		}
+	}
+	return 0, false
+}
+
 // rideFrom is the taxi the bot can walk to from a map that drives toward map to: a taxi drives between the towns
 // of its own land, so the walk from its stand must reach to as well. The taxi of the town the bot is in comes first.
-func (w *World) rideFrom(from, to uint32) (taxi, bool) {
-	reach := w.reachable(from)
-	serves := func(t taxi) bool { return reach[t.mapID] && w.reachable(t.mapID)[to] }
+func (w *World) rideFrom(from, to uint32, opened int) (taxi, bool) {
+	reach := w.reachable(from, opened)
+	serves := func(t taxi) bool { return reach[t.mapID] && w.reachable(t.mapID, opened)[to] }
 	if t, ok := w.taxis[w.towns[from]]; ok && serves(t) {
 		return t, true
 	}
@@ -316,30 +524,32 @@ func (w *World) rideFrom(from, to uint32) (taxi, bool) {
 	return taxi{}, false
 }
 
-// route is the next portal on the shortest walk of plain portals from one map to another.
-func (w *World) route(from, to uint32) (routeStep, bool) {
+// route is the first way out on the shortest walk of plain portals and the gates of the first `opened` levels from
+// one map to another.
+func (w *World) route(from, to uint32, opened int) (routeStep, bool) {
 	if from == to {
 		return routeStep{ok: true}, true
 	}
-	key := [2]uint32{from, to}
+	key := routeKey{from: from, to: to, opened: opened}
 	w.mu.Lock()
 	step, ok := w.routes[key]
 	w.mu.Unlock()
 	if ok {
 		return step, step.ok
 	}
-	step = w.search(from, to)
+	step = w.search(from, to, opened)
 	w.mu.Lock()
 	w.routes[key] = step
 	w.mu.Unlock()
 	return step, step.ok
 }
 
-// reachable is every map the plain portals link to from one map, whether or not the walk inside each map reaches
-// them: a cheap first cut that `route` and the walk time then settle.
-func (w *World) reachable(from uint32) map[uint32]bool {
+// reachable is every map the plain portals and the gates of the first `opened` levels link to from one map, whether
+// or not the walk inside each map reaches them: a cheap first cut that `route` and the walk time then settle.
+func (w *World) reachable(from uint32, opened int) map[uint32]bool {
+	key := reachKey{from: from, opened: opened}
 	w.mu.Lock()
-	seen, ok := w.reach[from]
+	seen, ok := w.reach[key]
 	w.mu.Unlock()
 	if ok {
 		return seen
@@ -347,30 +557,27 @@ func (w *World) reachable(from uint32) map[uint32]bool {
 	seen = map[uint32]bool{from: true}
 	queue := []uint32{from}
 	for len(queue) > 0 {
-		m := w.wz.Maps[queue[0]]
+		id := queue[0]
 		queue = queue[1:]
-		if m == nil {
-			continue
-		}
-		for _, p := range m.Portals {
-			next, ok := w.leads(p)
-			if ok && !seen[next] {
+		for _, c := range w.exits(id, types.Point[int16]{}, opened) {
+			if next := c.target(); !seen[next] {
 				seen[next] = true
 				queue = append(queue, next)
 			}
 		}
 	}
 	w.mu.Lock()
-	w.reach[from] = seen
+	w.reach[key] = seen
 	w.mu.Unlock()
 	return seen
 }
 
-// search finds the walk of fewest portals from map `from`, entered at its spawn point, to map `to`. It goes through
+// search finds the walk of fewest portals and gates of the first `opened` levels from map `from`, entered at its
+// spawn point, to map `to`. It goes through
 // a portal only where the client's walk reaches it from where the bot came into the map, as a drop or a jump quest
 // can leave no way back up. Trying the walk across a map is slow, so the search takes every crossing not yet tried
 // as open and tries only those on the path it finds; a closed one sends it to search again without it.
-func (w *World) search(from, to uint32) routeStep {
+func (w *World) search(from, to uint32, opened int) routeStep {
 	type place struct {
 		mapID uint32
 		at    types.Point[int16]
@@ -390,13 +597,9 @@ func (w *World) search(from, to uint32) routeStep {
 		for len(queue) > 0 && path == nil {
 			cur := queue[0]
 			queue = queue[1:]
-			for _, p := range w.wz.Maps[cur.mapID].Portals {
-				target, ok := w.leads(p)
-				if !ok {
-					continue
-				}
-				next := place{mapID: target, at: w.arrival(target, p.Target)}
-				c := crossing{mapID: cur.mapID, from: cur.at, to: p}
+			for _, c := range w.exits(cur.mapID, cur.at, opened) {
+				target := c.target()
+				next := place{mapID: target, at: w.landing(c)}
 				if _, done := seen[next]; done {
 					continue
 				}
@@ -422,18 +625,37 @@ func (w *World) search(from, to uint32) routeStep {
 			return routeStep{}
 		}
 		if !slices.ContainsFunc(path, func(c crossing) bool { return !w.cross(c).ok }) {
-			portals := make([]wz.Portal, len(path))
-			for i, c := range path {
-				portals[i] = c.to
-			}
-			return routeStep{portal: portals[0].Name, steps: len(portals), path: portals, ok: true}
+			return routeStep{portal: path[0].to.Name, npc: path[0].gate.npc, steps: len(path), path: path, ok: true}
 		}
 	}
 }
 
+// groundOn is the ground of map id, if it is one.
+func (w *World) groundOn(id uint32) (ground, bool) {
+	i := slices.IndexFunc(w.grounds, func(g ground) bool { return g.mapID == id })
+	if i < 0 {
+		return ground{}, false
+	}
+	return w.grounds[i], true
+}
+
+// passed is the maps the walk from map `from` to map `to` through the gates of the first `opened` levels enters
+// before `to`.
+func (w *World) passed(from, to uint32, opened int) []uint32 {
+	step, ok := w.route(from, to, opened)
+	if !ok || len(step.path) == 0 {
+		return nil
+	}
+	maps := make([]uint32, 0, len(step.path)-1)
+	for _, c := range step.path[:len(step.path)-1] {
+		maps = append(maps, c.target())
+	}
+	return maps
+}
+
 // scrollTown is the town a return scroll takes the bot to from map `from`: the map's return map for a nearest-town
 // scroll, else the town it names, which the server allows only on the land of `from` (the land the walk from that
-// town links to).
+// town links to). In that town or one of its buildings the scroll takes the bot nowhere it is not already.
 func (w *World) scrollTown(item, from uint32) (uint32, bool) {
 	consume, ok := w.wz.Items[item].(*wz.Consume)
 	m := w.wz.Maps[from]
@@ -443,10 +665,10 @@ func (w *World) scrollTown(item, from uint32) (uint32, bool) {
 	town := uint32(consume.MoveTo)
 	if consume.MoveTo == wz.ConsumeMoveToReturnMap {
 		town = uint32(m.ReturnMapId)
-	} else if !w.reachable(town)[from] {
+	} else if !w.reachable(town, 0)[from] {
 		return 0, false
 	}
-	if town == from || w.wz.Maps[town] == nil {
+	if town == from || w.towns[from] == town || w.wz.Maps[town] == nil {
 		return 0, false
 	}
 	return town, true
@@ -465,23 +687,26 @@ func (w *World) leads(p wz.Portal) (uint32, bool) {
 // walk across each map, faster by the bot's speed, and the warp at each portal. A map the walk cannot cross on the
 // way leaves no walk, as the bot's move fails there too.
 func (w *World) walkTime(b *bot.Bot, from uint32, start types.Point[int16], to uint32) (time.Duration, bool) {
-	step, ok := w.route(from, to)
+	step, ok := w.route(from, to, w.opened(int(b.Level)))
 	if !ok {
 		return 0, false
 	}
-	var spent time.Duration
-	at, pos := from, start
-	for _, p := range step.path {
-		c := w.cross(crossing{mapID: at, from: pos, to: p})
-		if !c.ok {
+	var spent, talks time.Duration
+	pos := start
+	for _, c := range step.path {
+		c.from = pos
+		walked := w.cross(c)
+		if !walked.ok {
 			return 0, false
 		}
-		spent += c.time
-		at = uint32(p.TargetMapId)
-		pos = w.arrival(at, p.Target)
+		spent += walked.time
+		if c.gate.npc != 0 {
+			talks += gateTalk
+		}
+		pos = w.landing(c)
 	}
 	speed, _ := b.MoveStats()
-	return spent*100/time.Duration(speed) + warpTime*time.Duration(len(step.path)), true
+	return spent*100/time.Duration(speed) + talks + warpTime*time.Duration(len(step.path)), true
 }
 
 // cross is how the client walks across a map at the base speed.
@@ -493,7 +718,11 @@ func (w *World) cross(c crossing) walk {
 		return known
 	}
 	var result walk
-	result.time, result.ok = bot.WalkTime(w.wz, c.mapID, c.from, c.to)
+	if c.gate.npc != 0 {
+		result.time, result.ok = bot.WalkTimeTo(w.wz, c.mapID, c.from, c.gate.at)
+	} else {
+		result.time, result.ok = bot.WalkTime(w.wz, c.mapID, c.from, c.to)
+	}
 	w.mu.Lock()
 	w.crossings[c] = result
 	w.mu.Unlock()

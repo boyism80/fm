@@ -1,9 +1,6 @@
 package game
 
 import (
-	"sync/atomic"
-	"time"
-
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
@@ -11,8 +8,6 @@ import (
 	pconst "github.com/boyism80/fm/protocol/constant"
 	lua "github.com/yuin/gopher-lua"
 )
-
-const teleportStoneTargetTimeout = 3 * time.Second
 
 type TeleportStones struct {
 	owner   *Character
@@ -138,31 +133,17 @@ func (t *TeleportStones) Use(ctx actor.Context, invType constant.InventoryType, 
 		return
 	}
 	admin := t.owner.HasRoleAtLeast(constant.RoleAdmin)
-	var settled atomic.Bool
-	settle := func(run func(ctx actor.Context)) {
-		t.owner.gameWorld.Systems().Get[*DispatchSystem]().Visit(t.owner.GetID(), func(ctx actor.Context, _ *Character) {
-			if settled.CompareAndSwap(false, true) {
-				run(ctx)
-			}
-		})
-	}
-	time.AfterFunc(teleportStoneTargetTimeout, func() {
-		settle(func(actor.Context) {
-			fail(pconst.TeleportStoneResultNotFound)
-		})
-	})
-	t.owner.gameWorld.Systems().Get[*DispatchSystem]().Visit(targetID, func(_ actor.Context, target *Character) {
-		if target == nil || ((target.IsHidden() || target.HasRoleAtLeast(constant.RoleAdmin)) && !admin) {
-			settle(func(actor.Context) {
-				fail(pconst.TeleportStoneResultNotFound)
-			})
-			return
+	t.owner.gameWorld.Systems().Get[*DispatchSystem]().Ask(t.owner.GetID(), targetID, func(target *Character) func(ctx actor.Context) {
+		if (target.IsHidden() || target.HasRoleAtLeast(constant.RoleAdmin)) && !admin {
+			return nil
 		}
 		targetMap := target.GetMap()
 		spawnPoint := targetMap.wz.FindClosestPortalSpawnID(target.position)
-		settle(func(ctx actor.Context) {
+		return func(ctx actor.Context) {
 			t.teleport(ctx, itemID, vip, targetMap, spawnPoint, true, consume, fail)
-		})
+		}
+	}, func(actor.Context) {
+		fail(pconst.TeleportStoneResultNotFound)
 	})
 }
 

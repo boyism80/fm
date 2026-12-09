@@ -23,6 +23,7 @@
       <nav class="views">
         <a data-view="run">실행</a>
         <a data-view="history">기록</a>
+        <a data-view="online">접속 봇<em id="online-count"></em></a>
       </nav>
       <div class="online off" id="online">Master 연결 중</div>
     </header>
@@ -257,6 +258,49 @@
           </table>
         </div>
         <div class="detail-failures" id="detail-failures"></div>
+      </div>
+    </main>
+
+    <main class="view" id="view-online" hidden>
+      <section class="card hero">
+        <div>
+          <div class="eyebrow">bot -mode load</div>
+          <h1>접속 봇</h1>
+          <p class="lead">
+            부하 실행이 2초마다 알리는 봇의 레벨·맵·좌표·활동입니다. 이름을 누르면 게임에서 그 봇에게 가는
+            <span class="mono">/따라가기</span> 명령어가 복사됩니다.
+          </p>
+        </div>
+      </section>
+      <div class="notice" id="online-notice" hidden></div>
+      <div class="card toolbar">
+        <div class="row">
+          <label class="search"
+            ><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg
+            ><input id="online-search" placeholder="이름·맵·활동 검색" aria-label="접속 봇 검색"
+          /></label>
+          <span class="mono faint" id="online-note">-</span>
+        </div>
+        <div class="chips" id="online-maps"></div>
+      </div>
+      <div class="card">
+        <div class="tbl">
+          <table>
+            <thead>
+              <tr>
+                <th>이름</th>
+                <th class="num">레벨</th>
+                <th class="num">직업</th>
+                <th>맵</th>
+                <th class="num">좌표</th>
+                <th class="num">HP</th>
+                <th>활동</th>
+                <th>실행</th>
+              </tr>
+            </thead>
+            <tbody id="online-bots"></tbody>
+          </table>
+        </div>
       </div>
     </main>
 

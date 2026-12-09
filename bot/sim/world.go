@@ -1,0 +1,185 @@
+// Package sim is a game server a load bot plays against in its own process, at a clock of its own: it keeps the
+// field the bot hunts on by the game server's rules, and moves its clock from one event to the next without waiting.
+package sim
+
+import (
+	"container/heap"
+	"fmt"
+	"math/rand/v2"
+	"time"
+
+	"github.com/boyism80/fm/bot"
+	"github.com/boyism80/fm/bot/conn"
+	"github.com/boyism80/fm/common/config"
+	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/stream"
+)
+
+// packet is a packet the server sends.
+type packet interface {
+	Opcode() uint16
+	Serialize(writer *stream.StreamWriter) error
+}
+
+// World is the server of one bot: its clock, the events due at their times, the character as the bot knows it (me),
+// and the fields the bot has been on.
+type World struct {
+	wz      *wz.Resources
+	rates   config.BotRates
+	rng     *rand.Rand
+	now     time.Time
+	seq     uint64
+	events  events
+	latency time.Duration
+	// toBot gives the bot a packet the world sends it.
+	toBot func(opcode uint16, body []byte)
+
+	me        *bot.Bot
+	rec       *recording
+	replaying bool
+	fields    map[uint32]*field
+	here      *field
+	shop      *wz.Shop
+	casts     map[uint32]int
+	castAt    map[uint32]time.Time
+	debuffs   map[constant.DebuffFlag]struct{}
+	died      bool
+
+	// unanswered counts the packets the bot sent that the world has no answer for, and uncast the buff skills the bot cast
+	// that the recorded run never did.
+	unanswered map[string]int
+	uncast     map[uint32]int
+}
+
+// New is a world at clock start whose rolls follow seed, at the server's rates, which answers the bot after latency.
+// me holds the character as the bot will know it.
+func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint64, start time.Time, latency time.Duration) *World {
+	return &World{wz: resources, rates: rates, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), now: start,
+		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), castAt: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
+		unanswered: make(map[string]int), uncast: make(map[uint32]int)}
+}
+
+// Load makes the character of the recorded run at tape: the bot (through Listen) and the world take the packets the
+// live server sent it up to its ready notice, and the world learns from the rest what it takes as recorded. scratch
+// is a bot the world follows the whole recording on. The bot is then on the map its making left it on, whose field the
+// world shows it anew.
+func (w *World) Load(tape string, scratch *bot.Bot) error {
+	lines, err := readTape(tape)
+	if err != nil {
+		return err
+	}
+	rec, err := study(lines, scratch)
+	if err != nil {
+		return fmt.Errorf("tape %s: %w", tape, err)
+	}
+	w.rec = rec
+	w.replaying = true
+	for _, line := range rec.made {
+		if decoded, err := conn.Decode(line.opcode, line.body); err == nil && decoded != nil {
+			w.me.Update(decoded)
+		}
+		if w.toBot != nil {
+			w.toBot(line.opcode, line.body)
+		}
+	}
+	w.replaying = false
+	w.warp(w.me.Map, w.me.Spawn)
+	w.Every(fieldTick, func() {
+		if w.here != nil {
+			w.here.refill()
+		}
+	})
+	return nil
+}
+
+// Died reports whether the character died; the world has no revival.
+func (w *World) Died() bool {
+	return w.died
+}
+
+// Unanswered is what the bot sent that the world has no answer for: packets by type, and skills the recorded run never
+// cast.
+func (w *World) Unanswered() (map[string]int, map[uint32]int) {
+	return w.unanswered, w.uncast
+}
+
+// Now is the world's clock.
+func (w *World) Now() time.Time {
+	return w.now
+}
+
+// At runs fn when the clock reaches t; events at the same time run in the order they were set.
+func (w *World) At(t time.Time, fn func()) {
+	w.seq++
+	heap.Push(&w.events, &event{at: t, seq: w.seq, fn: fn})
+}
+
+// Every runs fn each period from one period on.
+func (w *World) Every(period time.Duration, fn func()) {
+	var next func()
+	next = func() {
+		fn()
+		w.At(w.now.Add(period), next)
+	}
+	w.At(w.now.Add(period), next)
+}
+
+// Run runs the events due up to until, moving the clock to each, and leaves the clock at until.
+func (w *World) Run(until time.Time) {
+	for len(w.events) > 0 && !w.events[0].at.After(until) {
+		e := heap.Pop(&w.events).(*event)
+		w.now = e.at
+		e.fn()
+	}
+	w.now = until
+}
+
+// Listen gives the bot the packets the world sends it.
+func (w *World) Listen(toBot func(opcode uint16, body []byte)) {
+	w.toBot = toBot
+}
+
+// Link is the bot's connection to the world.
+func (w *World) Link() bot.Link {
+	return link{w}
+}
+
+type link struct{ w *World }
+
+func (l link) Send(pkt bot.Outbound) error {
+	l.w.handle(pkt)
+	return nil
+}
+
+func (l link) Read() (uint16, []byte, error) {
+	return 0, nil, fmt.Errorf("sim: the world sends the bot its packets itself")
+}
+
+func (link) SetDeadline(time.Time) error { return nil }
+func (link) SetPongDelay(time.Duration)  {}
+func (link) Close() error                { return nil }
+
+type event struct {
+	at  time.Time
+	seq uint64
+	fn  func()
+}
+
+type events []*event
+
+func (h events) Len() int { return len(h) }
+func (h events) Less(i, j int) bool {
+	if !h[i].at.Equal(h[j].at) {
+		return h[i].at.Before(h[j].at)
+	}
+	return h[i].seq < h[j].seq
+}
+func (h events) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h *events) Push(x any)   { *h = append(*h, x.(*event)) }
+func (h *events) Pop() any {
+	old := *h
+	e := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return e
+}

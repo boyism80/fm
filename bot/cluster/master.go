@@ -16,8 +16,8 @@ import (
 //go:embed web
 var web embed.FS
 
-// Master serves the dashboard, takes agent connections and hands the suites of one run at a time to them.
-// Agents run the bots; the master runs none.
+// Master serves the dashboard, takes agent connections and hands the suites of one run at a time to them, and lists
+// the bots that load runs keep online. Agents and load runs run the bots; the master runs none.
 type Master struct {
 	cfg       *config.Bot
 	wz        *wz.Resources
@@ -29,6 +29,7 @@ type Master struct {
 	nextBase  int
 	nextTag   int
 	listeners map[chan []byte]bool
+	online    map[string]*onlineRun
 }
 
 func NewMaster(cfg *config.Bot, resources *wz.Resources, dir, token string) *Master {
@@ -38,6 +39,7 @@ func NewMaster(cfg *config.Bot, resources *wz.Resources, dir, token string) *Mas
 		dir:       dir,
 		token:     token,
 		listeners: make(map[chan []byte]bool),
+		online:    make(map[string]*onlineRun),
 	}
 }
 
@@ -61,6 +63,7 @@ func (m *Master) ListenAndServe(addr string) error {
 	mux.HandleFunc("GET /api/runs/{id}", m.history)
 	mux.HandleFunc("POST /api/agents/{id}/quit", m.quit)
 	mux.HandleFunc("GET /ws/agent", m.accept)
+	mux.HandleFunc("POST /api/load", m.report)
 
 	go func() {
 		for range time.Tick(heartbeatInterval) {
@@ -120,7 +123,7 @@ func (m *Master) state() []byte {
 	for _, a := range m.agents {
 		agents = append(agents, a.row())
 	}
-	data, _ := json.Marshal(map[string]any{"now": time.Now(), "run": m.run, "agents": agents})
+	data, _ := json.Marshal(map[string]any{"now": time.Now(), "run": m.run, "agents": agents, "online": m.onlineRuns()})
 	return data
 }
 

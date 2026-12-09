@@ -15,7 +15,8 @@ func (ch *Character) inBerserk() bool {
 	return uint64(ch.GetHp())*100/uint64(ch.GetMaxHp()) <= uint64(berserk.X)
 }
 
-// comboPercent implements the client's stored-count minus one convention.
+// comboPercent is the damage percent the character's combo orbs give an attack, a finisher's or another's. The client
+// counts the orbs one less than the stored value.
 func (ch *Character) comboPercent(finisher bool) float64 {
 	baseID, advancedID, capLevel := constant.SkillComboAttack, constant.SkillAdvancedCombo, 30
 	if ch.class >= constant.ClassNoblesse {
@@ -31,31 +32,7 @@ func (ch *Character) comboPercent(finisher bool) float64 {
 			skill = advanced
 		}
 	}
-
-	c := int(ch.buffs.value(constant.BuffFlagCombo)) - 1
-	d := float64(skill.Damage)
-	l := float64(level)
-	if finisher {
-		if c >= 2 && c <= 5 {
-			return d + math.Trunc([]float64{24, 64, 120, 184}[c-2]*(l-1)/29) + []float64{6, 16, 30, 46}[c-2]
-		}
-		if c >= 6 && c <= 10 {
-			return d + []float64{250, 270, 290, 305, 320}[c-6]
-		}
-	}
-	if c == 1 {
-		return d
-	}
-	if c >= 2 && c <= 5 {
-		return d + math.Trunc(5*float64(c-1)*(l-1)/29)
-	}
-	if c >= 6 && c <= 10 {
-		return d + []float64{24, 28, 32, 36, 40}[c-6]
-	}
-	if c < 0 {
-		return 0
-	}
-	return 100
+	return skill.ComboPercent(int(level), int(ch.buffs.value(constant.BuffFlagCombo))-1, finisher)
 }
 
 // damageStats snapshots what the client damage formula reads: the basic stats

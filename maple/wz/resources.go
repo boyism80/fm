@@ -50,6 +50,7 @@ type node struct {
 	Children []node        `xml:"imgdir"`
 	Strings  []stringField `xml:"string"`
 	Ints     []intField    `xml:"int"`
+	Shorts   []intField    `xml:"short"`
 	Floats   []floatField  `xml:"float"`
 	Doubles  []floatField  `xml:"double"`
 	Vectors  []vectorField `xml:"vector"`
@@ -61,7 +62,7 @@ func (n *node) IntOK(name string) (int, bool) {
 	if n == nil {
 		return 0, false
 	}
-	for _, f := range n.Ints {
+	for _, f := range slices.Concat(n.Ints, n.Shorts) {
 		if f.Name == name {
 			return f.Value, true
 		}
@@ -181,7 +182,7 @@ type Resources struct {
 	Strings                 *StringData
 	ExpTable                []uint32
 	StandardPDD             [][]int
-	ActionDelays            map[string]int
+	Actions                 map[string]Action
 	AfterImages             map[string][]map[string]types.Rect[int32]
 	Shops                   map[uint32]*Shop
 	Commodities             map[uint32]*Commodity
@@ -815,6 +816,13 @@ func NewResources(wzPath string) *Resources {
 			fmt.Printf("Loading skill files: %.1f%%\n", percent)
 		}
 	}
+	for _, skill := range skills {
+		for id := range skill.FinalAttacks {
+			if final, ok := skills[id]; ok {
+				final.FinalAttack = true
+			}
+		}
+	}
 
 	mobSkills := map[uint32]map[uint8]*MobSkillLevelData{}
 	mobSkillPath := filepath.Join(wzPath, "Skill.wz", "MobSkill.img.xml")
@@ -852,7 +860,7 @@ func NewResources(wzPath string) *Resources {
 		log.Printf("Failed to load StandardPDD.img.xml: %v", err)
 	}
 
-	actionDelays, err := loadActionDelays(filepath.Join(wzPath, "Character.wz", "00002000.img.xml"))
+	actions, err := loadActions(filepath.Join(wzPath, "Character.wz", "00002000.img.xml"))
 	if err != nil {
 		log.Printf("Failed to load character actions: %v", err)
 	}
@@ -880,7 +888,7 @@ func NewResources(wzPath string) *Resources {
 		Strings:           stringData,
 		ExpTable:          expTable,
 		StandardPDD:       standardPDD,
-		ActionDelays:      actionDelays,
+		Actions:           actions,
 		AfterImages:       afterImages,
 		Skills:            skills,
 		MobSkills:         mobSkills,

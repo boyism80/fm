@@ -92,12 +92,14 @@ func (e *castExec) tick(a *BotActor) status {
 		}
 		return status{kind: done}
 	}
-	d := a.skill(e.skill)
-	if d == nil {
-		return failWith("NOT_LEARNED")
+	if why := a.refusal(e.skill, int(a.b.MP)); why != "" {
+		return failWith(why)
 	}
-	if int(a.b.MP) < d.MPCon {
-		return failWith("NO_MP")
+	// The character holds still while it casts, as it does while it swings: where a hit that can land meanwhile throws
+	// it off its floor, it casts later, from where it keeps it.
+	lock := max(a.meanDelay(e.skill, a.stats()), time.Second)
+	if me, ok := a.b.Position(a.wz); ok && !a.body.endures(me, lock) {
+		return failWith("EXPOSED")
 	}
 	tick := a.tick32()
 	pkt := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: e.skill, SkillLevel: uint8(a.b.Skills[e.skill])}
@@ -105,13 +107,14 @@ func (e *castExec) tick(a *BotActor) status {
 		return failWith("SEND")
 	}
 	e.sentAt = a.now
-	e.until = a.now.Add(max(a.actionDelay(e.skill, a.stats()), time.Second))
+	e.until = a.now.Add(lock)
 	a.metrics.add(&a.metrics.Casts, 1)
 	return status{kind: running}
 }
 
 func (e *castExec) receive(a *BotActor, pkt any) {
-	if _, ok := pkt.(*response.UpdateSelfBuff); ok {
+	switch pkt.(type) {
+	case *response.UpdateSelfBuff, *response.UpdateSelfRidding:
 		e.buffed = true
 	}
 }

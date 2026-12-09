@@ -10,9 +10,16 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// loadActionDelays sums the frame delays of each character action; the client holds the character in an action
-// for that long before it takes the next one.
-func loadActionDelays(path string) (map[string]int, error) {
+// Action is a character action's timing: Delay is the sum of its frame delays, the time the client holds the
+// character in it, and Hit is when within it the attack lands.
+type Action struct {
+	Delay, Hit int
+}
+
+// loadActions reads each character action's timing as the client does (0x4064F5). A frame without a delay takes
+// 150. A plain action hits at the start of its last frame. A composite action, whose frames borrow other actions'
+// frames, hits after its frames whose delay is written negative.
+func loadActions(path string) (map[string]Action, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -24,22 +31,37 @@ func loadActionDelays(path string) (map[string]int, error) {
 		return nil, err
 	}
 
-	delays := make(map[string]int)
+	actions := make(map[string]Action)
 	for i := range root.Children {
 		action := &root.Children[i]
-		total := 0
+		var timing Action
+		composite := false
+		last := 0
 		for j := range action.Children {
 			frame := &action.Children[j]
 			if _, err := strconv.Atoi(frame.Name); err != nil {
 				continue
 			}
-			total += max(frame.Int("delay", 0), -frame.Int("delay", 0))
+			delay := frame.Int("delay", 150)
+			if frame.Text("action", "") != "" {
+				composite = true
+			}
+			if delay < 0 {
+				delay = -delay
+				timing.Hit += delay
+			}
+			timing.Delay += delay
+			last = delay
 		}
-		if total > 0 {
-			delays[action.Name] = total
+		if timing.Delay == 0 {
+			continue
 		}
+		if !composite {
+			timing.Hit = timing.Delay - last
+		}
+		actions[action.Name] = timing
 	}
-	return delays, nil
+	return actions, nil
 }
 
 // loadAfterImages reads the swing box of each action of every afterimage kind, by level: the box the client hits

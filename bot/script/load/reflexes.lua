@@ -15,8 +15,9 @@ local RALLIES = {
 local RALLY = RALLIES[VARIANT] or RALLIES.none
 
 local function survive_hp(s)
-    if s.hp < s.max_hp * 0.5 then
-        local id = bag.pick_potion(s, "hp", s.max_hp - s.hp)
+    local band = bag.band(s, "hp")
+    if s.hp < s.max_hp * band.low then
+        local id = bag.pick_potion(s, "hp", s.max_hp * band.high - s.hp)
         if id ~= nil then
             return { kind = "use", item = id }, "survive.hp"
         end
@@ -24,7 +25,7 @@ local function survive_hp(s)
 end
 
 local function survive_mp(s)
-    if s.mp < s.max_mp * 0.3 then
+    if s.mp < s.max_mp * bag.band(s, "mp").low then
         local id = bag.pick_potion(s, "mp", s.max_mp - s.mp)
         if id ~= nil then
             return { kind = "use", item = id }, "survive.mp"
@@ -84,13 +85,14 @@ local function keep_buffs(s)
         local left = s.buffs[id] or 0
         local sk = skill(id)
         local cast = { kind = "cast", skill = id }
-        if skills.BUFFS[id] and sk ~= nil and left < 5 and s.mp > sk.mp + 10 and not blocked(cast) then
+        local keeps = skills.keeps(s, id) and not skills.SUMMONS[id] and sk ~= nil
+        if keeps and left < 5 and sk.refusal == "" and s.mp > sk.mp + 10 and not blocked(cast) then
             if sk.party then
                 return cast_party_buff(s, id)
             end
             return cast, "buff"
         end
-        if skills.BUFFS[id] and sk ~= nil and sk.party and left < 5 then
+        if keeps and sk.party and left < 5 then
             calling = true
         end
     end

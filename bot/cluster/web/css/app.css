@@ -123,6 +123,20 @@ input {
   border-color: var(--maple);
 }
 
+.views a em {
+  margin-left: 6px;
+  font: 600 11px var(--mono);
+  font-style: normal;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--tray);
+  color: var(--ink-2);
+}
+
+.views a em:empty {
+  display: none;
+}
+
 .online {
   margin-left: auto;
   display: flex;

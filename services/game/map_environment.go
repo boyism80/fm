@@ -35,6 +35,9 @@ func (m *Map) HurtByEnvironment(now time.Time) {
 // hurtByEnvironment spares a character wearing the map's protect item. An HP loss guard potion takes its thaw off the
 // damage, a negative thaw in water and a positive one out of it.
 func (ch *Character) hurtByEnvironment(field *wz.Map) {
+	if ch.invincible {
+		return
+	}
 	if field.ProtectItem != 0 && ch.inventory.wears(field.ProtectItem) {
 		return
 	}

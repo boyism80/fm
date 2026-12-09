@@ -813,6 +813,11 @@ func (ch *Character) luaStatFuncs() map[string]lua.LGFunction {
 				return 0
 			}
 		},
+		"follow": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.Follow(L.CheckString(2))
+			return 0
+		},
 		"map": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			argc := L.GetTop()

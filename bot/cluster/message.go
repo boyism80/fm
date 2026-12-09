@@ -1,5 +1,8 @@
 package cluster
 
+// TokenHeader carries the agent token on the master's HTTP calls that only agents and load runs make.
+const TokenHeader = "X-Agent-Token"
+
 const (
 	MessageHello         = "hello"
 	MessageWelcome       = "welcome"
@@ -39,4 +42,28 @@ type Message struct {
 	Failures []string `json:"failures,omitempty"`
 	Log      []string `json:"log,omitempty"`
 	Seconds  float64  `json:"seconds,omitempty"`
+}
+
+// LoadReport is what a load run tells the master of the bots it keeps online, each reportInterval of the run; a run
+// that ends sends one with no bots.
+type LoadReport struct {
+	Run  string      `json:"run"`
+	Bots []OnlineBot `json:"bots"`
+}
+
+// OnlineBot is one bot of a load run as the dashboard lists it.
+type OnlineBot struct {
+	Name     string `json:"name"`
+	Level    uint8  `json:"level"`
+	Class    uint16 `json:"class"`
+	Map      uint32 `json:"map"`
+	MapName  string `json:"map_name"`
+	X        int16  `json:"x"`
+	Y        int16  `json:"y"`
+	HP       uint16 `json:"hp"`
+	MaxHP    uint16 `json:"max_hp"`
+	Activity string `json:"activity"`
+	Channel  int    `json:"channel"`
+	// Ground is the map the bot chose to hunt on, 0 before it chose one.
+	Ground uint32 `json:"ground"`
 }

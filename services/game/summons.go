@@ -86,7 +86,7 @@ func (sc *Summons) Remove(s *Summon, animated bool) {
 	delete(sc.entries, s.skillID)
 }
 
-func (sc *Summons) Attack(actx actor.Context, oid uint32, damages []dto.AttackPair) (*Summon, error) {
+func (sc *Summons) Attack(actx actor.Context, oid uint32, animation uint8, damages []dto.AttackPair) (*Summon, error) {
 	if sc.owner.Spectating() || !sc.owner.IsAlive() {
 		return nil, nil
 	}
@@ -100,6 +100,20 @@ func (sc *Summons) Attack(actx actor.Context, oid uint32, damages []dto.AttackPa
 		return nil, err
 	}
 
+	var targets []SummonAttackTarget
+	for _, ap := range damages {
+		for _, dp := range ap.DamagePairs {
+			if dp.Damage == 0 {
+				continue
+			}
+			targets = append(targets, SummonAttackTarget{OID: ap.OID, Damage: dp.Damage})
+		}
+	}
+	// The others play the attack only on the mobs still in the field (UserRemote_OnAttack 0x7CF1BD), so it goes out
+	// before the hits kill any of them.
+	if len(targets) > 0 {
+		sc.owner.listener.OnSummonAttack(sc.owner, summon, animation, targets)
+	}
 	sc.owner.damageTo(damages)
 	return summon, nil
 }

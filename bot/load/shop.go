@@ -3,13 +3,14 @@ package load
 import (
 	"time"
 
+	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// shopExec walks to the shop NPC, opens the shop, and either sells the loot (etc items and equipment not worn)
+// shopExec walks to the shop NPC, opens the shop, and either sells the loot (sells)
 // or recharges every throwing star or bullet slot and buys what the brain asked for, then closes the shop. Each transaction waits for the server's confirm, as the client does.
 type shopExec struct {
 	act       *Action
@@ -72,16 +73,11 @@ func (e *shopExec) tick(a *BotActor) status {
 // no item, or the purchase in slot-sized lots.
 func (e *shopExec) plan(a *BotActor) {
 	if e.act.Kind == "sell" {
-		for _, t := range []constant.InventoryType{constant.InventoryTypeEquipment, constant.InventoryTypeETC} {
+		for _, t := range []constant.InventoryType{constant.InventoryTypeEquipment, constant.InventoryTypeConsume, constant.InventoryTypeETC} {
 			for slot, item := range a.b.Items[t] {
-				model := a.wz.Items[item.ItemID]
-				if slot <= 0 || model == nil || model.GetPrice() <= 0 {
-					continue
+				if slot > 0 && a.sells(t, item.ItemID) {
+					e.queue = append(e.queue, &request.SellTransaction{Slot: slot, ItemID: item.ItemID, Quantity: max(item.Count, 1)})
 				}
-				if model.GetTraits()&(constant.ItemTraitQuest|constant.ItemTraitNotSale) != 0 {
-					continue
-				}
-				e.queue = append(e.queue, &request.SellTransaction{Slot: slot, ItemID: item.ItemID, Quantity: max(item.Count, 1)})
 			}
 		}
 		return
@@ -120,8 +116,50 @@ func (e *shopExec) plan(a *BotActor) {
 	}
 }
 
+// keeps is whether the bot keeps drop d: meso, loot it sells, or a supply the shops sell that it would buy.
+func (a *BotActor) keeps(d bot.Drop) bool {
+	if d.ItemID == 0 {
+		return d.Meso > 0
+	}
+	tab := constant.InventoryType(d.ItemID / 1000000)
+	if a.sells(tab, d.ItemID) {
+		return true
+	}
+	_, priced := a.brain.world.prices[d.ItemID]
+	return tab == constant.InventoryTypeConsume && priced
+}
+
+// sells reports whether the bot sells the item it carries in tab as loot: equipment it does not wear, etc items, and
+// use items it has no use for, neither a drink nor a scroll that moves it nor what its weapon shoots or a skill it has
+// uses up. A quest item, one the shops do not take, and one worth nothing stay.
+func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
+	model := a.wz.Items[itemID]
+	if model == nil || model.GetPrice() <= 0 || model.GetTraits()&(constant.ItemTraitQuest|constant.ItemTraitNotSale) != 0 {
+		return false
+	}
+	if tab != constant.InventoryTypeConsume {
+		return true
+	}
+	if c, ok := model.(*wz.Consume); ok {
+		effect := c.ActiveEffect
+		if effect.HP > 0 || effect.MP > 0 || effect.HPRate > 0 || effect.MPRate > 0 || c.MoveTo > 0 {
+			return false
+		}
+	}
+	if projectileFor(a.stats().weaponType, itemID) {
+		return false
+	}
+	for id := range a.b.Skills {
+		if d := a.skill(id); d != nil && uint32(d.ItemCon) == itemID {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *shopExec) close(a *BotActor) {
 	_ = a.b.Send(&request.NpcShop{Mode: 3})
+	e.shop = nil
 }
 
 func (e *shopExec) receive(a *BotActor, pkt any) {
@@ -140,8 +178,11 @@ func (e *shopExec) receive(a *BotActor, pkt any) {
 		e.confirmed++
 		if e.act.Kind == "sell" {
 			a.metrics.add(&a.metrics.Sales, 1)
-		} else {
-			a.metrics.add(&a.metrics.Purchases, 1)
+			return
+		}
+		a.metrics.add(&a.metrics.Purchases, 1)
+		if it := e.shop.Find(e.act.Item); it != nil {
+			a.paid[e.act.Item] = it.Price
 		}
 	}
 }

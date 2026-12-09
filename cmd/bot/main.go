@@ -21,7 +21,7 @@ func main() {
 	host, _ := os.Hostname()
 	var (
 		help    = flag.Bool("help", false, "Show help and example bot YAML layout")
-		mode    = flag.String("mode", "integration", "Run mode: integration, master, agent or load")
+		mode    = flag.String("mode", "integration", "Run mode: integration, master, agent, load or sim")
 		cfgPath = flag.String("config", "config/bot.yaml", "Path to bot YAML (default: config/bot.yaml)")
 		filter  = flag.String("filter", "", "Run suites whose name contains this substring")
 		seats   = flag.Int("seats", -1, "Override config seats when >= 0")
@@ -29,7 +29,7 @@ func main() {
 		listen  = flag.String("listen", "127.0.0.1:8090", "Master: dashboard and agent address")
 		runs    = flag.String("runs", "out/runs", "Master: run history directory")
 		token   = flag.String("token", "", "Master and agent: agent token; without one the master takes only local agents")
-		master  = flag.String("master", "ws://127.0.0.1:8090", "Agent: master address")
+		master  = flag.String("master", "ws://127.0.0.1:8090", "Agent and load: master address; a load run lists its bots on its dashboard")
 		name    = flag.String("name", host, "Agent: name shown on the dashboard")
 	)
 	flag.Parse()
@@ -95,9 +95,11 @@ wz_path: "resources/wz"
 	case "agent":
 		os.Exit(runAgent(cfg, *master, *token, *name))
 	case "load":
-		os.Exit(runLoad(cfg))
+		os.Exit(runLoad(cfg, *master, *token))
+	case "sim":
+		os.Exit(runSim(cfg))
 	default:
-		log.Printf("unknown mode %q (want integration, master, agent or load)", *mode)
+		log.Printf("unknown mode %q (want integration, master, agent, load or sim)", *mode)
 		os.Exit(2)
 	}
 }
@@ -124,12 +126,12 @@ func runIntegration(cfg *config.Bot, filter, junit string) int {
 	return <-done
 }
 
-func runLoad(cfg *config.Bot) int {
+func runLoad(cfg *config.Bot, master, token string) int {
 	resources := loadWz(cfg)
 	if resources == nil {
 		return 2
 	}
-	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, load.NewWorld(resources, cfg.GameScriptDir))
+	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates))
 	if err != nil {
 		log.Printf("load: brain: %v", err)
 		return 2
@@ -138,9 +140,26 @@ func runLoad(cfg *config.Bot) int {
 	done := make(chan int, 1)
 	system := coreactor.NewActorSystem()
 	system.GetRoot().Spawn(actor.PropsFromProducer(func() actor.Actor {
-		return load.NewRunner(cfg, resources, brain, done)
+		return load.NewRunner(cfg, resources, brain, master, token, done)
 	}))
 	return <-done
+}
+
+func runSim(cfg *config.Bot) int {
+	resources := loadWz(cfg)
+	if resources == nil {
+		return 2
+	}
+	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates))
+	if err != nil {
+		log.Printf("sim: brain: %v", err)
+		return 2
+	}
+	if err := load.RunSim(cfg, resources, brain); err != nil {
+		log.Printf("sim: %v", err)
+		return 2
+	}
+	return 0
 }
 
 func runMaster(cfg *config.Bot, listen, runs, token string) int {

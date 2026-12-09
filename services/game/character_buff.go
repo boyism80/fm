@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -227,6 +228,10 @@ func (bc *Buffs) notifyAdded(entity Buff, now time.Time) {
 	ch.listener.OnBuffAdded(ch, entity.GetBuffID(), entity.RemainingDuration(now), entityValues)
 }
 
+// stackingFlags are the flags several buffs hold at once, one for each skill. Summons of different skills are out
+// together: a summon replaces only its own skill's (the original's spawnSummonAt cancelled its own source only).
+var stackingFlags = []constant.BuffFlag{constant.BuffFlagSummon}
+
 func (bc *Buffs) add(entity Buff) (removed []Buff) {
 	if entity == nil || len(entity.GetFlags()) == 0 {
 		return nil
@@ -234,8 +239,16 @@ func (bc *Buffs) add(entity Buff) (removed []Buff) {
 
 	conflicts := make(map[Buff]struct{})
 	for _, flag := range entity.GetFlags() {
-		if existing := bc.byFlag[flag]; existing != nil && existing != entity {
-			conflicts[existing] = struct{}{}
+		if !slices.Contains(stackingFlags, flag) {
+			if existing := bc.byFlag[flag]; existing != nil && existing != entity {
+				conflicts[existing] = struct{}{}
+			}
+			continue
+		}
+		for existing := range bc.entities {
+			if existing != entity && existing.GetBuffID() == entity.GetBuffID() && slices.Contains(existing.GetFlags(), flag) {
+				conflicts[existing] = struct{}{}
+			}
 		}
 	}
 
@@ -259,29 +272,27 @@ func (bc *Buffs) add(entity Buff) (removed []Buff) {
 	return removed
 }
 
-func (bc *Buffs) remove(flags []constant.BuffFlag) (removed []Buff, removedFlags []constant.BuffFlag) {
-	if len(flags) == 0 {
-		return nil, nil
-	}
-
-	targets := make(map[Buff]struct{})
-	for _, flag := range flags {
-		if existing := bc.byFlag[flag]; existing != nil {
-			targets[existing] = struct{}{}
-		}
-	}
-
+// remove takes the buffs out and returns the flags no buff holds any more; a stacking flag passes to another buff
+// that holds it.
+func (bc *Buffs) remove(targets map[Buff]struct{}) (removed []Buff, removedFlags []constant.BuffFlag) {
 	removedFlagSet := make(map[constant.BuffFlag]struct{})
 	for entity := range targets {
 		removed = append(removed, entity)
-		for _, flag := range entity.GetFlags() {
-			removedFlagSet[flag] = struct{}{}
-		}
 		bc.owner.RemoveTimer(bc.timerKey(entity))
 		delete(bc.entities, entity)
 		for _, flag := range entity.GetFlags() {
-			if current := bc.byFlag[flag]; current == entity {
+			if bc.byFlag[flag] == entity {
 				delete(bc.byFlag, flag)
+			}
+			removedFlagSet[flag] = struct{}{}
+		}
+	}
+	for flag := range removedFlagSet {
+		for entity := range bc.entities {
+			if slices.Contains(entity.GetFlags(), flag) {
+				bc.byFlag[flag] = entity
+				delete(removedFlagSet, flag)
+				break
 			}
 		}
 	}
@@ -290,7 +301,6 @@ func (bc *Buffs) remove(flags []constant.BuffFlag) (removed []Buff, removedFlags
 	for flag := range removedFlagSet {
 		removedFlags = append(removedFlags, flag)
 	}
-
 	return removed, removedFlags
 }
 
@@ -337,7 +347,7 @@ func (bc *Buffs) expire(entity Buff) {
 	if _, ok := bc.entities[entity]; !ok {
 		return
 	}
-	bc.RemoveBuff(entity.GetFlags())
+	bc.drop(map[Buff]struct{}{entity: {}})
 }
 
 func (bc *Buffs) timerKey(entity Buff) string {
@@ -405,43 +415,41 @@ func (bc *Buffs) AddItemBuff(consumeWz *wz.Consume, duration time.Duration, valu
 }
 
 func (bc *Buffs) Dispel() {
-	entities := bc.Entities()
-	if len(entities) == 0 {
-		return
-	}
-	flags := make([]constant.BuffFlag, 0)
-	for _, entity := range entities {
-		if entity == nil {
-			continue
-		}
-		flags = append(flags, entity.GetFlags()...)
-	}
-	bc.RemoveBuff(flags)
+	bc.drop(maps.Clone(bc.entities))
 }
 
+// RemoveBuff takes out the buffs that hold the flags.
 func (bc *Buffs) RemoveBuff(flags []constant.BuffFlag) {
-	if len(flags) == 0 {
+	targets := make(map[Buff]struct{})
+	for _, flag := range flags {
+		if existing := bc.byFlag[flag]; existing != nil {
+			targets[existing] = struct{}{}
+		}
+	}
+	bc.drop(targets)
+}
+
+func (bc *Buffs) CancelBySource(buffID int32) {
+	targets := make(map[Buff]struct{})
+	for entity := range bc.entities {
+		if entity.GetBuffID() == buffID {
+			targets[entity] = struct{}{}
+		}
+	}
+	bc.drop(targets)
+}
+
+// drop takes the buffs out, runs their unbuff scripts, and tells the client the flags no buff holds any more.
+func (bc *Buffs) drop(targets map[Buff]struct{}) {
+	if len(targets) == 0 {
 		return
 	}
-	removed, removedFlags := bc.remove(flags)
-	if len(removed) == 0 {
-		return
-	}
+	removed, removedFlags := bc.remove(targets)
 	bc.callUnbuffScripts(removed)
 	if len(removedFlags) > 0 {
 		bc.owner.listener.OnBuffRemoved(bc.owner, removedFlags)
 	}
 	bc.updateMaxHpMp(removedFlags)
-}
-
-func (bc *Buffs) CancelBySource(buffID int32) {
-	var flags []constant.BuffFlag
-	for entity := range bc.entities {
-		if entity.GetBuffID() == buffID {
-			flags = append(flags, entity.GetFlags()...)
-		}
-	}
-	bc.RemoveBuff(flags)
 }
 
 // hasItemBuff reports whether the buff of the item with this id is on; the id is a WZ string.

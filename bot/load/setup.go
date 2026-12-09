@@ -2,6 +2,8 @@ package load
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/boyism80/fm/maple/constant"
@@ -25,6 +27,7 @@ const (
 // level, class, meso, and items first; stats, skills, and worn equipment once the items are in; and last the
 // player mode, so the server judges the bot as it judges a player.
 func (a *BotActor) prepare() {
+	a.outfit()
 	items := "-"
 	if len(a.profile.Items) > 0 {
 		items = strings.Join(a.profile.Items, ",")
@@ -52,7 +55,7 @@ func (a *BotActor) build() {
 		}
 	}
 	stats := a.statFloors(int(a.profile.Level), gear)
-	stats[main] = 25 + 5*(int(a.profile.Level)-1)
+	stats[main] = a.mainStat(int(a.profile.Level))
 	for name, value := range stats {
 		if name != main {
 			stats[main] -= value
@@ -61,14 +64,16 @@ func (a *BotActor) build() {
 	for _, name := range statNames {
 		a.say(fmt.Sprintf("/%s바꾸기 %d", name, stats[name]))
 	}
-	a.say(fmt.Sprintf("/체력바꾸기 %d", hp))
-	a.say(fmt.Sprintf("/마력바꾸기 %d", mp))
+	bonusHP, bonusMP := a.grown()
+	a.say(fmt.Sprintf("/체력바꾸기 %d", hp+bonusHP))
+	a.say(fmt.Sprintf("/마력바꾸기 %d", mp+bonusMP))
 	for _, entry := range a.profile.Skills {
 		id, level, ok := strings.Cut(entry, ":")
 		if ok {
 			a.say(fmt.Sprintf("/스킬레벨 %s %s", id, level))
 		}
 	}
+	var worn []wz.Equipment
 	for slot, item := range a.b.Items[constant.InventoryTypeEquipment] {
 		if slot <= 0 {
 			continue
@@ -78,6 +83,27 @@ func (a *BotActor) build() {
 			continue
 		}
 		_ = a.b.Send(&request.MoveItem{InventoryType: constant.InventoryTypeEquipment, Source: slot, Dest: int16(model.GetParts()[0]), Count: 1})
+		worn = append(worn, model)
+	}
+	// Each worn item takes the scrolls the bot carries for its kind, up to its upgrade slots; the server rolls each as
+	// it rolls a player's.
+	left := make(map[int16]int)
+	for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
+		if slot > 0 && item.ItemID/10000 == 204 {
+			left[slot] = int(item.Count)
+		}
+	}
+	for _, model := range worn {
+		chances := int(model.GetEnhanceChance())
+		for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
+			if left[slot] == 0 || item.ItemID/100%100 != model.GetID()/10000%100 {
+				continue
+			}
+			for ; chances > 0 && left[slot] > 0; chances-- {
+				_ = a.b.Send(&request.EnhanceEquipment{Tick: a.tick32(), ScrollSlot: slot, TargetSlot: int16(model.GetParts()[0])})
+				left[slot]--
+			}
+		}
 	}
 	if a.profile.Map != 0 {
 		a.say(fmt.Sprintf("/맵이동 %d", a.profile.Map))
@@ -85,26 +111,92 @@ func (a *BotActor) build() {
 	a.say("/플레이어모드")
 }
 
-// growth is where the class puts its ability points and how far its HP and MP grow by its level.
+// growth is where the class puts its ability points and how far its HP and MP grow by its level, as the game's
+// level-up hook grows them: at each level the class's range (class_lib level_up), here its mean, and a tenth of the INT
+// the character had then on MP, at most maxHPMP.
 func (a *BotActor) growth() (main, second string, hp, mp int) {
-	n := int(a.profile.Level) - 1
-	switch {
-	case a.isClass(1):
-		return "힘", "덱스", 50 + 24*n, 5 + 4*n
-	case a.isClass(2):
-		return "인트", "럭", 50 + 10*n, 5 + 22*n
-	case a.isClass(3):
-		return "덱스", "힘", 50 + 20*n, 5 + 14*n
-	case a.isClass(4):
-		return "럭", "덱스", 50 + 20*n, 5 + 14*n
-	case a.isClass(5) && int(a.b.Class)%1000/10 == 51:
-		return "힘", "덱스", 50 + 37*n, 5 + 18*n
-	case a.isClass(5) && int(a.b.Class)%1000/10 == 52:
-		return "덱스", "힘", 50 + 20*n, 5 + 18*n
-	case a.isClass(5):
-		return "힘", "덱스", 50 + 20*n, 5 + 18*n
+	main, second = "힘", "덱스"
+	hpUp, mpUp := 14, 11
+	switch a.branch() {
+	case 1:
+		hpUp, mpUp = 26, 5
+	case 2:
+		main, second, hpUp, mpUp = "인트", "럭", 12, 23
+	case 3:
+		main, second, hpUp, mpUp = "덱스", "힘", 22, 15
+	case 4:
+		main, second, hpUp, mpUp = "럭", "덱스", 22, 15
+	case 5:
+		hpUp, mpUp = 22, 20
+		switch int(a.profile.Class) % 1000 / 10 {
+		case 51:
+			hpUp = 39
+		case 52:
+			main, second = "덱스", "힘"
+		}
 	}
-	return "힘", "덱스", 50 + 12*n, 5 + 10*n
+	hp, mp = 50, 5
+	for level := 1; level < int(a.profile.Level); level++ {
+		intl := 4
+		if main == "인트" {
+			intl = a.mainStat(level)
+		}
+		hp, mp = hp+hpUp, mp+mpUp+intl/10
+	}
+	return main, second, min(hp, maxHPMP), min(mp, maxHPMP)
+}
+
+// maxHPMP is the most HP and MP the level-up hook grows (MAX_HP_MP).
+const maxHPMP = 30000
+
+// mainStat is the main stat of the build at the level: every ability point on it.
+func (a *BotActor) mainStat(level int) int {
+	return 25 + 5*(level-1)
+}
+
+// The skills that raise max HP or MP at each level up by their x (the game's level-up hook, class_lib.hp_skill and
+// mp_skill).
+var (
+	hpGrowth = []constant.SkillID{constant.SkillImprovingMaxhpIncrease, constant.SkillImprovingMaxhpIncreaseCygnus, constant.SkillHpIncrease, constant.SkillHpIncreaseCygnus}
+	mpGrowth = []constant.SkillID{constant.SkillImprovingMaxMpIncrease, constant.SkillImprovingMaxMpIncreaseCygnus}
+)
+
+// grown is the max HP and MP the growth skills of the profile added: their x at each level since the advancement that
+// teaches them (10 for the first, 30 for the second, 70 for the third), twice over for MP as the level-up hook adds it.
+func (a *BotActor) grown() (hp, mp int) {
+	for _, entry := range a.profile.Skills {
+		id, level, ok := strings.Cut(entry, ":")
+		if !ok {
+			continue
+		}
+		skill, _ := strconv.Atoi(id)
+		n, _ := strconv.Atoi(level)
+		sk := a.wz.Skills[uint32(skill)]
+		if sk == nil {
+			continue
+		}
+		data, ok := sk.LevelData[n]
+		if !ok {
+			continue
+		}
+		job := skill / 10000
+		since := 10
+		switch {
+		case job%100 == 0:
+		case job%10 == 0:
+			since = 30
+		default:
+			since = 70
+		}
+		gain := data.X * max(int(a.profile.Level)-since, 0)
+		switch {
+		case slices.Contains(hpGrowth, constant.SkillID(skill)):
+			hp += gain
+		case slices.Contains(mpGrowth, constant.SkillID(skill)):
+			mp += 2 * gain
+		}
+	}
+	return hp, mp
 }
 
 // statFloors is the least the character keeps each stat at: the second stat of its build at 4 + level, and every

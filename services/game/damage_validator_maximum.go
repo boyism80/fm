@@ -139,7 +139,7 @@ func (a attack) limits() (targets, hits int) {
 		return 1, 1
 	}
 
-	return max(1, a.data.MobCount), max(1, a.data.AttackCount, a.data.BulletCount)
+	return max(1, a.data.MobCount), a.data.Hits()
 }
 
 func (a attack) element(d damageRange, attr string, strength float64) damageRange {

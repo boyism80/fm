@@ -1,5 +1,7 @@
 package wz
 
+import "github.com/boyism80/fm/types"
+
 // MobHpDisplay is who sees a mob's HP while it is hit, decided once at load as the original did.
 type MobHpDisplay uint8
 
@@ -29,7 +31,7 @@ type Mob struct {
 	EVA                   int
 	EXP                   uint32
 	Undead                bool
-	Pushed                bool
+	Pushed                int
 	Boss                  bool
 	PartyBonus            bool
 	NoDoom                bool
@@ -64,4 +66,16 @@ type Mob struct {
 
 	Mobile bool
 	Fly    bool
+	Hits   []int
+	Body   types.Rect[int32]
+}
+
+// BodyAt is the box the client hits the mob by, standing at pos: the lt/rb of its frame, drawn facing left and
+// mirrored when it faces right (sub_5A9940 0x5A9D45, Mob_GetBodyRect 0x5A885F).
+func (m *Mob) BodyAt(pos types.Point[int16], left bool) types.Rect[int32] {
+	x, y := int32(pos.X), int32(pos.Y)
+	if left {
+		return types.Rect[int32]{Left: x + m.Body.Left, Top: y + m.Body.Top, Right: x + m.Body.Right, Bottom: y + m.Body.Bottom}
+	}
+	return types.Rect[int32]{Left: x - m.Body.Right, Top: y + m.Body.Top, Right: x - m.Body.Left, Bottom: y + m.Body.Bottom}
 }

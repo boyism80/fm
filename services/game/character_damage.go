@@ -85,6 +85,15 @@ func (ch *Character) Attack(actx actor.Context, kind AttackKind, payload dto.Att
 	case AttackEnergy:
 		ch.listener.OnEnergyAttack(ch, payload)
 	}
+	// The others play the attack only on the mobs still in the field (UserRemote_OnAttack 0x7CF1BD), so it goes out
+	// before the hits kill any of them.
+	ch.damageTo(info.Damages)
+	if len(info.Damages) > 0 {
+		ch.lieDetector.huntedAt = clock.Now()
+	}
+	if constant.SkillID(info.Skill) == constant.SkillMesoExplosion {
+		ch.ExplodeMesos(info.MesoOIDs)
+	}
 	if skill != nil && !followUpAttack(skill) {
 		ch.skills.CallHook(actx, skill, "on_activated")
 	}
@@ -158,14 +167,14 @@ func (ch *Character) criticalOdds(info dto.AttackInfo) (prob int, param int) {
 	return prob, param
 }
 
-// A follow-up attack is a hit the skill's buff triggers under the skill's id, so it neither costs nor activates the
-// skill again.
+// A follow-up attack is a hit the client makes on its own under the skill's id, a Final Attack after another skill
+// or a hit the skill's buff triggers, so it neither costs nor activates the skill again.
 func followUpAttack(skill *SkillEntry) bool {
-	return skill != nil && skill.Level() > 0 && skill.wz.FollowUpAttack
+	return skill != nil && skill.Level() > 0 && (skill.wz.FinalAttack || skill.wz.FollowUpAttack)
 }
 
 // strike validates the reported hits before skill costs and server attack hooks, and returns the item the others see
-// thrown by a ranged attack.
+// thrown by a ranged attack. The hits land on the mobs after the others are sent the attack.
 func (ch *Character) strike(actx actor.Context, kind AttackKind, info dto.AttackInfo, skill *SkillEntry) (uint32, bool, error) {
 	switch kind {
 	case AttackMagic:
@@ -218,13 +227,6 @@ func (ch *Character) strike(actx actor.Context, kind AttackKind, info dto.Attack
 	}
 
 	ch.callAttackHooks(actx, kind, skill, info)
-	ch.damageTo(info.Damages)
-	if len(info.Damages) > 0 {
-		ch.lieDetector.huntedAt = clock.Now()
-	}
-	if constant.SkillID(info.Skill) == constant.SkillMesoExplosion {
-		ch.ExplodeMesos(info.MesoOIDs)
-	}
 	return bullet, true, nil
 }
 

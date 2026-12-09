@@ -1,0 +1,171 @@
+package load
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/boyism80/fm/maple/constant"
+)
+
+// ledgerSpan is how long one ledger line of the combat log covers.
+const ledgerSpan = time.Minute
+
+// pastimes are what a bot's time goes to, in the order the ledger writes them.
+var pastimes = []string{"attack", "walk", "idle", "fall", "buff", "away"}
+
+// ledger is where one bot's time went since its last line, and the exp and kills of that time. It also holds what the
+// last forecast of each ground promised (forecast) and what hunting there yielded against that, and what the bot
+// carried at the last tick (stock).
+type ledger struct {
+	last, since       time.Time
+	spent             map[string]time.Duration
+	exp, kills        int64
+	promise           map[uint32]float64
+	yields            map[uint32]yield
+	takings, supplies int64
+}
+
+// yield is the exp the bot earned hunting a ground against the exp the forecasts there promised for the same time,
+// and what its hunting there picked up and the supplies it used up there (kept).
+type yield struct {
+	earned, promised, seconds float64
+	income, spend             float64
+}
+
+// promises records the exp a second the forecast of ground id promises the bot hunting there, against which the time
+// it then hunts there is held.
+func (l *ledger) promises(id uint32, rate float64) {
+	if l.promise == nil {
+		l.promise = make(map[uint32]float64)
+	}
+	l.promise[id] = rate
+}
+
+// yielded is what hunting ground id earned against what its forecasts promised for the same time, how many seconds
+// that held, and what its hunting picked up and the supplies it used up a second; all 0 where the bot has not hunted.
+func (l *ledger) yielded(id uint32) (ratio, seconds, income, spend float64) {
+	y := l.yields[id]
+	if y.promised <= 0 || y.seconds <= 0 {
+		return 0, 0, 0, 0
+	}
+	return y.earned / y.promised, y.seconds, y.income / y.seconds, y.spend / y.seconds
+}
+
+// paid is whether what the bot picked up hunting ground id pays for the supplies it used up there.
+func (l *ledger) paid(id uint32) bool {
+	y, ok := l.yields[id]
+	return ok && y.income >= y.spend
+}
+
+// hunted books time the bot spent on ground id other than away from the hunt, and the exp it earned there.
+func (l *ledger) hunted(id uint32, took time.Duration, exp int64) {
+	rate, ok := l.promise[id]
+	if !ok {
+		return
+	}
+	if l.yields == nil {
+		l.yields = make(map[uint32]yield)
+	}
+	y := l.yields[id]
+	y.seconds += took.Seconds()
+	y.promised += rate * took.Seconds()
+	y.earned += float64(exp)
+	l.yields[id] = y
+}
+
+// kept books on ground id what the bot's stock changed by as it hunted there: the takings it picked up, and the
+// supplies it used up, less those it picked up.
+func (l *ledger) kept(id uint32, takings, supplies int64) {
+	y, ok := l.yields[id]
+	if !ok {
+		return
+	}
+	y.income += float64(takings)
+	y.spend -= float64(supplies)
+	l.yields[id] = y
+}
+
+// pastime is what the bot spent the time from `at` on: in a hunt, the action of an attack, in the flight of a hit too
+// (body.knocked); a fall to its floor or a hit's flight; in a hunt, a walk the other clients still play, or neither; a
+// buff; anything else is away from the hunt. A drink takes none of it (Action.anytime).
+func (a *BotActor) pastime(at time.Time) string {
+	r := a.orders.running
+	hunting := r != nil && r.act.Kind == "hunt"
+	switch {
+	case hunting && at.Before(a.acting):
+		return "attack"
+	case a.body.falling():
+		return "fall"
+	case r == nil:
+		return "idle"
+	case r.act.Kind == "cast":
+		return "buff"
+	case !hunting:
+		return "away"
+	case at.Before(a.played):
+		return "walk"
+	}
+	return "idle"
+}
+
+// account books the time since the last tick to what the bot spent it on, and writes the ledger's line to the combat
+// log once it covers a span.
+func (a *BotActor) account() {
+	l := &a.ledger
+	takings, supplies := a.stock()
+	if l.last.IsZero() {
+		l.last, l.since, l.spent = a.now, a.now, make(map[string]time.Duration)
+		l.takings, l.supplies = takings, supplies
+		return
+	}
+	kind, took := a.pastime(l.last), a.now.Sub(l.last)
+	l.spent[kind] += took
+	if kind != "away" {
+		l.hunted(a.b.Map, took, 0)
+		l.kept(a.b.Map, takings-l.takings, supplies-l.supplies)
+	}
+	l.takings, l.supplies = takings, supplies
+	a.metrics.passed(kind, took)
+	l.last = a.now
+	span := a.now.Sub(l.since)
+	if span < ledgerSpan {
+		return
+	}
+	parts := make([]string, 0, len(pastimes))
+	for _, k := range pastimes {
+		parts = append(parts, fmt.Sprintf("%s=%.1f", k, l.spent[k].Seconds()))
+	}
+	_, _, income, spend := l.yielded(a.b.Map)
+	a.combatLog.write(fmt.Sprintf("%s %s ledger %.0fs %s exp=%d kills=%d rate=%.0f worth=%d map=%d income=%.0f spend=%.0f",
+		a.now.Format("15:04:05.000"), a.b.Name, span.Seconds(), strings.Join(parts, " "), l.exp, l.kills,
+		float64(l.exp)/span.Seconds(), takings+supplies, a.b.Map, income, spend))
+	clear(l.spent)
+	l.since, l.exp, l.kills = a.now, 0, 0
+}
+
+// stock is what the bot carries at what it is worth to it: its takings, its meso and what a shop pays for the loot it
+// carries to sell (sells), and its supplies, the potions and scrolls it carries at what it paid for them (paid), or at
+// the cheapest shop's price for those it did not buy. Buying and selling leave their sum the same, drinking takes a
+// price off the supplies and picking up loot adds one to the takings, so their change over a hunt is what it earned
+// and spent. Recharging or buying stars spends meso on what it does not count, and what it wears counts nothing.
+func (a *BotActor) stock() (takings, supplies int64) {
+	takings = int64(a.b.Meso)
+	wt := a.stats().weaponType
+	for _, tab := range []constant.InventoryType{constant.InventoryTypeEquipment, constant.InventoryTypeConsume, constant.InventoryTypeInstallation, constant.InventoryTypeETC} {
+		for slot, item := range a.b.Items[tab] {
+			switch {
+			case slot < 0:
+			case a.sells(tab, item.ItemID):
+				takings += int64(a.wz.Items[item.ItemID].SellPrice(item.Count))
+			case tab == constant.InventoryTypeConsume && !projectileFor(wt, item.ItemID):
+				price, ok := a.paid[item.ItemID]
+				if !ok {
+					price = a.brain.world.prices[item.ItemID]
+				}
+				supplies += int64(item.Count) * int64(price)
+			}
+		}
+	}
+	return takings, supplies
+}

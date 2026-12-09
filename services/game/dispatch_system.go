@@ -17,6 +17,7 @@ import (
 const (
 	EnvelopeTimeout    = 5 * time.Second
 	envelopeRetryDelay = 50 * time.Millisecond
+	askTimeout         = 3 * time.Second
 )
 
 // DispatchSystem knows which map actor owns each character on this channel and carries messages to it.
@@ -140,6 +141,33 @@ func (s *DispatchSystem) Visit(characterID uint32, run func(ctx actor.Context, c
 		run(ctx, nil)
 		return nil
 	}})
+}
+
+// Ask looks at another character from the caller's side: look runs on the actor that owns characterID and returns
+// what the caller then does on its own actor, or nil when it does nothing. lost runs on the caller's actor instead
+// when the character is gone, look returns nil, or no answer comes within askTimeout. Exactly one of them runs.
+func (s *DispatchSystem) Ask(callerID uint32, characterID uint32, look func(target *Character) func(ctx actor.Context), lost func(ctx actor.Context)) {
+	var settled atomic.Bool
+	settle := func(run func(ctx actor.Context)) {
+		s.Visit(callerID, func(ctx actor.Context, _ *Character) {
+			if settled.CompareAndSwap(false, true) {
+				run(ctx)
+			}
+		})
+	}
+	time.AfterFunc(askTimeout, func() {
+		settle(lost)
+	})
+	s.Visit(characterID, func(_ actor.Context, target *Character) {
+		var then func(ctx actor.Context)
+		if target != nil {
+			then = look(target)
+		}
+		if then == nil {
+			then = lost
+		}
+		settle(then)
+	})
 }
 
 func (s *DispatchSystem) SendToCharacter(caller *actor.PID, characterID uint32, inner interface{}) {

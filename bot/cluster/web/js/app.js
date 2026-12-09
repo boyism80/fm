@@ -55,6 +55,9 @@ const S = {
   search: '',
   view: 'run',
   lastState: null,
+  bots: [],
+  onlineMap: null,
+  onlineSearch: '',
 };
 
 const serverNow = () => Date.now() + S.offset;
@@ -415,6 +418,40 @@ async function showRun(id) {
   $('detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+function renderOnline() {
+  const bots = S.bots.flatMap(run => run.bots.map(b => ({ ...b, run: run.run })));
+  $('online-count').textContent = bots.length ? String(bots.length) : '';
+  const maps = new Map();
+  bots.forEach(b => maps.set(b.map, { name: b.map_name, n: (maps.get(b.map)?.n || 0) + 1 }));
+  if (S.onlineMap !== null && !maps.has(S.onlineMap)) S.onlineMap = null;
+  $('online-maps').innerHTML = [
+    `<button class="${S.onlineMap === null ? 'on' : ''}" data-map="">전체 (${bots.length})</button>`,
+    ...[...maps.entries()]
+      .sort((a, b) => b[1].n - a[1].n || a[0] - b[0])
+      .map(([id, m]) => `<button class="${S.onlineMap === id ? 'on' : ''}" data-map="${id}">${esc(m.name || id)} (${m.n})</button>`),
+  ].join('');
+
+  const q = S.onlineSearch.trim().toLowerCase();
+  const shown = bots
+    .filter(b => S.onlineMap === null || b.map === S.onlineMap)
+    .filter(b => !q || [b.name, b.map_name, String(b.map), b.activity].some(v => String(v || '').toLowerCase().includes(q)))
+    .sort((a, b) => a.map - b.map || a.name.localeCompare(b.name));
+  $('online-note').textContent = `실행 ${S.bots.length} · 봇 ${bots.length}${shown.length !== bots.length ? ` · 표시 ${shown.length}` : ''}`;
+  $('online-bots').innerHTML = shown.length
+    ? shown
+        .map(
+          b => `<tr><td class="mono"><button class="link" data-follow="${esc(b.name)}" title="/따라가기 ${esc(b.name)} 복사">${esc(b.name)}</button></td>
+<td class="num">${b.level}</td><td class="num">${b.class}</td>
+<td>${esc(b.map_name || '-')}<span class="sub">${b.map}</span></td>
+<td class="num mono">${b.x}, ${b.y}</td>
+<td class="num">${b.max_hp ? `${b.hp}/${b.max_hp}` : '-'}</td>
+<td class="mono">${esc(b.activity || '-')}</td>
+<td class="mono faint">${esc(b.run)}</td></tr>`,
+        )
+        .join('')
+    : `<tr><td colspan="8" class="empty">${bots.length ? '조건에 맞는 봇이 없습니다' : '접속 중인 봇이 없습니다 · 부하 실행이 이 Master에 알리면 여기에 나옵니다'}</td></tr>`;
+}
+
 function show(view) {
   S.view = view;
   document.querySelectorAll('.view').forEach(v => (v.hidden = v.id !== `view-${view}`));
@@ -438,6 +475,8 @@ function connect() {
     S.offset = Date.parse(message.now) - Date.now();
     S.run = message.run;
     S.agents = message.agents || [];
+    S.bots = message.online || [];
+    renderOnline();
     const state = S.run ? S.run.state : null;
     if (state === 'done' && S.lastState && S.lastState !== 'done' && S.view === 'history') loadHistory();
     S.lastState = state;
@@ -520,6 +559,29 @@ function bind() {
       button.disabled = false;
     }
   });
+  $('online-maps').addEventListener('click', e => {
+    const button = e.target.closest('[data-map]');
+    if (!button) return;
+    S.onlineMap = button.dataset.map === '' ? null : Number(button.dataset.map);
+    renderOnline();
+  });
+  $('online-search').addEventListener('input', e => {
+    S.onlineSearch = e.target.value;
+    renderOnline();
+  });
+  $('online-bots').addEventListener('click', async e => {
+    const button = e.target.closest('[data-follow]');
+    if (!button) return;
+    const command = `/따라가기 ${button.dataset.follow}`;
+    const box = $('online-notice');
+    try {
+      await navigator.clipboard.writeText(command);
+      box.textContent = `복사했습니다: ${command}`;
+    } catch {
+      box.textContent = `복사하지 못했습니다. 직접 입력하세요: ${command}`;
+    }
+    box.hidden = false;
+  });
   $('runs').addEventListener('click', e => {
     const row = e.target.closest('[data-run]');
     if (row) showRun(row.dataset.run).catch(error => notice(error.message, true));
@@ -528,7 +590,7 @@ function bind() {
 
 bind();
 setRetry(store.get('fm.dashboard.retry', 1));
-show(location.hash === '#history' ? 'history' : 'run');
+show(['history', 'online'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'run');
 setInterval(tick, 250);
 loadCatalog();
 connect();

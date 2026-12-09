@@ -5,8 +5,10 @@
 
 local bag = require("lib.bag")
 local memory = require("lib.memory")
+local travel = require("lib.travel")
+local hunt = require("node.hunt")
 
-local SELL_AT = 8 -- free etc or equipment slots below this sell the loot in town
+local SELL_AT = 8 -- free use, etc or equipment slots below this sell the loot in town
 
 local upkeep = {
     name = "upkeep",
@@ -23,7 +25,7 @@ end
 local function shopping(s, town)
     local supply = memory.supply
     local wants = {}
-    local budget = s.meso * 0.6
+    local budget = s.meso * bag.SPEND
     local function want(id, n, price)
         if n <= 0 or price <= 0 then
             return
@@ -46,24 +48,34 @@ local function shopping(s, town)
     if bag.count(s, scroll) < 2 and sold[scroll] ~= nil then
         want(scroll, 2 - bag.count(s, scroll), sold[scroll].price)
     end
+    -- Potions for as long a trip out as what the bot puts into them buys (bag.outlay): HP and MP for the same seconds,
+    -- at the rates its trips out on the ground spent them or else at the forecast's, on top of the drinks of each it
+    -- keeps to get back to town (bag.RESERVE); each in the potion of this town whose point costs least (travel.drink).
+    local g = hunt.ground
+    local way = travel.supply_way(s, g)
+    local need, reserve, spend = {}, 0, 0
     for _, stat in ipairs({ "hp", "mp" }) do
-        local have = bag.potion_count(s, stat)
-        if have < supply[stat] then
-            -- The potion that restores the most in all for the money left, so carrying more never leaves the bot
-            -- buying nothing.
-            local best, best_total = nil, 0
-            for id, entry in pairs(sold) do
-                local it = item(id)
-                if it ~= nil and it.move_to <= 0 then
-                    local other = stat == "hp" and it.mp or it.hp
-                    local total = it[stat] * math.min(supply[stat] - have, math.floor(budget / entry.price))
-                    if other == 0 and total > best_total then
-                        best, best_total = id, total
-                    end
-                end
-            end
-            if best ~= nil then
-                want(best, supply[stat] - have, sold[best].price)
+        local pot = travel.drink(s, g, town, stat, way)
+        if pot ~= nil then
+            local rate = memory.use_rate(g.map, stat) or g[stat .. "_use"]
+            need[stat] = { pot = pot, rate = rate }
+            reserve = reserve + bag.RESERVE * bag.missing(s, stat) * pot.per
+            spend = spend + rate * pot.per
+        end
+    end
+    local seconds = 0
+    if spend > 0 then
+        seconds = math.max(bag.outlay(s) - reserve, 0) / spend
+    end
+    for _, stat in ipairs({ "hp", "mp" }) do
+        local n = need[stat]
+        if n ~= nil then
+            local short = n.rate * seconds + bag.RESERVE * bag.missing(s, stat) - bag.held(s, stat)
+            if short > 0 then
+                local count = math.ceil(short / n.pot.gain)
+                log(string.format("%s potion %d fills %d for %d meso, %.1f a second for %ds: buys %d", stat, n.pot.id,
+                    n.pot.gain, n.pot.price, n.rate, seconds, count))
+                want(n.pot.id, count, n.pot.price)
             end
         end
     end
@@ -90,7 +102,7 @@ local function plan_errands(s, errand)
         end
         return false
     end
-    if s.free_etc < SELL_AT or s.free_equip < SELL_AT then
+    if s.free_etc < SELL_AT or s.free_equip < SELL_AT or s.free_use < SELL_AT then
         for _, shop in ipairs(shops(town)) do
             if trade(shop.map, { kind = "sell", npc = shop.npc }, "sell") then
                 break

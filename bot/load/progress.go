@@ -1,9 +1,6 @@
 package load
 
 import (
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/boyism80/fm/maple/constant"
@@ -44,6 +41,8 @@ func (a *BotActor) earned(pkt any, level uint8, exp int32) {
 		}
 		if gained > 0 {
 			a.metrics.add(&a.metrics.Exp, gained)
+			a.ledger.exp += gained
+			a.ledger.hunted(a.b.Map, 0, gained)
 		}
 		if a.b.Level > level {
 			a.metrics.add(&a.metrics.LevelUps, int64(a.b.Level-level))
@@ -52,6 +51,7 @@ func (a *BotActor) earned(pkt any, level uint8, exp int32) {
 	case *response.DieMob:
 		if at, ok := a.progress.struck[p.OID]; ok && a.now.Sub(at) < killCredit {
 			a.metrics.add(&a.metrics.Kills, 1)
+			a.ledger.kills++
 		}
 		delete(a.progress.struck, p.OID)
 	case *response.Warp:
@@ -65,8 +65,8 @@ func (a *BotActor) struck(targets []uint32) {
 	}
 }
 
-// spendPoints puts one stat point where the class build wants it, or one skill point on the next skill of the
-// profile's plan, as a player does after a level up.
+// spendPoints puts one stat point where the class build wants it, or one skill point where the skill plan puts it,
+// as a player does after a level up.
 func (a *BotActor) spendPoints() {
 	if a.b.AP == 0 && a.b.SP == 0 {
 		return
@@ -76,6 +76,11 @@ func (a *BotActor) spendPoints() {
 		if ok && a.lockExclusive(pointGap) {
 			_ = a.b.Send(&request.DistributeAP{Tick: a.tick32(), StatType: uint32(stat)})
 		}
+		return
+	}
+	// The plan weighs every raise the class can make, too much to work out on each tick the last point is still on
+	// its way.
+	if !a.exclusiveFree() {
 		return
 	}
 	if skill, ok := a.nextSkill(); ok && a.lockExclusive(pointGap) {
@@ -103,59 +108,17 @@ func (a *BotActor) nextStat() (constant.Stat, bool) {
 	return statTypes[main], true
 }
 
-// nextSkill is the first skill of the profile's list the character can still raise, and once the list is done the
-// best of the rest it can learn: the mastery of the weapon it holds, then the attacks it can make, the strongest
-// first, then the others.
+// nextSkill is the skill the plan puts the next point in, from the skills the character has.
 func (a *BotActor) nextSkill() (uint32, bool) {
-	for _, entry := range a.profile.Skills {
-		idText, _, _ := strings.Cut(entry, ":")
-		id, err := strconv.ParseUint(idText, 10, 32)
-		if err == nil && a.raisable(uint32(id)) {
-			return uint32(id), true
-		}
+	plan := skillPlan{
+		wz: a.wz, class: constant.ClassType(a.b.Class), level: int(a.b.Level), weapons: []int{a.stats().weaponType},
+		levels: make(map[uint32]int), masters: make(map[uint32]int), casts: a.brain.casts,
 	}
-
-	weaponType := a.stats().weaponType
-	best, bestRank, bestPower := uint32(0), 3, 0.0
-	for id, sk := range a.wz.Skills {
-		if sk.Beginner || !a.raisable(id) {
-			continue
-		}
-		rank, power := 2, 0.0
-		switch {
-		case slices.Contains(weaponMastery[weaponType], id):
-			rank = 0
-		case a.strikes(id):
-			rank = 1
-			if d := sk.GetLevelData(int(a.b.Skills[id]) + 1); d != nil {
-				power = float64(max(d.Damage, d.MAD) * max(d.AttackCount, 1))
-			}
-		}
-		if rank < bestRank || rank == bestRank && (power > bestPower || power == bestPower && id < best) {
-			best, bestRank, bestPower = id, rank, power
-		}
+	for id, level := range a.b.Skills {
+		plan.levels[id] = int(level)
 	}
-	return best, best != 0
-}
-
-// raisable reports whether the character can put a point in a skill, as the client and server check it: one its
-// class can learn and SP buys, below its master level, its required skills met, and not one quests give.
-func (a *BotActor) raisable(id uint32) bool {
-	sk := a.wz.Skills[id]
-	if sk == nil || !sk.Distributable || !sk.LearnableBy(constant.ClassType(a.b.Class)) {
-		return false
+	for id, master := range a.b.Masters {
+		plan.masters[id] = int(master)
 	}
-	level := int(a.b.Skills[id])
-	if sk.Invisible && level == 0 && !sk.Beginner && !sk.FourthClass && sk.MaxLevel < 10 {
-		return false
-	}
-	if level >= min(sk.DefaultMasterLevel(), sk.MaxLevel) {
-		return false
-	}
-	for req, lv := range sk.RequiredSkills {
-		if int(a.b.Skills[req]) < lv {
-			return false
-		}
-	}
-	return true
+	return plan.next()
 }

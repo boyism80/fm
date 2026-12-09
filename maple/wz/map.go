@@ -24,6 +24,13 @@ func (p Portal) Touched() bool {
 	return p.Type == 3 || p.Type == 9 || p.Type == 12
 }
 
+// Leaves reports whether the client takes a character in the box of the touched portal out of map id: type 3 to
+// another map (UserLocal_TouchPortal 0x7A527D). Types 9 and 12 run the portal's script, and one to the map itself
+// moves the character within it.
+func (p Portal) Leaves(id uint32) bool {
+	return p.Type == 3 && p.TargetMapId != 999999999 && p.TargetMapId != int32(id)
+}
+
 type NpcSpawn struct {
 	*BaseSpawn
 }
@@ -240,6 +247,23 @@ func (model *Map) FindClosestPortalSpawnID(pos types.Point[int16]) uint8 {
 	}
 	if !found {
 		return 0
+	}
+	return best
+}
+
+// FindClosestPortalID is the portal of any type closest to pos; the client can place a character entering a map at
+// any portal, not only at a spawn point.
+func (model *Map) FindClosestPortalID(pos types.Point[int16]) uint8 {
+	var best uint8
+	var bestDist int64 = -1
+	for id, p := range model.Portals {
+		dx := int64(p.Position.X - pos.X)
+		dy := int64(p.Position.Y - pos.Y)
+		d := dx*dx + dy*dy
+		if bestDist < 0 || d < bestDist {
+			bestDist = d
+			best = id
+		}
 	}
 	return best
 }

@@ -715,6 +715,37 @@ func (ch *Character) Relocate(spawnPoint uint8) error {
 	return nil
 }
 
+// Follow takes the character to the named character on this channel, at the portal closest to where it stands: the
+// client places a character entering a map only at a portal.
+func (ch *Character) Follow(name string) {
+	dispatch := ch.gameWorld.Systems().Get[*DispatchSystem]()
+	targetID, found := dispatch.FindCharacterID(name)
+	if !found || targetID == ch.GetID() {
+		ch.Message("이 채널에 없는 캐릭터입니다: " + name)
+		return
+	}
+	dispatch.Ask(ch.GetID(), targetID, func(target *Character) func(ctx actor.Context) {
+		targetMap := target.GetMap()
+		if targetMap == nil {
+			return nil
+		}
+		spawnPoint := targetMap.wz.FindClosestPortalID(target.position)
+		return func(ctx actor.Context) {
+			var err error
+			if ch.GetMap() == targetMap {
+				err = ch.Relocate(spawnPoint)
+			} else {
+				err = ch.Warp(ctx, targetMap, spawnPoint)
+			}
+			if err != nil {
+				ch.Message(fmt.Sprintf("따라가기 실패: %v", err))
+			}
+		}
+	}, func(actor.Context) {
+		ch.Message("이 채널에 없는 캐릭터입니다: " + name)
+	})
+}
+
 func (ch *Character) EnterInnerPortal(portalName string, to types.Vector2[int16]) error {
 	m := ch.GetMap()
 	if m == nil {

@@ -1,7 +1,10 @@
 package load
 
 import (
+	"github.com/boyism80/fm/bot"
+	"maps"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -18,6 +21,16 @@ const mobFlush = 500 * time.Millisecond
 
 const mobWalkSpeed = 125.0
 
+// walkPace is how fast a mob walks in px/s.
+func walkPace(m *wz.Mob) float64 {
+	return mobWalkSpeed * float64(min(max(100+int(m.Speed), 10), 140)) / 100
+}
+
+// flyPace is how fast a flying mob flies along each axis in px/s.
+func flyPace(m *wz.Mob) float64 {
+	return mobWalkSpeed * float64(min(max(100+int(m.FlySpeed), 10), 140)) / 100
+}
+
 // A flying mob steers on an axis while its point is this far, has arrived within flyArrive, hovers up to flyHover
 // over a foothold, and aims anew when the character it chases is flyFollow from its point (MobVecFly_PickTarget).
 const (
@@ -30,6 +43,80 @@ const (
 // A mob's attack action is its attack number (from 0) plus this, and a granted skill's is its motion plus 21
 // (Mob_CanUseSkill 0x5AEA31, Mob_UseGrantedSkill 0x5B1992).
 const mobAttackAction = 12
+
+// A hit of the bot pushes a mob it controls: plainly when the damage reaches the mob's pushed, or hard on the
+// weapon's knockback roll (UserLocal_TryNormalAttack 0x7A8B43, Mob_QueueHit 0x5AEC9A). The mob slides away the way
+// the attacker faces from a speed that its mass of 100 brakes by a force, in 30 ms steps for the time of its hit
+// action, unless that time is under 90 ms (Mob_SendMovement 0x5AF44C, MobVec_SimulatePush 0x7FCACF). Each hit of an
+// attack lands 120 ms after the one before (Mob_QueueHit 0x5AEB26).
+const (
+	pushPlain = 1
+	pushHard  = 2
+)
+
+var mobPushes = map[int]struct{ speed, force float64 }{pushPlain: {130, 40000}, pushHard: {300, 20000}}
+
+const (
+	mobMass       = 100.0
+	mobHitAction  = 6
+	pushStep      = 30
+	pushLeast     = 90
+	mobHitGap     = 120 * time.Millisecond
+	knockPercents = 100
+)
+
+// pushOdds is the chance in percent of an attack to push hard, and the part of it that Power Knock-Back adds.
+type pushOdds struct {
+	chance int
+	skill  int
+}
+
+// Some swings push a mob by kinds of their own, whatever the damage, toward a point past their box
+// (UserLocal_TryNormalAttack 0x7A8B3E): the rushes (5) and Corkscrew Blow (8) past its front, Backspin Blow (7) past
+// its back. The mob runs there at a speed that does not brake, slower when it starts within shoveSlow of the point;
+// within shoveSlow it is put on the point, and it stops within shoveStop or once past it (Mob_SendMovement 0x5AF4CC,
+// MobVec_SimulatePush 0x7FCE6E).
+const (
+	shoveRush = 5
+	shoveBack = 7
+	shoveCork = 8
+	shoveSlow = 100
+	shoveStop = 10
+)
+
+var skillShoves = map[uint32]int{1121006: shoveRush, 1221007: shoveRush, 1321003: shoveRush, 5101002: shoveBack, 5101004: shoveCork, 15101003: shoveCork}
+
+var mobShoves = map[int]struct{ far, near float64 }{shoveRush: {700, 300}, shoveBack: {-700, -300}, shoveCork: {700, 700}}
+
+// shove is the push of a swing from x whose box reaches front ahead of the attacker and back behind it (both as WZ
+// lt.x and rb.x give them, facing left).
+type shove struct {
+	kind  int
+	x     float64
+	front int32
+	back  int32
+}
+
+// to is where the shove sends a mob of the width, the attacker facing right or not: past the box by the mob's width
+// and a roll under 20, 35 px further ahead or 15 px further behind.
+func (s shove) to(width float64, roll int, right bool) float64 {
+	off := float64(-s.front+35+int32(roll)) + width
+	if mobShoves[s.kind].far < 0 {
+		off = float64(-s.back-15-int32(roll)) - width
+	}
+	if !right {
+		off = -off
+	}
+	return s.x + off
+}
+
+// mobHit is a hit of the bot that pushes a mob it controls when it lands; a shove sends it to x.
+type mobHit struct {
+	at    time.Time
+	kind  int
+	right bool
+	to    float64
+}
 
 // A mob chases the character it targets for 180 s plus up to 60 s at random, then forgets it (sub_7FCA5A).
 const (
@@ -65,19 +152,45 @@ type controlled struct {
 	start   types.Point[int16]
 	frags   []dto.MoveFragment
 	held    time.Duration
+	hits    []mobHit
+	still   time.Time
 }
 
 type mobControl struct {
 	a    *BotActor
 	mobs map[uint32]*controlled
+	// provoked are the mobs of the map some attack struck or seen attacking: each chases someone, and its attacks
+	// find whatever character stands in their range, the bot as well (body.receive).
+	provoked map[uint32]bool
+	// floors are the lanes under the mobs of the map where each last stood (floor).
+	floors map[uint32]mobFloor
+}
+
+// mobFloor is the lane under a mob standing at pos.
+type mobFloor struct {
+	pos  types.Point[int16]
+	lane *lane
 }
 
 func newMobControl(a *BotActor) *mobControl {
-	return &mobControl{a: a, mobs: make(map[uint32]*controlled)}
+	return &mobControl{a: a, mobs: make(map[uint32]*controlled), provoked: make(map[uint32]bool), floors: make(map[uint32]mobFloor)}
 }
 
 func (mc *mobControl) clear() {
 	clear(mc.mobs)
+	clear(mc.provoked)
+	clear(mc.floors)
+}
+
+// floor is the lane under mob oid of the bot's map standing at pos (laneCache.find), found again only once it moved:
+// a spot weighs every mob of the map from each place it might strike from.
+func (mc *mobControl) floor(oid uint32, pos types.Point[int16]) *lane {
+	if f, ok := mc.floors[oid]; ok && f.pos == pos {
+		return f.lane
+	}
+	l := lanes.find(mc.a.wz.Maps[mc.a.b.Map], pos)
+	mc.floors[oid] = mobFloor{pos: pos, lane: l}
+	return l
 }
 
 func (mc *mobControl) receive(pkt any) {
@@ -113,7 +226,16 @@ func (mc *mobControl) receive(pkt any) {
 		delete(mc.mobs, p.OID)
 	case *response.DieMob:
 		delete(mc.mobs, p.OID)
+		delete(mc.provoked, p.OID)
+	case *response.MoveMob:
+		// A mob seen attacking chases someone: its controller provoked it, whoever struck it or came at it.
+		if mob, ok := mc.a.b.Mobs[p.OID]; ok && p.CenterSplit >= 0 {
+			if model := mc.a.wz.Monsters[mob.MobId]; model != nil && model.Attack(int(p.CenterSplit>>1)-mobAttackAction) != nil {
+				mc.provoked[p.OID] = true
+			}
+		}
 	case *response.DamageMob:
+		mc.provoked[p.OID] = true
 		if c, ok := mc.mobs[p.OID]; ok {
 			mc.provoke(c)
 		}
@@ -132,10 +254,112 @@ func (mc *mobControl) receive(pkt any) {
 // the controller stays the same, and the client starts the chase itself on each hit it shows (Mob_OnHit 0x5AC922).
 func (mc *mobControl) hit(pairs []dto.AttackPair) {
 	for _, p := range pairs {
+		mc.provoked[p.OID] = true
 		if c, ok := mc.mobs[p.OID]; ok {
 			mc.provoke(c)
 		}
 	}
+}
+
+// strike pushes the controlled mobs the bot's own attack hit, facing right or not. Only the attacker's client pushes
+// a mob, and only one it controls (Mob_OnHit 0x5AC922).
+func (mc *mobControl) strike(pairs []dto.AttackPair, right bool, odds pushOdds, sh shove) {
+	a := mc.a
+	for _, p := range pairs {
+		mc.provoked[p.OID] = true
+		c, ok := mc.mobs[p.OID]
+		if !ok {
+			continue
+		}
+		mc.provoke(c)
+		for i, d := range p.DamagePairs {
+			at := a.now.Add(time.Duration(i) * mobHitGap)
+			if sh.kind != 0 {
+				to := sh.to(float64(c.wz.Body.Right-c.wz.Body.Left), a.rng.IntN(20), right)
+				c.hits = append(c.hits, mobHit{at: at, kind: sh.kind, right: right, to: to})
+				continue
+			}
+			roll := a.rng.IntN(knockPercents)
+			hard := roll < min(max(odds.chance, 0), knockPercents)
+			kind := 0
+			switch {
+			case int(d.Damage) >= c.wz.Pushed && hard:
+				kind = pushHard
+			case int(d.Damage) >= c.wz.Pushed:
+				kind = pushPlain
+			case hard && !c.wz.Boss && roll < odds.skill:
+				kind = pushHard
+			}
+			if kind != 0 {
+				c.hits = append(c.hits, mobHit{at: at, kind: kind, right: right})
+			}
+		}
+	}
+}
+
+// push plays a hit that landed: the mob turns to the attacker in one of its hit actions and slides along its floor,
+// and the path goes out with the action at once, as the client sends it.
+func (mc *mobControl) push(c *controlled, h mobHit) {
+	a := mc.a
+	if len(c.wz.Hits) == 0 || !c.wz.Mobile || c.wz.Speed <= -100 {
+		return
+	}
+	i := a.rng.IntN(len(c.wz.Hits))
+	action, duration := mobHitAction+i, c.wz.Hits[i]
+	c.left = h.right
+	if duration >= pushLeast {
+		push := mobPushes[h.kind]
+		v := push.speed
+		shove, shoves := mobShoves[h.kind]
+		if shoves {
+			v = shove.far
+			if math.Abs(h.to-c.x) < shoveSlow {
+				v = shove.near
+			}
+		}
+		if !h.right {
+			v = -v
+		}
+		from := c.x - h.to
+		for t := 0; t < duration; t += pushStep {
+			dt := float64(min(pushStep, duration-t)) / 1000
+			var x, next float64
+			switch d := c.x - h.to; {
+			case !shoves:
+				next = v - math.Copysign(min(math.Abs(v), push.force/mobMass*dt), v)
+				x = c.x + (v+next)*dt/2
+			case math.Abs(d) < shoveStop || d*from <= 0:
+				x = c.x
+			case math.Abs(d) < shoveSlow:
+				x, next = h.to, v/3
+			default:
+				x, next = c.x+v*dt, v
+			}
+			if c.lane != nil && (x < c.lane.left || x > c.lane.right) {
+				x, next = math.Min(math.Max(x, c.lane.left), c.lane.right), 0
+			}
+			c.x, v = x, next
+			if c.lane != nil {
+				c.fh, c.y = c.lane.at(c.x)
+			}
+			stance := uint8(constant.StanceStandingRight)
+			if int16(v) != 0 {
+				stance = constant.StanceWalkRight
+			}
+			if c.left {
+				stance++
+			}
+			c.frags = append(c.frags, &dto.AbsoluteLifeMovement{
+				BasicMovement: &dto.BasicMovement{Stance: stance},
+				Position:      types.Vector2[int16]{X: int16(c.x), Y: int16(c.y)},
+				Velocity:      types.Vector2[int16]{X: int16(v)},
+				Foothold:      c.fh,
+				Duration:      int16(min(pushStep, duration-t)),
+			})
+		}
+	}
+	mc.perform(c, action, 0, 0, duration)
+	c.still = c.busy
 }
 
 func (mc *mobControl) tick() {
@@ -145,7 +369,19 @@ func (mc *mobControl) tick() {
 		if c.aggro && !a.now.Before(c.chase) {
 			c.aggro = false
 		}
-		if mc.act(c, me) {
+		for len(c.hits) > 0 && !a.now.Before(c.hits[0].at) {
+			h := c.hits[0]
+			c.hits = c.hits[1:]
+			mc.push(c, h)
+		}
+		if a.now.Before(c.still) {
+			continue
+		}
+		held, silenced := mc.bound(c.oid)
+		if held {
+			continue
+		}
+		if !silenced && mc.act(c, me) {
 			continue
 		}
 		switch {
@@ -156,6 +392,26 @@ func (mc *mobControl) tick() {
 			mc.step(c, me)
 		}
 	}
+}
+
+// Stun, freeze and shadow web stop a mob's AI: it neither walks (MobVec_UpdateAIInput 0x7FD609) nor attacks nor casts.
+// Seal leaves it walking but keeps it from attacking and casting as well (Mob_CanUseSkill 0x5AE125, Mob_StartAttack
+// 0x5B0B7A).
+var (
+	mobHolds   = []constant.MobBuffFlag{constant.MobBuffStun, constant.MobBuffFreeze, constant.MobBuffShadowWeb}
+	mobSilence = constant.MobBuffSeal
+)
+
+// bound reports what the buffs on a mob keep it from: held, it neither moves nor acts; silenced, it does not act.
+func (mc *mobControl) bound(oid uint32) (held, silenced bool) {
+	buffs := mc.a.b.MobBuffs[oid]
+	for _, flag := range mobHolds {
+		if _, ok := buffs[flag]; ok {
+			return true, true
+		}
+	}
+	_, silenced = buffs[mobSilence]
+	return false, silenced
 }
 
 // act starts what a chasing mob does instead of moving while it is free: the skill the server granted, or else an
@@ -201,10 +457,8 @@ func (mc *mobControl) perform(c *controlled, action int, skill, level uint8, dur
 	if c.left {
 		split |= 1
 	}
-	c.moveID++
-	_ = a.b.Send(&request.MoveMob{OID: c.oid, MovementId: c.moveID, ActiveSkill: mc.asks(c), CenterSplit: split, SkillId: skill, SkillLevel: level, Movements: c.frags})
+	mc.post(c, split, skill, level)
 	a.metrics.add(&a.metrics.MobActions, 1)
-	c.frags, c.held = nil, 0
 	c.busy = a.now.Add(time.Duration(max(duration, 100)) * time.Millisecond)
 }
 
@@ -216,6 +470,87 @@ func (mc *mobControl) asks(c *controlled) bool {
 
 func (c *controlled) position() types.Point[int16] {
 	return types.Point[int16]{X: int16(c.x), Y: int16(c.y)}
+}
+
+// fireAhead is how long after a move is sent the character can stand where it goes: the bot sends it up to moveLead
+// before it plays, and it plays up to a flush (MovePath_ShouldFlush 0x5C7864).
+const fireAhead = moveLead + 500*time.Millisecond
+
+// assailant is a provoked mob free to act as a search starts: where it stands, the floor it walks along chasing the
+// character (nil for one that keeps its place), how fast, and the attacks it has the MP for.
+type assailant struct {
+	pos     types.Point[int16]
+	lane    *lane
+	pace    float64
+	attacks []*wz.MobAttack
+}
+
+// fire is what the provoked mobs free to act strike now, for a whole search: one the bot controls as it chases the
+// bot and has the MP for (act), another as its controller's client attacks with it. A mob strikes the character at
+// at, after ms, from where it walked meanwhile toward at along its floor (closing), till the character gets there and
+// stands there, whichever way it faces as it turns to the one it chases.
+func (mc *mobControl) fire() bot.Fire {
+	m := mc.a.wz.Maps[mc.a.b.Map]
+	var assailants []assailant
+	for oid, mob := range mc.a.b.Mobs {
+		model := mc.a.wz.Monsters[mob.MobId]
+		if model == nil {
+			continue
+		}
+		if _, silenced := mc.bound(oid); silenced {
+			continue
+		}
+		pos, mp := mob.Position, model.MaxMP
+		if c, ok := mc.mobs[oid]; ok {
+			if !c.aggro {
+				continue
+			}
+			pos, mp = c.position(), int(c.mp)
+		} else if !mc.provoked[oid] {
+			continue
+		}
+		t := assailant{pos: pos}
+		for i := range model.Attacks {
+			if model.Attacks[i].MpCon <= mp {
+				t.attacks = append(t.attacks, &model.Attacks[i])
+			}
+		}
+		if len(t.attacks) == 0 {
+			continue
+		}
+		if model.Mobile && !model.Fly && model.Speed > -100 {
+			t.lane, t.pace = lanes.find(m, pos), walkPace(model)
+		}
+		assailants = append(assailants, t)
+	}
+	return func(at types.Point[int16], after float64) bool {
+		walk := fireAhead + time.Duration(after*float64(time.Millisecond))
+		for _, t := range assailants {
+			pos := t.closing(at, walk)
+			for _, attack := range t.attacks {
+				if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+}
+
+// closing is where the mob gets on walking its floor toward at for the time given.
+func (t assailant) closing(at types.Point[int16], walk time.Duration) types.Point[int16] {
+	if t.lane == nil {
+		return t.pos
+	}
+	x, step := float64(t.pos.X), t.pace*walk.Seconds()
+	if dx := float64(at.X) - x; math.Abs(dx) > step {
+		x += math.Copysign(step, dx)
+	} else {
+		x += dx
+	}
+	x = min(max(x, t.lane.left), t.lane.right)
+	_, y := t.lane.at(x)
+	return types.Point[int16]{X: int16(x), Y: int16(y)}
 }
 
 // covers reports whether an attack of a mob at pos facing one way reaches a character standing at me: its range
@@ -235,6 +570,26 @@ func covers(at *wz.MobAttack, pos, me types.Point[int16], left bool) bool {
 	return dx >= r.Left-20 && dx <= r.Right+20 && dy >= r.Top && dy <= r.Bottom+60
 }
 
+// reachAcross is how far across a mob facing the character its attack reaches it standing dy below the mob (covers),
+// false where the attack reaches nothing that far up or down.
+func reachAcross(at *wz.MobAttack, dy int32) (float64, bool) {
+	if !at.HasRange {
+		return 0, false
+	}
+	if at.RangeR > 0 {
+		r := int32(at.RangeR)
+		if dy*dy > r*r {
+			return 0, false
+		}
+		return math.Sqrt(float64(r*r - dy*dy)), true
+	}
+	r := at.RangeBounds
+	if dy < r.Top || dy > r.Bottom+60 {
+		return 0, false
+	}
+	return float64(20 - r.Left), true
+}
+
 func (mc *mobControl) provoke(c *controlled) {
 	c.aggro = true
 	c.chase = mc.a.now.Add(chaseBase + time.Duration(mc.a.rng.Int64N(int64(chaseRandom))))
@@ -250,7 +605,7 @@ func (mc *mobControl) fly(c *controlled, me types.Point[int16]) {
 	if !c.flying {
 		mc.pickFlight(c, me)
 	}
-	speed := mobWalkSpeed * float64(min(max(100+int(c.wz.FlySpeed), 10), 140)) / 100
+	speed := flyPace(c.wz)
 	var vx, vy float64
 	if dx := c.tx - c.x; math.Abs(dx) >= flyNear {
 		vx = math.Copysign(speed, dx)
@@ -288,7 +643,7 @@ func (mc *mobControl) fly(c *controlled, me types.Point[int16]) {
 	if c.held < mobFlush {
 		return
 	}
-	mc.send(c, pos, 0, stance)
+	mc.send(c)
 }
 
 // pickFlight picks the next point a flying mob flies to. A chase aims around the character and ends after a number
@@ -349,7 +704,7 @@ func (mc *mobControl) step(c *controlled, me types.Point[int16]) {
 	}
 
 	dt := tickInterval
-	speed := mobWalkSpeed * float64(min(max(100+int(c.wz.Speed), 10), 140)) / 100
+	speed := walkPace(c.wz)
 	stance := uint8(constant.StanceStandingRight)
 	var vx float64
 	if c.walking {
@@ -392,20 +747,48 @@ func (mc *mobControl) step(c *controlled, me types.Point[int16]) {
 		c.frags, c.held = c.frags[:0], 0
 		return
 	}
-	mc.send(c, pos, fh, stance)
+	mc.send(c)
 }
 
-func (mc *mobControl) send(c *controlled, pos types.Vector2[int16], fh int16, stance uint8) {
-	a := mc.a
-	c.moveID++
-	_ = a.b.Send(&request.MoveMob{OID: c.oid, MovementId: c.moveID, ActiveSkill: mc.asks(c), CenterSplit: -1, Movements: c.frags})
-	a.metrics.add(&a.metrics.MobMoves, 1)
-	if mob, ok := a.b.Mobs[c.oid]; ok {
-		mob.Position, mob.Foothold, mob.Stance = pos, fh, stance
-		a.b.Mobs[c.oid] = mob
+func (mc *mobControl) send(c *controlled) {
+	mc.post(c, -1, 0, 0)
+	mc.a.metrics.add(&mc.a.metrics.MobMoves, 1)
+}
+
+// post sends the path the mob took since its last move, with the action it starts. The path ends where the mob
+// stands now: the client records its mob's state every update before it encodes the path, and the encoder and
+// another client's decoder both copy the last fragment (MovePath_Encode 0x5C78C9, MovePath_Decode 0x5C8396), so an
+// empty path crashes the clients that see it.
+func (mc *mobControl) post(c *controlled, split int8, skill, level uint8) {
+	if len(c.frags) == 0 {
+		stance := uint8(constant.StanceStandingRight)
+		if c.left {
+			stance++
+		}
+		c.frags = append(c.frags, &dto.AbsoluteLifeMovement{
+			BasicMovement: &dto.BasicMovement{Stance: stance},
+			Position:      types.Vector2[int16]{X: int16(c.x), Y: int16(c.y)},
+			Foothold:      c.fh,
+		})
 	}
-	c.start = pos
+	c.moveID++
+	_ = mc.a.b.Send(&request.MoveMob{OID: c.oid, MovementId: c.moveID, ActiveSkill: mc.asks(c), CenterSplit: split, SkillId: skill, SkillLevel: level, Movements: c.frags})
+	mc.land(c)
 	c.frags, c.held = nil, 0
+}
+
+// land puts the mob where the path just sent left it in the bot's view of the map, as the server sends a controller
+// no move of its own mobs.
+func (mc *mobControl) land(c *controlled) {
+	last, ok := lastAbsolute(c.frags)
+	if !ok {
+		return
+	}
+	if mob, ok := mc.a.b.Mobs[c.oid]; ok {
+		mob.Position, mob.Foothold, mob.Stance = last.Position, last.Foothold, last.Stance
+		mc.a.b.Mobs[c.oid] = mob
+	}
+	c.start = last.Position
 }
 
 func lastAbsolute(frags []dto.MoveFragment) (*dto.AbsoluteLifeMovement, bool) {
@@ -449,11 +832,11 @@ type laneKey struct {
 
 type laneCache struct {
 	mu    sync.Mutex
-	byMap map[uint32]map[int16]wz.Foothold
+	built map[uint32]bool
 	lanes map[laneKey]*lane
 }
 
-var lanes = &laneCache{byMap: make(map[uint32]map[int16]wz.Foothold), lanes: make(map[laneKey]*lane)}
+var lanes = &laneCache{built: make(map[uint32]bool), lanes: make(map[laneKey]*lane)}
 
 // find returns the lane under pos, shared by every bot since maps do not change.
 func (lc *laneCache) find(m *wz.Map, pos types.Point[int16]) *lane {
@@ -466,42 +849,57 @@ func (lc *laneCache) find(m *wz.Map, pos types.Point[int16]) *lane {
 	}
 	lc.mu.Lock()
 	defer lc.mu.Unlock()
-	key := laneKey{mapID: m.ID, fh: fh.ID}
-	if l, ok := lc.lanes[key]; ok {
-		return l
+	if !lc.built[m.ID] {
+		lc.build(m)
 	}
-	all := lc.byMap[m.ID]
-	if all == nil {
-		var list []wz.Foothold
-		m.Footholds.QueryRange(m.Footholds.Bounds, &list)
-		all = make(map[int16]wz.Foothold, len(list))
-		for _, f := range list {
+	return lc.lanes[laneKey{mapID: m.ID, fh: fh.ID}]
+}
+
+// build makes every lane of m at once. Two footholds join where either names the other as its neighbour and they meet
+// end to end, as the data does not always name it from both sides: a lane is the same whichever of its footholds it is
+// found from.
+func (lc *laneCache) build(m *wz.Map) {
+	var list []wz.Foothold
+	m.Footholds.QueryRange(m.Footholds.Bounds, &list)
+	all := make(map[int16]wz.Foothold, len(list))
+	for _, f := range list {
+		if !f.Wall {
 			all[f.ID] = f
 		}
-		lc.byMap[m.ID] = all
 	}
-	l := &lane{footholds: []wz.Foothold{*fh}}
-	for cur := *fh; ; {
-		prev, ok := all[cur.Prev]
-		if !ok || prev.Wall || prev.X2 != cur.X1 {
-			break
+	joined := make(map[int16][]int16)
+	for _, f := range all {
+		if next, ok := all[f.Next]; ok && next.X1 == f.X2 {
+			joined[f.ID] = append(joined[f.ID], next.ID)
+			joined[next.ID] = append(joined[next.ID], f.ID)
 		}
-		l.footholds = append([]wz.Foothold{prev}, l.footholds...)
-		cur = prev
-	}
-	for cur := *fh; ; {
-		next, ok := all[cur.Next]
-		if !ok || next.Wall || next.X1 != cur.X2 {
-			break
+		if prev, ok := all[f.Prev]; ok && prev.X2 == f.X1 {
+			joined[f.ID] = append(joined[f.ID], prev.ID)
+			joined[prev.ID] = append(joined[prev.ID], f.ID)
 		}
-		l.footholds = append(l.footholds, next)
-		cur = next
 	}
-	l.left, l.right = float64(l.footholds[0].X1)+10, float64(l.footholds[len(l.footholds)-1].X2)-10
-	for _, f := range l.footholds {
-		lc.lanes[laneKey{mapID: m.ID, fh: f.ID}] = l
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		if _, ok := lc.lanes[laneKey{mapID: m.ID, fh: id}]; ok {
+			continue
+		}
+		l := &lane{}
+		seen := map[int16]bool{id: true}
+		for queue := []int16{id}; len(queue) > 0; queue = queue[1:] {
+			l.footholds = append(l.footholds, all[queue[0]])
+			for _, n := range joined[queue[0]] {
+				if !seen[n] {
+					seen[n] = true
+					queue = append(queue, n)
+				}
+			}
+		}
+		slices.SortFunc(l.footholds, func(p, q wz.Foothold) int { return int(p.X1) - int(q.X1) })
+		l.left, l.right = float64(l.footholds[0].X1)+10, float64(l.footholds[len(l.footholds)-1].X2)-10
+		for _, f := range l.footholds {
+			lc.lanes[laneKey{mapID: m.ID, fh: f.ID}] = l
+		}
 	}
-	return l
+	lc.built[m.ID] = true
 }
 
 // sky is the zmass groups of a map's footholds a flying mob wanders over.

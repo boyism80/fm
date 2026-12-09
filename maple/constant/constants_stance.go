@@ -9,10 +9,13 @@ const (
 	StanceJump     StanceKind = 6
 	StanceAttack   StanceKind = 8
 	StanceProne    StanceKind = 10
-	StanceRope     StanceKind = 12
 	StanceLadder   StanceKind = 14
+	StanceRope     StanceKind = 16
 	StanceSit      StanceKind = 21
 )
+
+// A stance is the client's move action times two, plus one facing left; the client plays move action 6 as fly (the
+// swim pose), 7 as ladder and 8 as rope (0x443910).
 
 const (
 	StanceDefaultValue  = 0
@@ -26,10 +29,10 @@ const (
 	StanceAttackLeft    = 9
 	StanceProneRight    = 10
 	StanceProneLeft     = 11
-	StanceRopeRight     = 12
-	StanceRopeLeft      = 13
 	StanceLadderRight   = 14
 	StanceLadderLeft    = 15
+	StanceRopeRight     = 16
+	StanceRopeLeft      = 17
 	StanceSitValue      = 21
 )
 

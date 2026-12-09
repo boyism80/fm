@@ -1,0 +1,104 @@
+package sim
+
+import (
+	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/dto"
+	"github.com/boyism80/fm/protocol/response"
+)
+
+// comboFinishers are the skills that spend combo orbs after their attack, each by how many it spends; 0 spends all
+// but one (script/skill/<id>.lua on_activated, script/lib/skill.lua consume_combo_orbs).
+var comboFinishers = map[uint32]int32{
+	1111003: 0, 1111004: 0, 1111005: 0, 1111006: 0, 11111002: 0, 11111003: 0, 1121010: 10,
+}
+
+// addOrb adds a combo orb for an attack that damaged a mob, two now and then with Advanced Combo, up to the orbs the
+// combo skill allows; Shout adds none (script/lib/combat.lua increment_combo_orbs).
+func (w *World) addOrb(skill uint32) {
+	current, ok := w.me.Buff(constant.BuffFlagCombo)
+	if !ok || skill == uint32(constant.SkillShout) || skill == uint32(constant.SkillDawnWarriorShout) {
+		return
+	}
+	for _, pair := range [][2]constant.SkillID{
+		{constant.SkillComboAttack, constant.SkillAdvancedCombo},
+		{constant.SkillComboAttackCygnus, constant.SkillAdvancedComboCygnus},
+	} {
+		combo := w.levelData(uint32(pair[0]))
+		if combo == nil {
+			continue
+		}
+		effect, advanced := combo, w.levelData(uint32(pair[1]))
+		if advanced != nil {
+			effect = advanced
+		}
+		most := int32(effect.X) + 1
+		if current >= most {
+			return
+		}
+		orbs := current + 1
+		if advanced != nil && effect.Prop > 0 && w.rng.IntN(100) < effect.Prop && orbs < most {
+			orbs++
+		}
+		w.setBuffValue(constant.BuffFlagCombo, min(orbs, most))
+		return
+	}
+}
+
+// spendOrbs takes n combo orbs, or all but one when n is 0, leaving one at least (script/lib/skill.lua
+// consume_combo_orbs).
+func (w *World) spendOrbs(n int32) {
+	current, ok := w.me.Buff(constant.BuffFlagCombo)
+	if !ok || current <= 1 {
+		return
+	}
+	if n == 0 {
+		n = current - 1
+	}
+	w.setBuffValue(constant.BuffFlagCombo, max(current-n, 1))
+}
+
+// eatMP takes MP from each mob a spell damaged that is no boss and has MP, at the MP Eater's chance, and gives the
+// character what it took (script/skill/hook.lua on_mp_eater).
+func (w *World) eatMP(damaged []*mob) {
+	var eater *wz.SkillLevelData
+	for _, id := range []constant.SkillID{constant.SkillMpEater, constant.SkillMpEater2200000, constant.SkillMpEater2300000} {
+		if data := w.levelData(uint32(id)); data != nil {
+			eater = data
+			break
+		}
+	}
+	if eater == nil || eater.Prop <= 0 || eater.X <= 0 {
+		return
+	}
+	var total uint32
+	for _, m := range damaged {
+		if m.model.Boss || m.mp == 0 || w.rng.IntN(100) >= eater.Prop {
+			continue
+		}
+		absorb := min(uint32(max(0, m.model.MaxMP))*uint32(eater.X)/100, m.mp)
+		m.mp -= absorb
+		total += absorb
+	}
+	if total > 0 {
+		w.stats(map[constant.Stat]int32{constant.StatMP: min(int32(w.me.MP)+int32(total), int32(w.me.MaxMP))}, false)
+	}
+}
+
+// setBuffValue changes the value one flag of a buff the character has, and tells it so with the buff's time left
+// (services/game Buffs.SetBuffValue).
+func (w *World) setBuffValue(flag constant.BuffFlag, value int32) {
+	for skill, at := range w.castAt {
+		buff, ok := w.rec.buffs[skill]
+		if !ok {
+			continue
+		}
+		for _, e := range buff.entries {
+			if e.Buff != flag {
+				continue
+			}
+			w.send(&response.UpdateSelfBuff{BuffID: int32(skill), Duration: at.Add(buff.duration).Sub(w.now), Buffs: []dto.BuffEntry{{Buff: flag, Value: value}}})
+			return
+		}
+	}
+}

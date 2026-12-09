@@ -17,6 +17,8 @@ type EquipmentCore struct {
 	MasterSpecial bool
 	Hide          bool
 	AttackSpeed   int
+	Attack        int
+	Knockback     int
 	Pets          []uint32
 	TamingMob     uint32
 }

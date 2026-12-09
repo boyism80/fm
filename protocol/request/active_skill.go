@@ -22,6 +22,10 @@ type ActiveSkill struct {
 	SkillID       uint32
 	SkillLevel    uint8
 	MagnetMobData *MagnetMobData
+	// Mobs are the mobs a skill the client casts on the mobs in its box names, and Delay the time of the action the
+	// caster plays (Skill_SendGenericPacket 0x7BFD9D); nil for any other skill.
+	Mobs  []uint32
+	Delay uint16
 }
 
 func (*ActiveSkill) Opcode() byte { return 0x4A }
@@ -38,6 +42,13 @@ func (s *ActiveSkill) Serialize(writer *stream.StreamWriter) error {
 			writer.WriteBoolean(entry.Success)
 		}
 		writer.WriteU8(s.MagnetMobData.Direction)
+	}
+	if s.Mobs != nil {
+		writer.WriteU8(uint8(len(s.Mobs)))
+		for _, oid := range s.Mobs {
+			writer.WriteU32(oid)
+		}
+		writer.WriteU16(s.Delay)
 	}
 	return nil
 }

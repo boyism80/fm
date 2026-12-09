@@ -1,12 +1,12 @@
 package load
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"time"
 
-	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/dto"
@@ -21,32 +21,24 @@ const healSkill = 2301002
 // The bot gives up on a target it has walked toward this long without getting it in reach.
 const unreachable = 10 * time.Second
 
-// A drop still lying this long after the first pick-up is left alone.
-const lootWait = 2 * time.Second
+// How long the bot hunts a ground before what that yielded sets what its hunt there earns on average.
+const averageSpan = 30 * time.Second
 
 // A drop this close is picked up before the bot goes after the next mob.
 const lootDetour = 150
 
-// The client lets one pick-up through every 30 ms once the server answered the last (sub_4C76DD).
-const lootGap = 30 * time.Millisecond
-
-// Basic attack actions by weapon type, one picked at random per swing like the client.
-var weaponActions = map[int][]string{
-	30: {"swingO1", "swingO2", "swingO3", "stabO1"},
-	31: {"swingO1", "swingO2", "swingO3"},
-	32: {"swingO1", "swingO2", "swingO3"},
-	33: {"stabO1", "stabO2", "swingO1", "swingO2"},
-	37: {"swingO1", "swingO2", "swingO3"},
-	38: {"swingO1", "swingO2", "swingO3"},
-	40: {"swingT1", "swingT2", "swingT3", "stabT1"},
-	41: {"swingT1", "swingT2", "swingT3"},
-	42: {"swingT1", "swingT2", "swingT3"},
-	43: {"stabT1", "stabT2", "swingP1", "swingP2"},
-	44: {"stabT1", "stabT2", "swingP1", "swingP2"},
-	45: {"shoot1"},
-	46: {"shoot2"},
-	47: {"swingO1", "swingO2"},
-}
+// The basic actions by the weapon's WZ attack number (1 to 9), as indexes of actionNames: the swings of
+// Weapon_PickSwingAction (0x63A97F, table 0x96FF38), the shots of Skill_ShootAction (0x63ABB5, table 0x9700E8) and
+// the spells of Weapon_PickMagicAction (0x63AC38, table 0x970208), each the row 2n-2 of its table. A skill of
+// skillType 3 takes the final actions of row 2n-1 instead. Another client plays an attack only when its action is the
+// skill's own or, for a skill without one, in the row it takes for the weapon (UserRemote_CanPlayAttack 0x78BB17).
+var (
+	swingActions      = [10][]uint8{1: {5, 6, 7, 16, 17}, 2: {10, 13, 14, 19, 20}, 3: {9, 11}, 4: {9, 19}, 5: {9, 10, 11, 16, 17}, 6: {6}, 7: {16, 17}, 8: {16, 17}, 9: {9, 10, 10}}
+	shotActions       = [10][]uint8{3: {22}, 4: {23}, 7: {24, 25, 26}, 9: {92}}
+	spellActions      = [10][]uint8{1: {28, 29}, 6: {28, 29}}
+	finalSwingActions = [10][]uint8{1: {8, 18}, 2: {15, 21}, 3: {27}, 5: {12, 18}}
+	finalShotActions  = [10][]uint8{3: {27}, 4: {23}, 7: {24, 25, 26}, 9: {92}}
+)
 
 // huntExec is the repeat hunt of one map: hit what is in reach, walk to the next mob in the zone, pick up the
 // bot's drops, and patrol the zone's spawn points when nothing is in sight. It ends when one of the brain's
@@ -56,18 +48,21 @@ type huntExec struct {
 	mapID     uint32
 	walk      *moveExec
 	walkGoal  types.Point[int16]
-	chasing   uint32
-	chaseFrom time.Time
 	nextSwing time.Time
+	// final is the Final Attack the last skill rolled and when it goes.
+	final     uint32
+	finalAt   time.Time
 	waypoints []types.Point[int16]
 	way       int
 	laps      int
 	lastKill  time.Time
-	looted    map[uint32]time.Time
+	// pace is what the bot's plan earns a second, its MP and blows priced: the spot it walks to, or the strike it last
+	// stood to make. A strike on the way holds the walk for its action, so it must earn at least that.
+	pace float64
 }
 
 func newHuntExec(a *BotActor, act *Action) *huntExec {
-	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now, looted: make(map[uint32]time.Time)}
+	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now}
 	if m := a.wz.Maps[a.b.Map]; m != nil {
 		for _, sp := range m.MobSpawns {
 			if e.inZone(sp.Position.X) {
@@ -85,52 +80,116 @@ func (e *huntExec) inZone(x int16) bool {
 
 // idle reports whether the character stands still between swings, when the client regenerates.
 func (e *huntExec) idle(a *BotActor) bool {
-	return (e.walk == nil || !e.walk.moving(a)) && !a.now.Before(e.nextSwing)
+	return (e.walk == nil || !e.walk.moving(a)) && !a.now.Before(a.acting) && !a.now.Before(e.nextSwing)
 }
 
 func (e *huntExec) tick(a *BotActor) status {
 	if a.b.Map != e.mapID {
 		return failWith("TRANSFERRED")
 	}
-	if a.now.Before(e.nextSwing) {
+	// A walk goes on while the character acts: a teleport cast in a spell's action and a jump that strikes in the
+	// air both play their path under it.
+	if e.walk != nil {
+		e.walk.tick(a)
+	}
+	if e.final != 0 && !a.now.Before(e.finalAt) {
+		if st := e.finalAttack(a); st.kind == failed {
+			return st
+		}
+	}
+	if a.now.Before(e.nextSwing) || a.now.Before(a.acting) {
 		return status{kind: running}
 	}
 	if st, crossed := e.limits(a); crossed {
 		return st
 	}
-	if e.walk != nil {
-		e.walk.tick(a)
-	}
 	me, _ := a.b.Position(a.wz)
+	if a.held != nil {
+		return e.hold(a, me)
+	}
+	walking := e.walk != nil && e.walk.moving(a)
+	// A walk off the floor goes on as the route goes, to the floor or rope it was making for: a halt in the air drops
+	// the character short of the rope it then jumps for again, and one on a rope leaves it hanging there under the
+	// mobs' fire, which throws it off.
+	if walking && a.b.Foothold <= 0 {
+		return status{kind: running}
+	}
 
-	if skill, targets := e.pick(a, me); len(targets) > 0 {
-		if e.walk != nil && e.walk.moving(a) {
+	if !walking && e.kite(a, me) {
+		return status{kind: running}
+	}
+	facing := a.b.Stance%2 != 0
+	if o := e.pick(a, me, e.attacks(), []bool{facing, !facing}, false, nil, a.spare()); len(o.targets) > 0 {
+		// The character holds still while it swings. Where a hit that lands meanwhile throws it off its floor, it gets
+		// to a secure point striking on the way, a jump that shoots or a teleport, where it has one; else the swing
+		// here is worth what it is with the climb back counted, against a better spot.
+		lock := strikeTime(o.skill, a.actionDelay(o.action, a.stats()))
+		if !walking && !a.body.endures(me, lock) && e.evade(a, me) {
+			return status{kind: running}
+		}
+		// A player strikes what is in reach before walking off after more, as it can still go there once these are
+		// dead: only a strike worth less than the hunt's pace leaves the mobs here for a better spot.
+		here := e.rate(a, a.stats(), me, o, 0)
+		if here < e.average(a) {
+			if e.leads(a, here) {
+				return status{kind: running}
+			}
+			if c, ok := e.spot(a, me, here, nil); ok {
+				e.head(a, me, here, c)
+				return status{kind: running}
+			}
+		}
+		if walking {
 			e.walk.stop(a)
 			return status{kind: running}
 		}
-		return e.swing(a, me, skill, targets)
+		e.pace = here
+		if e.advance(a, me, o) {
+			return status{kind: running}
+		}
+		return e.swing(a, me, o.skill, o.action, o.targets)
 	}
 
 	// A player picks up what lies close before going after the next mob, and the rest once nothing is left to hit.
-	oid, drop, dropped := e.drop(a, me)
+	dropID, drop, dropped := e.drop(a, me)
 	if dropped && absDiff(drop.X, me.X) <= lootDetour && absDiff(drop.Y, me.Y) <= 30 {
-		return e.pickUp(a, me, oid, drop)
+		return e.pickUp(a, me, dropID, drop)
 	}
 
 	if oid, mob, ok := e.nearest(a, me); ok {
-		if e.chasing != oid {
-			e.chasing, e.chaseFrom = oid, a.now
-		} else if a.now.Sub(e.chaseFrom) > unreachable {
-			a.fail(mobKey(oid), "UNREACHABLE")
-			e.chasing = 0
+		// A mob on another floor is out of reach while its floor is: the climb there may keep the bot under the
+		// mobs' fire and knock it down, whichever of them it goes after.
+		key := mobKey(oid)
+		m := a.wz.Maps[a.b.Map]
+		if floor := lanes.find(m, mob); floor != nil && floor != lanes.find(m, me) {
+			key = floorKey(m.ID, floor)
 		}
-		e.goTo(a, e.standFor(a, me, mob))
+		if a.chase.key != key {
+			a.chase.key, a.chase.since = key, a.now
+		} else if a.now.Sub(a.chase.since) > unreachable {
+			a.fail(key, "UNREACHABLE")
+			a.chase.key = ""
+		}
+		if !walking && (e.leap(a, me, mob) || e.blink(a, me, 0)) {
+			return status{kind: running}
+		}
+		if e.leads(a, 0) {
+			return status{kind: running}
+		}
+		if c, ok := e.spot(a, me, 0, nil); ok {
+			e.head(a, me, 0, c)
+			return status{kind: running}
+		}
+		if !e.goTo(a, e.standFor(a, me, mob)) {
+			a.fail(key, "EXPOSED")
+			a.chase.key = ""
+		}
 		return status{kind: running}
 	}
-	e.chasing = 0
+	a.chase.key = ""
 
 	if dropped {
-		return e.pickUp(a, me, oid, drop)
+		return e.pickUp(a, me, dropID, drop)
 	}
 
 	if e.walk != nil && e.walk.moving(a) {
@@ -150,14 +209,13 @@ func (e *huntExec) tick(a *BotActor) status {
 	return status{kind: running}
 }
 
-// limits ends the hunt when one of the brain's thresholds is crossed: HP or MP ratio, projectiles, free slots.
+// limits ends the hunt when one of the brain's thresholds is crossed: projectiles, free slots. HP or MP under its
+// ratio asks the brain again while the hunt goes on, as the client drinks whatever the character does
+// (Action.anytime).
 func (e *huntExec) limits(a *BotActor) (status, bool) {
 	b := a.b
-	if b.MaxHP > 0 && float64(b.HP)/float64(b.MaxHP) < e.act.Until["hp"] {
-		return status{kind: done}, true
-	}
-	if b.MaxMP > 0 && float64(b.MP)/float64(b.MaxMP) < e.act.Until["mp"] {
-		return status{kind: done}, true
+	if b.MaxHP > 0 && float64(b.HP)/float64(b.MaxHP) < e.act.Until["hp"] || b.MaxMP > 0 && float64(b.MP)/float64(b.MaxMP) < e.act.Until["mp"] {
+		a.event("low")
 	}
 	if v, ok := e.act.Until["projectiles"]; ok && float64(a.projectiles()) < v {
 		return status{kind: done}, true
@@ -168,128 +226,367 @@ func (e *huntExec) limits(a *BotActor) (status, bool) {
 	return status{}, false
 }
 
-// goTo walks toward p unless the walk under way already ends close to it.
-func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) {
+// goTo walks toward p unless the walk under way already ends close to it. It reports false where the way there passes
+// a point the bot does not get past (Bot.Travel): a hit there throws it back each time, so no walk gets there.
+func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) bool {
 	if e.walk != nil && e.walk.moving(a) {
 		if absDiff(e.walkGoal.X, p.X) < 60 && absDiff(e.walkGoal.Y, p.Y) < 30 {
-			return
+			return true
+		}
+		// A walk to another floor goes on while its goal stays on that floor: a mob there moves along it, and a route
+		// for each of its steps turns the bot back and forth under it.
+		m := a.wz.Maps[a.b.Map]
+		me, _ := a.b.Position(a.wz)
+		if to := lanes.find(m, p); to != nil && to == lanes.find(m, e.walkGoal) && to != lanes.find(m, me) {
+			return true
 		}
 		e.walk.stop(a)
-		return
+		return true
 	}
-	e.walk, e.walkGoal = newMoveExec(a, p), p
+	if travel, ok := a.b.Travel(a.wz, a.mobs.fire()); ok {
+		if _, exposed, ok := travel(p); ok && exposed {
+			return false
+		}
+	}
+	e.walk, e.walkGoal = newMoveExec(a, p, e.choose(a)), p
 	if st := e.walk.tick(a); st.kind == failed {
 		e.walk = nil
 	}
+	return true
 }
 
-// area is the box an attack covers from where the bot stands facing the given way: the skill's lt/rb, the
-// same box the server checks; a shot of a skill with no box, or a basic one, flies the weapon's shooting range in
-// front, a basic one from past the swing it would make up close; a basic swing reaches the weapon's length.
-func (e *huntExec) area(a *BotActor, skill uint32, me types.Point[int16], left bool) types.Rect[int32] {
+// The client sends a skill use only 300 ms after its last exclusive request (Skill_SendGenericPacket 0x7BFDC2).
+const skillUseGap = 300 * time.Millisecond
+
+// ambush casts the skill on the mobs in its box as the client does: a skill use that names them (Skill_UseOnMobs
+// 0x7BCE88), with the time of the skill's own action, which the character plays meanwhile (Skill_SendGenericPacket
+// 0x7BFD9D). The client sets the mobs after their caster as a hit does.
+func (e *huntExec) ambush(a *BotActor, skill uint32, action uint8, targets []uint32) status {
+	if !a.lockExclusive(skillUseGap) {
+		return status{kind: running}
+	}
+	delay := a.actionDelay(action, a.stats())
+	tick := a.tick32()
+	pkt := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill]), Mobs: targets, Delay: uint16(delay.Milliseconds())}
+	if err := a.b.Send(pkt); err != nil {
+		return failWith("SEND")
+	}
+	pairs := make([]dto.AttackPair, len(targets))
+	for i, oid := range targets {
+		pairs[i].OID = oid
+	}
+	a.strikeSent(&strike{delay: delay, targets: targets, pairs: pairs})
+	return status{kind: running}
+}
+
+// areaSpells are the spells the client casts on the mobs in their lt/rb box; any other spell flies as a bolt
+// (UserLocal_TryMagicAttack 0x7AC0CA).
+var areaSpells = []uint32{2201005, healSkill, 2111002, 2211002, 2311004, 2121001, 2221001, 2321001, 4121004, 4221004, 2121007, 2221007, 2321008, 2121003, 2221003, 12111003, 12101006, 12111006}
+
+// A bolt flies from 50 px to 300 px in front of the caster (UserLocal_TryMagicAttack 0x7AC0B3, 0x7AC198).
+const (
+	boltNear = 50
+	boltFar  = 300
+)
+
+// The client looks for the mob a shot or a bolt hits in 20 px slices from near to far in front, each a quarter of
+// its distance high above and below a point 28 px over the feet, and takes the first it meets (sub_5B88AE, called
+// from 0x7AA5F3 and 0x7AC1E3).
+const (
+	fanSlice  = 20
+	fanSlope  = 4
+	fanCenter = 28
+)
+
+// strikeZone is where an attack finds its mobs: its box, or for a shot or a bolt the fan it flies along, whose bounds
+// box holds.
+type strikeZone struct {
+	box                  types.Rect[int32]
+	fan                  bool
+	x, y, near, far, dir int32
+	// spot marks a box the server puts a status in on the mobs that stand in it, whichever the client names: it
+	// finds them by where they stand, not by their frame (the game's combat.for_each_mob_in_skill_area).
+	spot bool
+}
+
+// moved is the zone of the same attack made from me rather than from the origin.
+func (z strikeZone) moved(me types.Point[int16]) strikeZone {
+	x, y := int32(me.X), int32(me.Y)
+	z.box = types.Rect[int32]{Left: z.box.Left + x, Top: z.box.Top + y, Right: z.box.Right + x, Bottom: z.box.Bottom + y}
+	z.x, z.y = z.x+x, z.y+y
+	return z
+}
+
+// meets reports whether a mob standing at pos with its frame box body lies in the zone (MobPool_FindInRect
+// 0x5B839E).
+func (z strikeZone) meets(pos types.Point[int16], body types.Rect[int32]) bool {
+	switch {
+	case z.spot:
+		return z.box.ContainsPoint(types.Point[int32]{X: int32(pos.X), Y: int32(pos.Y)})
+	case !z.fan:
+		return z.box.Intersects(body)
+	}
+	for near := z.near; near < z.far; near += fanSlice {
+		far, half := min(near+fanSlice, z.far), near/fanSlope
+		slice := types.Rect[int32]{Left: z.x + near, Top: z.y - half, Right: z.x + far, Bottom: z.y + half}
+		if z.dir < 0 {
+			slice.Left, slice.Right = z.x-far, z.x-near
+		}
+		if slice.Intersects(body) {
+			return true
+		}
+	}
+	return false
+}
+
+// fanZone is the fan from near to far in front of me, facing left or right.
+func fanZone(me types.Point[int16], near, far int32, left bool) strikeZone {
+	z := strikeZone{fan: true, x: int32(me.X), y: int32(me.Y) - fanCenter, near: near, far: far, dir: 1}
+	z.box = types.Rect[int32]{Left: z.x + near, Top: z.y - far/fanSlope, Right: z.x + far, Bottom: z.y + far/fanSlope}
+	if left {
+		z.dir = -1
+		z.box.Left, z.box.Right = z.x-far, z.x-near
+	}
+	return z
+}
+
+// area is where an attack with the action finds its mobs from where the bot stands facing the given way. A spell of
+// areaSpells and a skill with an lt/rb box hit in that box, the same box the server checks; any other spell flies as
+// a bolt, and a shot with no box of its own flies the weapon's shooting range, a basic one from past the swing it
+// would make up close. A swing with no box of its own, basic or a skill's, hits in the weapon's afterimage box of the
+// action (UserLocal_TryNormalAttack takes it at 0x7A80DC when Rect_IsEmpty 0x5F99BD finds the skill's box empty at
+// 0x7A7E9F); false where that has no box.
+func (a *BotActor) area(skill uint32, action uint8, me types.Point[int16], left bool) (strikeZone, bool) {
 	d := a.skill(skill)
-	shot := a.needsProjectile(skill) && (d == nil || d.LT == (types.Vector2[int32]{}) && d.RB == (types.Vector2[int32]{}))
-	if d != nil && !shot {
-		return d.Area(int32(me.X), int32(me.Y), left)
+	boxed := d != nil && (d.LT != (types.Vector2[int32]{}) || d.RB != (types.Vector2[int32]{}))
+	x, y := int32(me.X), int32(me.Y)
+	switch {
+	case skill == healSkill && boxed:
+		// Heal looks for undead mobs in its box shrunk to 0.6 (UserLocal_TryMagicAttack 0x7AC644, dbl_8F5250).
+		r := d.Area(0, 0, left)
+		return strikeZone{box: types.Rect[int32]{Left: x + r.Left*3/5, Top: y + r.Top*3/5, Right: x + r.Right*3/5, Bottom: y + r.Bottom*3/5}}, true
+	case d != nil && a.magicSkill(skill) && slices.Contains(areaSpells, skill):
+		return strikeZone{box: d.Area(x, y, left)}, true
+	case a.magicSkill(skill):
+		return fanZone(me, boltNear, boltFar, left), true
+	case boxed:
+		return strikeZone{box: d.Area(x, y, left), spot: slices.Contains(ambushes, constant.SkillID(skill))}, true
+	case !a.needsProjectile(skill):
+		box, ok := a.swingBox(action, me, left)
+		return strikeZone{box: box}, ok
 	}
-	near, far := int32(-10), int32(100)
-	if shot {
-		near, far = 0, int32(a.stats().shootRange)
-	}
-	if shot && skill == 0 {
+	near := int32(0)
+	if skill == 0 {
 		near = a.swingReach()
 	}
-	x, y := int32(me.X), int32(me.Y)
-	if left {
-		return types.Rect[int32]{Left: x - far, Top: y - 60, Right: x - near, Bottom: y + 20}
+	reach := int32(a.stats().shootRange)
+	if d != nil && slices.Contains(ownRangeShots, skill) {
+		reach = int32(d.Range)
 	}
-	return types.Rect[int32]{Left: x + near, Top: y - 60, Right: x + far, Bottom: y + 20}
-}
-
-// swingActions are the swings the client rolls for a ranged weapon's basic attack before it shoots (0x63A97F,
-// table 0x96FF38).
-var swingActions = map[int][]string{
-	45: {"swingT1", "swingT3"},
-	46: {"swingT1", "stabT1"},
-	47: {"stabO1", "stabO2"},
-	49: {"swingT1", "swingT2", "swingT2"},
+	return fanZone(me, near, reach, left), true
 }
 
 // swingReach is how far in front a basic shot starts. The client first rolls the swing the weapon would make up
 // close and, as this client never swings a ranged weapon, shoots from the front of that swing's box on: its
-// afterimage box at the first level, at most 65 px in (UserLocal_TryNormalAttack 0x7A8111, 0x7A836F).
+// afterimage box at the first level, at most 65 px in (UserLocal_TryNormalAttack 0x7A8111, 0x7A836F). The bot takes
+// the mean over the swings the roll picks from, so the same shot finds the same mobs each time it is weighed.
 func (a *BotActor) swingReach() int32 {
 	s := a.stats()
-	actions := swingActions[s.weaponType]
 	weapon, ok := a.wz.Items[s.weaponID].(*wz.Weapon)
-	if len(actions) == 0 || !ok {
+	if !ok {
 		return 0
 	}
 	levels := a.wz.AfterImages[weapon.AfterImage]
 	if len(levels) == 0 {
 		return 0
 	}
-	box, ok := levels[0][actions[a.rng.IntN(len(actions))]]
-	if !ok {
+	sum, n := int32(0), int32(0)
+	for _, action := range swingActions[s.weaponAttack] {
+		if box, ok := levels[0][actionNames[action]]; ok {
+			sum += -min(max(box.Left, -65), box.Right-1)
+			n++
+		}
+	}
+	if n == 0 {
 		return 0
 	}
-	return -min(max(box.Left, -65), box.Right-1)
+	return sum / n
 }
 
-// pick chooses the attack of the brain's list the bot can use now that is worth most on the mobs it would hit, and
-// those mobs. A crowd attack on one mob is worth what one hit of it is, so a strike on one mob wins there. On a tie
-// the way the bot faces and the brain's order go first.
-func (e *huntExec) pick(a *BotActor, me types.Point[int16]) (uint32, []uint32) {
-	skills := e.act.Skills
-	if len(skills) == 0 {
-		skills = []attackChoice{{Power: 100}}
+// savageBox is the box the client gives Savage Blow's action whatever the weapon, as no afterimage draws it
+// (AfterImage_GetBox 0x411F60).
+var savageBox = types.Rect[int32]{Left: -88, Top: -62, Right: -18, Bottom: -6}
+
+// swingBox is the box a swing of the action hits in front of the bot at me: the weapon's afterimage box of the
+// action at the level of its mastery, the mastery value Skill_WeaponMastery (0x6392AF) gives, which is 0 for a
+// weapon that shoots (AfterImage_MakePath 0x793442 names the level). The box is drawn facing left and mirrored to
+// the right (0x7A8153).
+func (a *BotActor) swingBox(action uint8, me types.Point[int16], left bool) (types.Rect[int32], bool) {
+	s := a.stats()
+	weapon, ok := a.wz.Items[s.weaponID].(*wz.Weapon)
+	if !ok {
+		return types.Rect[int32]{}, false
 	}
-	var best uint32
-	var targets []uint32
-	worth := 0.0
+	level := s.mastery
+	if _, shoots := shootRanges[s.weaponType]; shoots {
+		level = 0
+	}
+	levels := a.wz.AfterImages[weapon.AfterImage]
+	var box types.Rect[int32]
+	switch {
+	case action == actionCodes["savage"]:
+		box = savageBox
+	case level < len(levels):
+		if box, ok = levels[level][actionNames[action]]; !ok {
+			return types.Rect[int32]{}, false
+		}
+	default:
+		return types.Rect[int32]{}, false
+	}
+	x, y := int32(me.X), int32(me.Y)
+	if left {
+		return types.Rect[int32]{Left: x + box.Left, Top: y + box.Top, Right: x + box.Right, Bottom: y + box.Bottom}, true
+	}
+	return types.Rect[int32]{Left: x - box.Right, Top: y + box.Top, Right: x - box.Left, Bottom: y + box.Bottom}, true
+}
+
+// attacks is the brain's list of attacks for the hunt, or the basic attack where it gives none.
+func (e *huntExec) attacks() []attackChoice {
+	if len(e.act.Skills) == 0 {
+		return []attackChoice{{}}
+	}
+	return e.act.Skills
+}
+
+// finalAttack makes the Final Attack rolled after the last skill: the client attacks once more with it, the way the
+// character faces, on what it finds then, and holds the character for its action (UserLocal_FireFinalAttack 0x7BF751).
+func (e *huntExec) finalAttack(a *BotActor) status {
+	skill := e.final
+	e.final = 0
+	me, _ := a.b.Position(a.wz)
+	left := a.b.Stance%2 != 0
+	o := e.pick(a, me, []attackChoice{{ID: skill}}, []bool{left}, false, nil, int(a.b.MP))
+	action, targets := o.action, o.targets
+	// The client attacks even where it finds no mob, a swing or a shot at the air (UserLocal_TryNormalAttack
+	// 0x7A8060, UserLocal_TryShootAttack 0x7AA697), and counts it in place as it counts a swing that hits nothing
+	// and every shot.
+	shot := a.needsProjectile(skill)
+	if shot && a.projectileSlot(skill) == 0 && !a.soulArrow() {
+		return status{kind: running}
+	}
+	if (len(targets) == 0 || shot) && !a.inPlace.attack(me) {
+		return status{kind: running}
+	}
+	if len(targets) == 0 {
+		action = a.attackAction(skill, a.stats())
+	}
+	pkt, st := a.attack(skill, action, me, left, targets, 0)
+	if err := a.b.Send(pkt); err != nil {
+		return failWith("SEND")
+	}
+	a.strikeSent(st)
+	return status{kind: running}
+}
+
+// attackOption is an attack the bot makes from a point: the skill, its action, and the mobs it hits, with the exp its
+// hits there are worth and the seconds it costs, its action and its MP at the price the brain puts on MP; hold is the
+// seconds of its action alone, which the character stands still for.
+type attackOption struct {
+	skill   uint32
+	action  uint8
+	targets []uint32
+	worth   float64
+	took    float64
+	hold    float64
+}
+
+// pick chooses the attack of the brain's list the bot can use now that is worth most a second on the mobs it would
+// hit: the exp of the HP it takes of them over its action and its MP at the brain's price. A crowd attack on one mob
+// is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the brain's
+// order go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
+// worth spending (combo.spends). Weighing an attack by the kills it brings, as the forecast weighs a crowd, cast
+// Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
+func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []attackChoice, faces []bool, air bool, hit map[uint32]bool, mp int) attackOption {
+	// The client makes no attack while the character holds a rope or ladder (UserLocal_TryNormalAttack 0x7A792A,
+	// TryShootAttack and TryMagicAttack read the same VecCtrl+0x11C).
+	if a.b.OnRope() {
+		return attackOption{}
+	}
+	s := a.stats()
+	var main, finisher attackOption
 	for _, choice := range skills {
 		skill := choice.ID
-		d := a.skill(skill)
-		if skill != 0 && (d == nil || int(a.b.MP) < d.MPCon) {
+		if !a.swings(skill, mp, air) {
 			continue
 		}
-		if a.needsProjectile(skill) && a.projectileSlot() == 0 && !a.soulArrow() {
-			continue
+		limit := a.mobCount(skill)
+		action := a.attackAction(skill, s)
+		hold := strikeTime(skill, a.actionDelay(action, s)).Seconds()
+		took := hold + e.act.MPTime*float64(a.mpCost(skill))
+		best := &main
+		if sk := a.wz.Skills[skill]; sk != nil && sk.State() == wz.SkillStateCombo {
+			best = &finisher
 		}
-		limit := 1
-		if d != nil && d.MobCount > 0 {
-			limit = d.MobCount
-		}
-		for _, left := range []bool{a.b.Stance%2 != 0, a.b.Stance%2 == 0} {
-			area := e.area(a, skill, me, left)
-			var hits []uint32
-			for oid, mob := range a.b.Mobs {
-				model := a.wz.Monsters[mob.MobId]
-				if model == nil || model.Invincible || !e.inZone(mob.Position.X) {
-					continue
-				}
-				if skill == healSkill && !model.Undead {
-					continue
-				}
-				if area.ContainsPoint(types.Point[int32]{X: int32(mob.Position.X), Y: int32(mob.Position.Y)}) {
-					hits = append(hits, oid)
-				}
+		for _, left := range faces {
+			area, ok := a.area(skill, action, me, left)
+			if !ok {
+				continue
 			}
-			slices.SortFunc(hits, func(p, q uint32) int {
-				return int(absDiff(a.b.Mobs[p].Position.X, me.X)) - int(absDiff(a.b.Mobs[q].Position.X, me.X))
-			})
+			hits := e.reached(a, skill, area, me, hit)
 			hits = hits[:min(len(hits), limit)]
 			w := 0.0
-			for i := range hits {
-				w += choice.Power * a.targetFactor(skill, i)
+			for i, oid := range hits {
+				model := a.wz.Monsters[a.b.Mobs[oid].MobId]
+				w += s.worth(a, a.foe(oid), skill, i, len(hits), a.hpLeft(oid, model)) / math.Max(float64(model.MaxHP), 1) * float64(model.EXP)
 			}
-			if w > worth {
-				best, worth = skill, w
-				targets = hits
+			if best.took == 0 || w/took > best.worth/best.took {
+				*best = attackOption{skill: skill, action: action, targets: hits, worth: w, took: took, hold: hold}
 			}
 		}
 	}
-	return best, targets
+	best := main
+	if c, ok := a.combo(); ok && finisher.worth > 0 && c.spends(main.worth, main.took, finisher.worth, finisher.took) {
+		best = finisher
+	}
+	if best.worth <= 0 {
+		return attackOption{}
+	}
+	return best
+}
+
+// reached are the mobs of the hunt an attack of the skill in area from me reaches, nearest first, past those in skip.
+func (e *huntExec) reached(a *BotActor, skill uint32, area strikeZone, me types.Point[int16], skip map[uint32]bool) []uint32 {
+	var hits []uint32
+	for oid, mob := range a.b.Mobs {
+		model := a.wz.Monsters[mob.MobId]
+		if model == nil || model.Invincible || !e.inZone(mob.Position.X) || skip[oid] || a.ambushed(skill, oid) {
+			continue
+		}
+		if skill == healSkill && !model.Undead {
+			continue
+		}
+		// The client hits a mob whose frame box meets the attack's (MobPool_FindInRect 0x5B839E).
+		if area.meets(mob.Position, model.BodyAt(mob.Position, mob.Stance%2 != 0)) {
+			hits = append(hits, oid)
+		}
+	}
+	slices.SortFunc(hits, func(p, q uint32) int {
+		return int(absDiff(a.b.Mobs[p].Position.X, me.X)) - int(absDiff(a.b.Mobs[q].Position.X, me.X))
+	})
+	return hits
+}
+
+// casts is how many more of the option's attacks kill the mobs it hits: as many as its hardest one takes.
+func (o attackOption) casts(a *BotActor) int {
+	s := a.stats()
+	most := 1
+	for i, oid := range o.targets {
+		model := a.wz.Monsters[a.b.Mobs[oid].MobId]
+		if dmg := s.worth(a, a.foe(oid), o.skill, i, len(o.targets), math.Inf(1)); dmg > 0 {
+			most = max(most, int(math.Ceil(a.hpLeft(oid, model)/dmg)))
+		}
+	}
+	return most
 }
 
 // inPlace is the client's count of the attacks made from one spot (UserLocal_LimitAttacksInPlace 0x7A9BB6, state at
@@ -325,13 +622,20 @@ func (c *inPlace) attack(p types.Point[int16]) bool {
 
 // swing sends one attack the way the client builds it and holds the character for the action's delay. When the
 // first target is behind, the client turns first; the server checks the area from the way the bot faces.
-func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targets []uint32) status {
+func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, action uint8, targets []uint32) status {
+	// The other clients play an attack as it comes, so it waits for the moves before it to play: the character
+	// attacks from where they end.
+	if a.now.Before(a.played) {
+		return status{kind: running}
+	}
+
 	left := a.b.Mobs[targets[0]].Position.X < me.X
 	if left != (a.b.Stance%2 != 0) {
-		if err := a.b.Send(a.b.Face(a.wz, left)); err != nil {
+		face := a.b.Face(a.wz, left)
+		if err := a.b.Send(face); err != nil {
 			return failWith("SEND")
 		}
-		a.metrics.add(&a.metrics.Moves, 1)
+		sent(a, face)
 		e.nextSwing = a.now.Add(tickInterval)
 		return status{kind: running}
 	}
@@ -346,110 +650,109 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 		return status{kind: running}
 	}
 
-	s := a.stats()
-	data := a.skill(skill)
-	hits := 1
-	if data != nil && data.AttackCount > 0 {
-		hits = data.AttackCount
+	e.review(a, me, skill)
+	if _, ok := keyDowns[constant.SkillID(skill)]; ok {
+		return e.press(a, skill, left)
 	}
-	pairs := make([]dto.AttackPair, 0, len(targets))
-	for i, oid := range targets {
-		model := a.wz.Monsters[a.b.Mobs[oid].MobId]
-		lo, hi := s.physicalAim(model)
-		if magic {
-			lo, hi = s.magicAim(model)
-		}
-		damages := make([]dto.DamagePair, hits)
-		for j := range damages {
-			switch {
-			case skill == healSkill:
-				damages[j].Damage = s.heal(a, model, data, a.wz.Skills[skill].ElemAttr, len(targets))
-			case a.roll(lo, hi) < avoid(model):
-			case magic:
-				damages[j].Damage = uint32(s.magic(model, data, a.wz.Skills[skill].ElemAttr, a.roll))
-			default:
-				damages[j].Damage = uint32(s.physical(a, model, skill, a.roll))
-			}
-		}
-		stop := a.scale(skill, i, damages)
-		pairs = append(pairs, dto.AttackPair{OID: oid, DamagePairs: damages})
-		if stop {
-			break
-		}
+	if slices.Contains(ambushes, constant.SkillID(skill)) {
+		return e.ambush(a, skill, action, targets)
 	}
-	var display uint8
-	if left {
-		display = 0x80
-	}
-	header := dto.AttackHeader{Targets: uint8(len(pairs)), Hits: uint8(hits), Skill: skill, Speed: uint8(s.attackSpeed), Display: display, LastTick: a.tick32()}
-	var pkt bot.Outbound
-	switch {
-	case magic:
-		pkt = &request.MagicAttack{MagicAttackInfo: dto.MagicAttackInfo{AttackHeader: header, Damages: pairs, Position: me}}
-	case a.needsProjectile(skill):
-		var slot int16
-		if !a.soulArrow() {
-			slot = a.projectileSlot()
-		}
-		pkt = &request.RangedAttack{RangedAttackInfo: dto.RangedAttackInfo{AttackHeader: header, Slot: uint16(slot), Damages: pairs, Position: me}}
-	default:
-		pkt = &request.Attack{CloseAttackInfo: dto.CloseAttackInfo{AttackHeader: header, Damages: pairs, Position: me}}
-	}
+	pkt, st := a.attack(skill, action, me, left, targets, 0)
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}
-	a.metrics.add(&a.metrics.Attacks, 1)
-	a.struck(targets)
-	a.mobs.hit(pairs)
-	e.nextSwing = a.now.Add(a.actionDelay(skill, s))
+	a.strikeSent(st)
+	e.final, e.finalAt = a.rollFinal(skill, st)
+	if magic {
+		e.blink(a, me, st.mp)
+	}
 	return status{kind: running}
 }
 
-// pickUp walks onto the drop and picks it up from where it lies, as the server checks the distance to it.
+// pickUp walks onto the drop for the looter to pick it up.
 func (e *huntExec) pickUp(a *BotActor, me types.Point[int16], oid uint32, drop types.Point[int16]) status {
-	if absDiff(drop.X, me.X) > 40 || absDiff(drop.Y, me.Y) > 30 {
-		e.goTo(a, drop)
-		return status{kind: running}
+	if !a.loot.reaches(me, drop) && !e.goTo(a, drop) {
+		a.fail(dropKey(oid), "EXPOSED")
 	}
-	if e.walk != nil && e.walk.moving(a) {
-		return status{kind: running}
-	}
-	if at, ok := e.looted[oid]; ok && a.now.Sub(at) > lootWait {
-		a.fail(dropKey(oid), "NOT_LOOTED")
-		return status{kind: running}
-	}
-	e.loot(a, me, oid)
 	return status{kind: running}
 }
 
-func (e *huntExec) loot(a *BotActor, me types.Point[int16], oid uint32) {
-	if !a.lockExclusive(lootGap) {
-		return
+// attackActions are the actions the character may play for the skill: the skill's own, or the basic or final attacks
+// of the weapon, of which the client picks one at random. A skill of skillType 3 takes the weapon's final actions even
+// with its own.
+func (a *BotActor) attackActions(skill uint32, s charStats) []uint8 {
+	sk := a.wz.Skills[skill]
+	final := sk != nil && sk.FinalActions
+	if d := a.skill(skill); d != nil && d.Action != "" && !final {
+		return []uint8{actionCodes[d.Action]}
 	}
-	if err := a.b.Send(&request.ItemLoot{Tick: a.tick32(), Position: me, OID: oid}); err != nil {
-		return
+	if sk != nil && len(sk.Actions) > 0 && !final {
+		actions := make([]uint8, len(sk.Actions))
+		for i, name := range sk.Actions {
+			actions[i] = actionCodes[name]
+		}
+		return actions
 	}
-	if _, ok := e.looted[oid]; !ok {
-		e.looted[oid] = a.now
+	swing, shot := swingActions, shotActions
+	if final {
+		swing, shot = finalSwingActions, finalShotActions
 	}
-	a.metrics.add(&a.metrics.Loots, 1)
+	table := swing
+	switch {
+	case a.magicSkill(skill):
+		table = spellActions
+	case a.needsProjectile(skill):
+		table = shot
+	}
+	if list := table[s.weaponAttack]; len(list) > 0 {
+		return list
+	}
+	return []uint8{actionCodes["swingO1"]}
 }
 
-// actionDelay is how long the client holds the character in the attack's action: the WZ frame delays scaled
-// by attack speed, delay × (speed + 10) / 16 (0x7a91ce).
-func (a *BotActor) actionDelay(skill uint32, s charStats) time.Duration {
-	action := ""
-	if d := a.skill(skill); d != nil {
-		action = d.Action
-	}
-	if action == "" {
-		list := weaponActions[s.weaponType]
-		if len(list) == 0 {
-			list = []string{"swingO1"}
+// attackAction is the action the character plays for the skill, picked at random like the client.
+func (a *BotActor) attackAction(skill uint32, s charStats) uint8 {
+	actions := a.attackActions(skill, s)
+	return actions[a.rng.IntN(len(actions))]
+}
+
+// meanArea is where an attack with the skill finds its mobs on average over the actions the client picks from: the
+// mean of their boxes. What weighs attacks still to come takes it, as the action of each is rolled only when it goes.
+func (a *BotActor) meanArea(skill uint32, s charStats, me types.Point[int16], left bool) (strikeZone, bool) {
+	var zone strikeZone
+	var sum types.Rect[int32]
+	n := int32(0)
+	for _, action := range a.attackActions(skill, s) {
+		z, ok := a.area(skill, action, types.Point[int16]{}, left)
+		if !ok {
+			continue
 		}
-		action = list[a.rng.IntN(len(list))]
+		zone = z
+		sum = types.Rect[int32]{Left: sum.Left + z.box.Left, Top: sum.Top + z.box.Top, Right: sum.Right + z.box.Right, Bottom: sum.Bottom + z.box.Bottom}
+		n++
 	}
-	delay := a.wz.ActionDelays[action]
+	if n == 0 {
+		return strikeZone{}, false
+	}
+	zone.box = types.Rect[int32]{Left: sum.Left / n, Top: sum.Top / n, Right: sum.Right / n, Bottom: sum.Bottom / n}
+	return zone.moved(me), true
+}
+
+// meanDelay is how long the client holds the character in an attack with the skill on average over the actions it
+// picks from.
+func (a *BotActor) meanDelay(skill uint32, s charStats) time.Duration {
+	actions := a.attackActions(skill, s)
+	var sum time.Duration
+	for _, action := range actions {
+		sum += a.actionDelay(action, s)
+	}
+	return sum / time.Duration(len(actions))
+}
+
+// actionDelay is how long the client holds the character in the action: the WZ frame delays scaled by attack
+// speed, delay × (speed + 10) / 16 (0x7a91ce).
+func (a *BotActor) actionDelay(action uint8, s charStats) time.Duration {
+	delay := a.wz.Actions[actionNames[action]].Delay
 	if delay == 0 {
 		delay = 600
 	}
@@ -491,19 +794,60 @@ func (a *BotActor) soulArrow() bool {
 	return ok && (wt == 45 || wt == 46)
 }
 
-// projectileSlot is the first use-tab slot holding what the weapon fires, 0 when there is none.
-func (a *BotActor) projectileSlot() int16 {
-	wt := a.stats().weaponType
-	var slots []int16
-	for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
-		if slot > 0 && item.Count > 0 && projectileFor(wt, item.ItemID) {
-			slots = append(slots, slot)
+// capsules are the bullet groups only one skill fires: Flamethrower a Blaze Capsule and Ice Splitter a Glaze Capsule.
+// Any other shot passes over both (UserLocal_FindProjectile 0x7A2103).
+var capsules = map[constant.SkillID]uint32{constant.SkillFlamethrower: 2331, constant.SkillIceSplitter: 2332}
+
+func capsule(itemID uint32) bool {
+	return itemID/1000 == 2331 || itemID/1000 == 2332
+}
+
+// projectile is the use-tab slot, and the item in it, that the client fires for the skill with a weapon of the type
+// (UserLocal_FindProjectile 0x7A2103): the first slot holding as many as the skill throws (shots), of the skill's
+// capsule when it has one, otherwise of what the weapon fires but a capsule; slot 0 when there is none. The server
+// drops a shot from a slot holding fewer without a word.
+func (a *BotActor) projectile(weaponType int, skill uint32) (int16, uint32) {
+	need := a.shots(skill)
+	first := func(fits func(itemID uint32) bool) (int16, uint32) {
+		var slot int16
+		var id uint32
+		for s, item := range a.b.Items[constant.InventoryTypeConsume] {
+			if s > 0 && int(item.Count) >= need && projectileFor(weaponType, item.ItemID) && fits(item.ItemID) && (slot == 0 || s < slot) {
+				slot, id = s, item.ItemID
+			}
+		}
+		return slot, id
+	}
+	if group, ok := capsules[constant.SkillID(skill)]; ok {
+		if slot, id := first(func(itemID uint32) bool { return itemID/1000 == group }); slot != 0 {
+			return slot, id
 		}
 	}
-	if len(slots) == 0 {
-		return 0
+	return first(func(itemID uint32) bool { return !capsule(itemID) })
+}
+
+// shots is how many projectiles the skill takes from one slot: its bulletConsume, else its bulletCount, else one, and
+// twice that while Shadow Partner throws beside the bot (UserLocal_FindProjectile 0x7A2103).
+func (a *BotActor) shots(skill uint32) int {
+	n := 1
+	if d := a.skill(skill); d != nil {
+		switch {
+		case d.BulletConsume > 0:
+			n = d.BulletConsume
+		case d.BulletCount > 0:
+			n = d.BulletCount
+		}
 	}
-	return slices.Min(slots)
+	if _, ok := a.b.Buff(constant.BuffFlagShadowPartner); ok {
+		n *= 2
+	}
+	return n
+}
+
+// projectileSlot is the use-tab slot the client fires for the skill, 0 when there is none.
+func (a *BotActor) projectileSlot(skill uint32) int16 {
+	slot, _ := a.projectile(a.stats().weaponType, skill)
+	return slot
 }
 
 // projectiles counts what the weapon fires; a weapon that fires nothing, or a bow under Soul Arrow, never runs out.
@@ -514,7 +858,7 @@ func (a *BotActor) projectiles() int {
 	wt := a.stats().weaponType
 	total := 0
 	for _, item := range a.b.Items[constant.InventoryTypeConsume] {
-		if projectileFor(wt, item.ItemID) {
+		if projectileFor(wt, item.ItemID) && !capsule(item.ItemID) {
 			total += int(item.Count)
 		}
 	}
@@ -581,7 +925,7 @@ func (e *huntExec) nearest(a *BotActor, me types.Point[int16]) (uint32, types.Po
 	bestCost, found := math.MaxFloat64, false
 	for oid, mob := range a.b.Mobs {
 		model := a.wz.Monsters[mob.MobId]
-		if model == nil || model.Invincible || !e.inZone(mob.Position.X) || a.blocked(mobKey(oid)) {
+		if model == nil || model.Invincible || !e.inZone(mob.Position.X) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
 			continue
 		}
 		cost := math.Abs(float64(mob.Position.X-me.X)) + 3*math.Abs(float64(mob.Position.Y-me.Y))
@@ -592,27 +936,252 @@ func (e *huntExec) nearest(a *BotActor, me types.Point[int16]) (uint32, types.Po
 	return best, pos, found
 }
 
-// standFor is where to stand to hit the mob: on its floor, in front of it inside the first attack's reach.
-func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point[int16] {
-	skill := uint32(0)
-	if len(e.act.Skills) > 0 {
-		skill = e.act.Skills[0].ID
-	}
-	area := e.area(a, skill, types.Point[int16]{}, false)
-	gap := int16(float64(area.Right) * 0.6)
-	if me.X < mob.X {
-		return types.Point[int16]{X: mob.X - gap, Y: mob.Y}
-	}
-	return types.Point[int16]{X: mob.X + gap, Y: mob.Y}
+// outOfReach reports whether the mob stands on another floor than the bot's that the bot lately failed to reach.
+func (a *BotActor) outOfReach(me, mob types.Point[int16]) bool {
+	m := a.wz.Maps[a.b.Map]
+	floor := lanes.find(m, mob)
+	return floor != nil && floor != lanes.find(m, me) && a.blocked(floorKey(m.ID, floor))
 }
 
-// drop is the closest drop the bot may pick up: its own, in the zone.
+// spotStep is how far apart the points of a floor are that spot weighs.
+const spotStep = 20
+
+// spotChoice is a point spot picks: what striking from there is worth a second with the way and the blows counted, the
+// attack it makes there on how many mobs, and the walk there.
+type spotChoice struct {
+	at      types.Point[int16]
+	rate    float64
+	skill   uint32
+	targets int
+	walk    time.Duration
+}
+
+// spot is the point where the bot's attacks are worth most per second, the way there and the blows there counted
+// (rate), when that beats rate, what attacking from here is worth per second. The bot knows where every mob of the map
+// stands: it weighs each point of any floor from which one of its attacks reaches a mob, near or across the map, so a
+// crowd attack draws it in among the mobs, before them or under them, and a crowd that built up elsewhere draws it
+// there once striking it is worth the walk. The mobs of skip count as gone.
+func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip map[uint32]bool) (spotChoice, bool) {
+	if a.b.Foothold <= 0 {
+		return spotChoice{}, false
+	}
+	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
+	if !ok {
+		return spotChoice{}, false
+	}
+	m := a.wz.Maps[a.b.Map]
+	s := a.stats()
+	spare := a.spare()
+	attacks := e.attacks()
+	var best spotChoice
+	found := false
+	seen := make(map[types.Point[int16]]bool)
+	var footholds []wz.Foothold
+	for oid, mob := range a.b.Mobs {
+		model := a.wz.Monsters[mob.MobId]
+		if model == nil || model.Invincible || skip[oid] || !e.inZone(mob.Position.X) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
+			continue
+		}
+		body := model.BodyAt(mob.Position, mob.Stance%2 != 0)
+		for _, choice := range attacks {
+			if !a.swings(choice.ID, spare, false) {
+				continue
+			}
+			for _, left := range []bool{false, true} {
+				area, ok := a.meanArea(choice.ID, s, types.Point[int16]{}, left)
+				if !ok {
+					continue
+				}
+				// The attack's box, drawn from a point, meets the mob's body from the points of this box.
+				from := types.Rect[int16]{Left: int16(body.Left - area.box.Right), Top: int16(body.Top - area.box.Bottom), Right: int16(body.Right - area.box.Left), Bottom: int16(body.Bottom - area.box.Top)}
+				footholds = footholds[:0]
+				m.Footholds.QueryRange(from, &footholds)
+				for _, fh := range footholds {
+					if fh.Wall || fh.X1 >= fh.X2 {
+						continue
+					}
+					lo, hi := max(float64(fh.X1), float64(from.Left)), min(float64(fh.X2), float64(from.Right))
+					for x := math.Ceil(lo/spotStep) * spotStep; x <= hi; x += spotStep {
+						at := types.Point[int16]{X: int16(x), Y: fh.SurfaceY(int16(x))}
+						if at.Y < from.Top || at.Y > from.Bottom || seen[at] || !e.inZone(at.X) || absDiff(at.Y, me.Y) <= sameFloor && absDiff(at.X, me.X) < 6 {
+							continue
+						}
+						seen[at] = true
+						o := e.pick(a, at, attacks, []bool{false, true}, false, skip, spare)
+						if len(o.targets) == 0 {
+							continue
+						}
+						// A walk that passes a point it does not get past never gets there.
+						walk, exposed, ok := travel(at)
+						if !ok || exposed {
+							continue
+						}
+						if r := e.rate(a, s, at, o, walk); r > rate {
+							rate, found = r, true
+							best = spotChoice{at: at, rate: r, skill: o.skill, targets: len(o.targets), walk: walk}
+						}
+					}
+				}
+			}
+		}
+	}
+	return best, found
+}
+
+// head walks to the spot picked over striking from here at rate here, and hunts at its pace.
+func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spotChoice) {
+	a.combatLog.write(fmt.Sprintf("%s %s spot from=(%d,%d) to=(%d,%d) here=%.0f there=%.0f skill=%d targets=%d walk=%.1fs map=%d",
+		a.now.Format("15:04:05.000"), a.b.Name, me.X, me.Y, c.at.X, c.at.Y, here, c.rate, c.skill, c.targets,
+		c.walk.Seconds(), a.b.Map))
+	e.pace = c.rate
+	e.goTo(a, c.at)
+}
+
+// advance makes strike o, which the bot would make standing at me, in a jump toward where it hunts next on its floor,
+// when it is the last strike of the crowd here (finishes): the bot would walk there once it lands, and goes part of
+// the way while it strikes. The next spot is the one it picks with the mobs o strikes gone; the jump faces back at
+// them where they are behind it. An earlier strike stays: the mobs it leaves alive come at the bot standing, and
+// a bot that walks on draws them out in a line its attack catches fewer of. It reports false where no jump toward
+// there strikes for the hunt's pace, lands nearer the next spot, and is secure (jump), and the bot strikes standing.
+func (e *huntExec) advance(a *BotActor, me types.Point[int16], o attackOption) bool {
+	if a.b.Foothold <= 0 || !a.airStrike(o.skill) || len(o.targets) == 0 {
+		return false
+	}
+	skip := make(map[uint32]bool, len(o.targets))
+	for _, oid := range o.targets {
+		skip[oid] = true
+	}
+	if !e.finishes(a, me, o, skip) {
+		return false
+	}
+	next, ok := e.spot(a, me, 0, skip)
+	m := a.wz.Maps[a.b.Map]
+	if !ok || lanes.find(m, next.at) != lanes.find(m, me) {
+		return false
+	}
+	dir := 1
+	if next.at.X < me.X {
+		dir = -1
+	}
+	behind := false
+	if mob, ok := a.b.Mobs[o.targets[0]]; ok {
+		behind = (mob.Position.X < me.X) == (dir > 0)
+	}
+	leap := newLeap(a, dir, behind, e.aim(a))
+	return leap.prepare(a) && absDiff(leap.end.X, next.at.X) < absDiff(me.X, next.at.X) && e.jump(a, me, leap, true)
+}
+
+// finishes reports whether strike o kills on average every mob it hits (targets, as skip), and leaves no other in reach
+// of the bot's attacks from me. A sparing attack kills none.
+func (e *huntExec) finishes(a *BotActor, me types.Point[int16], o attackOption, targets map[uint32]bool) bool {
+	if slices.Contains(sparing, constant.SkillID(o.skill)) {
+		return false
+	}
+	s := a.stats()
+	for i, oid := range o.targets {
+		mob, ok := a.b.Mobs[oid]
+		if !ok {
+			continue
+		}
+		model := a.wz.Monsters[mob.MobId]
+		if model == nil {
+			return false
+		}
+		if _, dmg := s.blow(a, a.foe(oid), o.skill, i, len(o.targets)); dmg < a.hpLeft(oid, model) {
+			return false
+		}
+	}
+	return len(e.pick(a, me, e.attacks(), []bool{false, true}, false, targets, a.spare()).targets) == 0
+}
+
+// leads reports whether the walk under way still leads to a point worth more a second than rate, striking from there
+// with the rest of the walk counted (rate). The bot keeps on to where it was going while that is so, as a player does,
+// rather than turning for each other point that looks a little better as the mobs move: the crowd it heads for comes
+// at it as well. A walk that came to pass a point it does not get past, as the mobs it struck turned on it, leads
+// nowhere (spot).
+func (e *huntExec) leads(a *BotActor, rate float64) bool {
+	if e.walk == nil || !e.walk.moving(a) {
+		return false
+	}
+	o := e.pick(a, e.walkGoal, e.attacks(), []bool{false, true}, false, nil, a.spare())
+	if len(o.targets) == 0 {
+		return false
+	}
+	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
+	if !ok {
+		return false
+	}
+	walk, exposed, ok := travel(e.walkGoal)
+	return ok && !exposed && e.rate(a, a.stats(), e.walkGoal, o, walk) > rate
+}
+
+// average is what the hunt earns a second on its ground, which a strike in reach must earn for the bot to make it rather
+// than walk off after more: the forecast the brain chose the ground by, held to what hunting there yielded against the
+// forecasts once the bot hunted there for averageSpan. A player leaves the mobs at hand for more only when they are worth
+// less than what its hunting there brings on average, and a forecast that promised more than the ground gives would
+// keep it walking off after better spots it does not find.
+func (e *huntExec) average(a *BotActor) float64 {
+	ratio, seconds, _, _ := a.ledger.yielded(e.mapID)
+	if seconds < averageSpan.Seconds() {
+		return e.act.Pace
+	}
+	return e.act.Pace * ratio
+}
+
+// rate is what the option is worth a second struck from at, with the walk there and the blows there counted: the bot
+// stays for the strikes that kill what it hits, so the walk is spread over them, and the mobs that can hit it there
+// land their blows while it stands (exposure).
+func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], o attackOption, walk time.Duration) float64 {
+	casts := float64(o.casts(a))
+	x := e.exposure(a, s, at, casts*o.hold)
+	if x.lost {
+		return 0
+	}
+	return casts * o.worth / (casts*o.took + walk.Seconds() + x.over())
+}
+
+// standFor is where to stand to hit the mob: on its floor, in front of it inside the first attack's reach, on the
+// side the bot comes from. A hit pushes the character away from the mob, so the bot takes the far side where only
+// there the floor goes on far enough behind it to hold it.
+func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point[int16] {
+	gap := e.reach(a)
+	near, far := types.Point[int16]{X: mob.X - gap, Y: mob.Y}, types.Point[int16]{X: mob.X + gap, Y: mob.Y}
+	// A mob stands near the end of its floor, over a gap or by a rope; the bot stands on the floor short of it.
+	if floor := lanes.find(a.wz.Maps[a.b.Map], mob); floor != nil {
+		for _, p := range []*types.Point[int16]{&near, &far} {
+			x := min(max(float64(p.X), floor.left), floor.right)
+			_, y := floor.at(x)
+			p.X, p.Y = int16(x), int16(y)
+		}
+	}
+	if me.X > mob.X {
+		near, far = far, near
+	}
+	if e.inZone(far.X) && !a.body.holds(near, near.X < mob.X) && a.body.holds(far, far.X < mob.X) {
+		return far
+	}
+	return near
+}
+
+// reach is how far in front of the bot it stands from a mob to hit it with the first attack.
+func (e *huntExec) reach(a *BotActor) int16 {
+	skill := e.first()
+	area, _ := a.meanArea(skill, a.stats(), types.Point[int16]{}, false)
+	return int16(float64(area.box.Right) * 0.6)
+}
+
+// drop is the closest drop the bot may pick up: its own, in the zone, one it keeps (keeps). The bot keeps its hunting
+// in profit as a player does (travel.money_time) and no more: while what it picked up on this ground pays for the
+// supplies it used up here, a walk after a drop is time the hunt loses, and it leaves the drops for the mobs.
 func (e *huntExec) drop(a *BotActor, me types.Point[int16]) (uint32, types.Point[int16], bool) {
 	var best uint32
 	var pos types.Point[int16]
+	if a.ledger.paid(a.b.Map) {
+		return best, pos, false
+	}
 	bestCost, found := math.MaxFloat64, false
 	for oid, d := range a.b.Drops {
-		if d.Owner != a.b.CharID || !e.inZone(d.Position.X) || a.blocked(dropKey(oid)) {
+		if d.Owner != a.b.CharID || !e.inZone(d.Position.X) || a.blocked(dropKey(oid)) || !a.keeps(d) {
 			continue
 		}
 		cost := math.Abs(float64(d.Position.X-me.X)) + 3*math.Abs(float64(d.Position.Y-me.Y))
@@ -635,6 +1204,9 @@ func (e *huntExec) stop(a *BotActor) {
 	if e.walk != nil {
 		e.walk.stop(a)
 	}
+	if a.held != nil {
+		e.release(a)
+	}
 }
 
 func absDiff(p, q int16) int16 {
@@ -644,5 +1216,8 @@ func absDiff(p, q int16) int16 {
 	return q - p
 }
 
-func mobKey(oid uint32) string  { return "mob:" + strconv.FormatUint(uint64(oid), 10) }
+func mobKey(oid uint32) string { return "mob:" + strconv.FormatUint(uint64(oid), 10) }
+func floorKey(mapID uint32, l *lane) string {
+	return "floor:" + strconv.FormatUint(uint64(mapID), 10) + ":" + strconv.Itoa(int(l.footholds[0].ID))
+}
 func dropKey(oid uint32) string { return "drop:" + strconv.FormatUint(uint64(oid), 10) }

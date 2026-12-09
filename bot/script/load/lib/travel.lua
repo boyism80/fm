@@ -7,7 +7,6 @@ local memory = require("lib.memory")
 local TAXI_TALK = 5       -- seconds the talk with a taxi driver takes
 local BOARDING = 10       -- seconds from the gate to the boarding clerk's last word: the walk across the station and the talk
 local SCROLL_USE = 1      -- seconds reading a return scroll and the warp take
-local MESO_RATE = 5       -- meso a second a bot earns hunting before its own trips tell (measured 2026-12-03)
 local VOYAGE_LIMIT = 1500 -- seconds a voyage may take before the bot stops waiting for it
 -- Drivers who ask first what the bot wants, and the line of that menu that leads to their list of towns.
 local TAXI_MENU = { [1002000] = 2 }
@@ -16,51 +15,60 @@ local travel = {
     aboard = nil, -- the ship the bot boarded, the station it boarded at, since when, and when it lands
 }
 
+-- Seconds of hunting the bot plans for: a ground choice is weighed over them, a ground that takes t seconds to reach
+-- losing t of them, and its meso pays for the potions it uses up over them. 20 minutes beat 10 minutes and 0.5 points
+-- a portal in the 8-minute comparison (docs/bot-history.ko.md 2026-12-03).
+travel.HORIZON = 1200
+
 -- Ships a player knows: the line whose timetable they keep, who sells the ticket (and which line of its list), who
 -- lets the bot board, the tickets below and from level 30, and where the ship lands.
 travel.FERRIES = {
     { line = "Boats", seller = 1032007, boarder = 1032008, tickets = { 4031044, 4031045 }, min_level = 15, waiting = 101000301, deck = 200090010, cabin = 200090011, dest = 200000100 },
     { line = "Boats", seller = 2012000, seller_option = 1, usher = 2012006, usher_option = 1, boarder = 2012001, tickets = { 4031046, 4031047 }, min_level = 0, waiting = 200000112, deck = 200090000, cabin = 200090001, dest = 101000300 },
+    { line = "Trains", seller = 2012000, seller_option = 2, usher = 2012006, usher_option = 2, boarder = 2012013, tickets = { 4031073, 4031074 }, min_level = 0, waiting = 200000122, deck = 200090100, dest = 220000110 },
+    { line = "Trains", seller = 2040000, boarder = 2041000, tickets = { 4031073, 4031074 }, min_level = 0, waiting = 220000111, deck = 200090110, dest = 200000121 },
+    { line = "Flight", seller = 2012000, seller_option = 3, usher = 2012006, usher_option = 3, boarder = 2012021, tickets = { 4031330, 4031331 }, min_level = 0, waiting = 200000132, deck = 200090200, dest = 240000100 },
+    { line = "Flight", seller = 2082000, boarder = 2082001, tickets = { 4031044, 4031045 }, min_level = 0, waiting = 240000111, deck = 200090210, dest = 200000100 },
+    { line = "Geenie", seller = 2012000, seller_option = 4, usher = 2012006, usher_option = 5, boarder = 2012025, tickets = { 4031575, 4031576 }, min_level = 0, waiting = 200000152, deck = 200090400, dest = 260000100 },
+    { line = "Geenie", seller = 2102002, boarder = 2102000, tickets = { 4031044, 4031045 }, min_level = 0, waiting = 260000110, deck = 200090410, dest = 200000100 },
 }
 
--- What it costs at the shops to fill what the bot carries out from nothing: two nearest-town scrolls, its supply of
--- the potion it carries most of for HP and for MP (or the one it last carried), and its arrows.
-local function restock(s)
-    local total = 2 * (price(bag.NEAREST_TOWN_SCROLL) or 0)
-    for _, stat in ipairs({ "hp", "mp" }) do
-        local most = nil
-        for _, p in ipairs(bag.potions(s, stat)) do
-            if price(p.id) ~= nil and (most == nil or p.n > most.n) then
-                most = p
-            end
-        end
-        if most ~= nil then
-            memory.carries[stat] = most.id
-        end
-        if memory.carries[stat] ~= nil then
-            total = total + memory.supply[stat] * price(memory.carries[stat])
-        end
+-- The seconds of hunting a price costs the bot on a ground where it spends `spend` meso a second on potions and its
+-- kills drop `income` (as it forecasts or learned there): the share of the price its kills there do not pay, earned
+-- back at that income. The bot keeps its hunting in profit as a player does, so its savings pay for nothing: a ground
+-- that drops what it spends costs nothing more, and one that drops no meso can never pay for what it spends.
+local function money_time(cost, spend, income)
+    if spend <= income then
+        return 0
     end
-    if s.ranged and s.weapon_type ~= 47 then
-        for id, n in pairs(s.items) do
-            if n > 0 and bag.shoots(s, id) and price(id) ~= nil then
-                total = total + memory.supply.projectiles * price(id)
-                break
-            end
-        end
-    end
-    return total
+    return cost * (spend - income) / spend / income
 end
 
--- The seconds of hunting a price costs the bot: only meso it needs for its next supply are worth the time to earn
--- them back, so a bot rich past that spends for free.
-local function money_time(s, cost)
-    local rate = MESO_RATE
-    if memory.earned.seconds > 0 then
-        rate = memory.earned.worth / memory.earned.seconds
+-- How long the way from ground g to its town and back takes (by a return scroll the bot carries, or over land).
+function travel.supply_way(s, g)
+    return (travel.trip(s, g.map, g.town, g.town) or 0) + (travel.trip(s, g.town, g.map, g.town) or 0)
+end
+
+-- The potion of the shops of town the bot drinks for HP or MP (stat) on ground g, and what one point of it costs the
+-- bot there in seconds of hunting; nil when the town sells none, or none the bot could ever pay for there (its kills
+-- there drop no meso). Of the potions it sells, the one whose point costs least, all of: the way to the ground's town
+-- and back (way, travel.supply_way), which each meso of potions brings that much sooner, as a trip out lasts as long
+-- as the potions the bot puts its outlay into hold (bag.outlay, one potion at least); the part of its price the bot
+-- must earn back at what it spends and picks up on g (money_time); and the refill. The bot drinks as it strikes and
+-- walks (Action.anytime), but the client lets one item use through every USE_GAP seconds, so a potion that fills
+-- little keeps the bot under its drink line, where the next blow could kill it, for more of them: that time costs it
+-- what hunting does.
+function travel.drink(s, g, town, stat, way)
+    local outlay = bag.outlay(s)
+    local best, best_time = nil, nil
+    for _, pot in ipairs(bag.sold(s, town, stat)) do
+        local t = way * pot.per / math.max(outlay, pot.price) + money_time(pot.per, g.spend, g.income)
+            + USE_GAP / pot.gain
+        if t < math.huge and (best == nil or t < best_time or (t == best_time and pot.gain > best.gain)) then
+            best, best_time = pot, t
+        end
     end
-    local spare = math.max(s.meso - restock(s), 0)
-    return math.max(cost - spare, 0) / rate
+    return best, best_time
 end
 
 -- The taxi the bot can take from map `from` to the town of map `to`, with the ride: a taxi drives only on its own
@@ -98,7 +106,7 @@ local function overland(s, from, to, dest_town)
     if to_cab == nil or from_town == nil then
         return walk
     end
-    local ride = to_cab + TAXI_TALK + from_town + money_time(s, cab.fare)
+    local ride = to_cab + TAXI_TALK + from_town + money_time(cab.fare, memory.money.spend, memory.money.income)
     if walk ~= nil and walk <= ride then
         return walk
     end
@@ -107,8 +115,8 @@ end
 
 -- How long the way from map `from` to map `to` takes, and how the bot goes there: over land, or by a return scroll
 -- the bot carries, read at `from`, and the way over land from the scroll's town. Nil means walking. A fare or a
--- scroll costs the seconds of hunting its price is worth to the bot. `spent` is a scroll an earlier leg of the same
--- way reads, one fewer to read here.
+-- scroll costs the seconds of hunting its price is worth to the bot on the ground it chose (memory.money). `spent` is
+-- a scroll an earlier leg of the same way reads, one fewer to read here.
 function travel.trip(s, from, to, dest_town, spent)
     local best, cab = overland(s, from, to, dest_town)
     local how = cab and { cab = cab } or nil
@@ -119,7 +127,8 @@ function travel.trip(s, from, to, dest_town, spent)
         local town = n > 0 and scroll_town(id, from) or nil
         if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
             local after = overland(s, town, to, dest_town)
-            local seconds = after and SCROLL_USE + money_time(s, price(id) or item(id).price) + after
+            local price = price(id) or item(id).price
+            local seconds = after and SCROLL_USE + money_time(price, memory.money.spend, memory.money.income) + after
             if seconds ~= nil and (best == nil or seconds < best) then
                 best, how = seconds, { scroll = id }
             end
@@ -128,14 +137,62 @@ function travel.trip(s, from, to, dest_town, spent)
     return best, how
 end
 
--- The ship that takes the bot from where it is toward map `to`, when the walk does not reach it.
-local function ferry_to(s, to)
+-- The ships the bot takes one after another from map `from` to the land of map `to`, when the walk does not reach
+-- it: one ship, or one to a land whose ship goes on there (Victoria Island to Ludibrium changes at Orbis). Nil when
+-- none does.
+function travel.voyages(s, from, to)
+    local function sails(f, at)
+        return s.level >= f.min_level and route(at, travel.ferry_gate(f)) ~= nil
+    end
     for _, f in ipairs(travel.FERRIES) do
-        if s.level >= f.min_level and route(s.map, travel.ferry_gate(f)) ~= nil and route(f.dest, to) ~= nil then
-            return f
+        if sails(f, from) and route(f.dest, to) ~= nil then
+            return { f }
+        end
+    end
+    for _, f in ipairs(travel.FERRIES) do
+        if sails(f, from) then
+            for _, g in ipairs(travel.FERRIES) do
+                if g.line ~= f.line and sails(g, f.dest) and route(g.dest, to) ~= nil then
+                    return { f, g }
+                end
+            end
         end
     end
     return nil
+end
+
+-- How long the voyages take the bot from where it is to map `to` of town `dest_town`: each walk to a gate, the wait
+-- for its ship and the sailing (none in a run that crosses by the map command), and the way from the last dock. Nil
+-- when a walk does not lead there.
+function travel.voyage_seconds(s, voyages, to, dest_town)
+    local at, clock, scroll = s.map, 0, nil
+    for i, f in ipairs(voyages) do
+        local gate = travel.ferry_gate(f)
+        local walk, way = travel.trip(s, at, gate, town_of(gate), scroll)
+        if walk == nil then
+            return nil
+        end
+        if i == 1 then
+            scroll = way and way.scroll
+        end
+        clock = clock + walk
+        if not FERRY_WARP then
+            local _, lands = sailing(f.line, clock)
+            clock = lands
+        end
+        at = f.dest
+    end
+    local from_dock = travel.trip(s, at, to, dest_town, scroll)
+    if from_dock == nil then
+        return nil
+    end
+    return clock + from_dock
+end
+
+-- The ship that takes the bot from where it is toward map `to`, when the walk does not reach it.
+local function ferry_to(s, to)
+    local voyages = travel.voyages(s, s.map, to)
+    return voyages and voyages[1]
 end
 
 -- The map a nearest-town scroll takes the bot to, when it is out of town and carries one.
@@ -146,12 +203,18 @@ local function scroll_home(s)
     return return_map(s.map)
 end
 
--- The next portal of the walk to map `to`, unless no walk leads there or that portal failed lately; with the
--- number of portals the walk takes.
+-- The next way out of the walk to map `to`, a portal or the NPC of a gate to talk to, unless no walk leads there or
+-- that way failed lately; with the number of ways out the walk takes.
 function travel.walk(s, to)
-    local portal, steps = route(s.map, to)
+    local portal, steps, npc = route(s.map, to)
+    if portal == nil then
+        return nil
+    end
     local step = { kind = "portal", map = s.map, portal = portal }
-    if portal == nil or blocked(step) then
+    if npc ~= nil then
+        step = { kind = "talk", map = s.map, npc = npc }
+    end
+    if blocked(step) then
         return nil
     end
     return step, steps
@@ -182,6 +245,14 @@ local function voyage(s, to, why)
     if f == nil then
         return nil
     end
+    -- A run that does not wait out ships walks to the gate and crosses by the map command there.
+    if FERRY_WARP then
+        local gate = travel.ferry_gate(f)
+        if s.map ~= gate then
+            return travel.step(s, gate, why .. ".gate", town_of(gate))
+        end
+        return { kind = "warp", map = f.dest }, why .. ".warp"
+    end
     local ticket = s.level < 30 and f.tickets[1] or f.tickets[2]
     local talk, via
     if bag.count(s, ticket) == 0 then
@@ -205,7 +276,7 @@ local function voyage(s, to, why)
         if opens > 0 then
             return { kind = "hold", seconds = opens }, via .. ".dock"
         end
-        travel.aboard = { ferry = f, station = at, since = os.time(), lands = os.time() + lands }
+        travel.aboard = { ferry = f, station = at, since = s.now, lands = s.now + lands }
     end
     return talk, via
 end
@@ -214,6 +285,10 @@ end
 -- on the walk; a ship when none leads there, and a nearest-town scroll out when nothing does. Nil when no way leads
 -- there. A travel order asks this for each step.
 function travel.step(s, to, why, dest_town)
+    -- A run that measures hunting (TRAVEL_WARP) takes every trip by the map command.
+    if TRAVEL_WARP and s.map ~= to then
+        return { kind = "warp", map = to }, why .. ".warp"
+    end
     dest_town = dest_town or town_of(to)
     local _, how = travel.trip(s, s.map, to, dest_town)
     if how ~= nil and how.scroll ~= nil then
@@ -249,8 +324,8 @@ function travel.go(s, to, why, dest_town)
 end
 
 -- The wait aboard until the ship lands, which the timetable told the bot as it boarded.
-function travel.landing()
-    return { kind = "hold", seconds = math.max(travel.aboard.lands - os.time(), 1) }, "voyage.aboard"
+function travel.landing(s)
+    return { kind = "hold", seconds = math.max(travel.aboard.lands - s.now, 1) }, "voyage.aboard"
 end
 
 -- Anywhere off the ship and its station the voyage is over, landed or not (a death on the deck sends the bot back to
@@ -261,7 +336,7 @@ function travel.observe(s)
         return
     end
     local f = aboard.ferry
-    if os.time() - aboard.since > VOYAGE_LIMIT or (s.map ~= aboard.station and s.map ~= f.waiting and s.map ~= f.deck and s.map ~= f.cabin) then
+    if s.now - aboard.since > VOYAGE_LIMIT or (s.map ~= aboard.station and s.map ~= f.waiting and s.map ~= f.deck and s.map ~= f.cabin) then
         travel.aboard = nil
     end
 end

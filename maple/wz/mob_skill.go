@@ -19,6 +19,7 @@ type MobSkillSlot struct {
 type MobAttack struct {
 	Index        int
 	DeadlyAttack bool
+	Knockback    bool
 	MpBurn       int
 	MpCon        int
 	DiseaseSkill uint32
@@ -114,6 +115,7 @@ func parseMobAttackInfo(attackIndex int, info *node) *MobAttack {
 		PADamage:     info.Int("PADamage", 0),
 		MADamage:     info.Int("MADamage", 0),
 		Magic:        info.Int("magic", 0) > 0,
+		Knockback:    info.Int("knockback", 0) != 0,
 	}
 	if _, ok := info.IntOK("deadlyAttack"); ok || info.find("deadlyAttack") != nil {
 		attack.DeadlyAttack = true

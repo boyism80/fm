@@ -45,17 +45,12 @@ func (p *StartControlMob) Serialize(writer *stream.StreamWriter) error {
 	return nil
 }
 
-// startControlMobTail is the fixed part after the mob's statuses: position, stance, foothold, appear, team.
-const startControlMobTail = 15
-
 func (p *StartControlMob) Deserialize(reader *stream.StreamReader) {
 	p.Aggro = reader.ReadU8() == 2
 	p.Mob = &dto.Mob{OID: reader.ReadU32()}
 	reader.Skip(1)
 	p.Mob.MobId = reader.ReadU32()
-	p.Mob.StatusMask = reader.Read32()
-	// The statuses vary in length; the fields after them do not.
-	reader.Skip(reader.Remaining() - startControlMobTail)
+	p.Mob.Deserialize(reader)
 	p.Mob.Position = types.Vector2[int16]{X: reader.Read16(), Y: reader.Read16()}
 	p.Mob.Stance = reader.ReadU8()
 	reader.Skip(2)
