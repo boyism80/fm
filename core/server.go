@@ -299,6 +299,11 @@ func (s *ServerCore) processPacket(client Client, encryptedData []byte) error {
 	}
 	opcode := int(packetData[0]) | int(packetData[1])<<8
 	packetData = packetData[2:]
+	if taped, ok := client.(interface{ Tape() *Tape }); ok {
+		if t := taped.Tape(); t != nil {
+			t.Write(false, uint16(opcode), packetData)
+		}
+	}
 
 	logicActorPID := s.PacketActorPID(client)
 	if logicActorPID == nil {

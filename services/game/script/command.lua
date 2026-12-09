@@ -1725,6 +1725,37 @@ local command_funcs = {
             return true
         end,
     },
+    ["사냥시작"] = {
+        privilege = ROLE.Admin,
+        usage = "[메모] - 플레이어 모드로 이 맵에 다시 들어가고, 사냥을 끝낼 때까지 패킷을 logs/hunt에 기록",
+        command = function(me, args)
+            local memo = string.gsub(args[1] or "", "[^%w_%-]", "")
+            local path, err = me:start_tape(memo)
+            if path == nil then
+                me:message("사냥 기록 실패: " .. tostring(err))
+                return true
+            end
+            me:player_mode(true)
+            me:message("플레이어 모드: enabled")
+            me:message("사냥 기록 시작: " .. path)
+            me:map(me:map():template_id(), 0)
+            return true
+        end,
+    },
+    ["사냥종료"] = {
+        privilege = ROLE.Admin,
+        usage = "- 사냥 기록을 끝내고 플레이어 모드를 끔",
+        command = function(me, args)
+            local path = me:stop_tape()
+            me:player_mode(false)
+            if path == nil then
+                me:message("기록 중인 사냥이 없습니다")
+                return true
+            end
+            me:message("사냥 기록 종료: " .. path)
+            return true
+        end,
+    },
     ["플레이어모드"] = {
         privilege = ROLE.Admin,
         usage = "- 컨텐츠 판정을 일반 플레이어처럼 받는 상태 토글",

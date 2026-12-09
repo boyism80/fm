@@ -34,6 +34,8 @@ type BaseClient struct {
 	pongReceived   atomic.Bool
 	latencyMu      sync.Mutex
 	latency        latencySamples
+	// tape records the client's packets while a player's hunt is recorded (Record), nil otherwise.
+	tape atomic.Pointer[Tape]
 }
 
 func (c *BaseClient) GetConnection() net.Conn {
@@ -71,6 +73,9 @@ func (c *BaseClient) Send(packet types.Packet, policy types.SendPolicy) error {
 		return fmt.Errorf("failed to serialize packet: %w", err)
 	}
 	packetData := writer.Bytes()
+	if t := c.tape.Load(); t != nil {
+		t.Write(true, uint16(packet.Opcode()), packetData[2:])
+	}
 
 	switch {
 	case policy == types.SEND_POLICY_RAW:
@@ -109,6 +114,20 @@ func (c *BaseClient) Close() {
 		close(c.done)
 	})
 	_ = c.conn.Close()
+	if t := c.tape.Swap(nil); t != nil {
+		t.Close()
+	}
+}
+
+// Record puts the client's packets on t from now on, or on no tape when t is nil, and returns the tape it put them on
+// until now.
+func (c *BaseClient) Record(t *Tape) *Tape {
+	return c.tape.Swap(t)
+}
+
+// Tape is the tape the client's packets go on, nil when they go on none.
+func (c *BaseClient) Tape() *Tape {
+	return c.tape.Load()
 }
 
 func (c *BaseClient) MarkPongReceived() {

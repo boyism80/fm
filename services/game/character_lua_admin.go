@@ -1,6 +1,9 @@
 package game
 
 import (
+	"path/filepath"
+
+	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/core/luax"
 	lua "github.com/yuin/gopher-lua"
 )
@@ -55,6 +58,34 @@ func (ch *Character) luaAdminFuncs() map[string]lua.LGFunction {
 				L.ArgError(2, "instant_kill() requires 0 or 1 arguments")
 				return 0
 			}
+		},
+		// start_tape(memo) records the character's packets under logs/hunt for a load bot to read (StartTape) and returns
+		// the tape's path, or nil and the error.
+		"start_tape": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			name := ch.GetName() + "-" + clock.Now().Format("20060102-150405")
+			if memo := L.OptString(2, ""); memo != "" {
+				name += "-" + memo
+			}
+			path := filepath.Join("logs", "hunt", name+".tape")
+			if err := ch.StartTape(path); err != nil {
+				L.Push(lua.LNil)
+				L.Push(lua.LString(err.Error()))
+				return 2
+			}
+			L.Push(lua.LString(path))
+			return 1
+		},
+		// stop_tape() ends the tape and returns its path, nil when none was running.
+		"stop_tape": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			path := ch.StopTape()
+			if path == "" {
+				L.Push(lua.LNil)
+				return 1
+			}
+			L.Push(lua.LString(path))
+			return 1
 		},
 		"player_mode": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
