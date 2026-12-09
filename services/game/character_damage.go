@@ -341,7 +341,7 @@ func (ch *Character) projectile(info dto.AttackInfo) (item Item, projectile *wz.
 	return item, projectile, true
 }
 
-// ammo is how many projectiles a ranged attack takes from info.Slot, 0 when it takes none, and the item the others
+// ammo is how many projectiles a ranged attack takes (Inventory.ammoLeft), 0 when it takes none, and the item the others
 // see thrown: the cash star in info.CsStar when the client names one, otherwise the ammo itself.
 func (ch *Character) ammo(info dto.AttackInfo) (uint16, uint32, bool) {
 	item, projectile, ok := ch.projectile(info)
@@ -370,7 +370,7 @@ func (ch *Character) ammo(info dto.AttackInfo) (uint16, uint32, bool) {
 	if ch.buffs.Has(constant.BuffFlagShadowPartner) {
 		count *= 2
 	}
-	if item.GetCount() < uint16(count) {
+	if ch.inventory.ammoLeft(int16(info.Slot)) < uint16(count) {
 		return 0, 0, false
 	}
 	return uint16(count), bullet, true

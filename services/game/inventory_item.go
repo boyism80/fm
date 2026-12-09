@@ -127,14 +127,28 @@ func (inv *Inventory) restoreItem(invType constant.InventoryType, slot int16, it
 	}
 }
 
+// ammoLeft is how many projectiles an attack that names the slot can take: a rechargeable (a star, a bullet) only from
+// its slot, arrows from every slot that holds the same arrows. The client names the first slot holding as many as the
+// skill's bulletCount (UserLocal_FindProjectile 0x7A2103), and an attack takes its attackCount, which may be more.
+func (inv *Inventory) ammoLeft(slot int16) uint16 {
+	item := inv.GetItem(constant.InventoryTypeConsume, slot)
+	if item == nil {
+		return 0
+	}
+	if item.GetModel().GetTraits()&constant.ItemTraitRechargeable == 0 {
+		return inv.GetCountByItemID(item.GetModel().GetID())
+	}
+	return item.GetCount()
+}
+
 // useAmmo keeps a used-up rechargeable in its slot so it can be recharged at a shop.
 func (inv *Inventory) useAmmo(slot int16, count uint16) bool {
 	item := inv.GetItem(constant.InventoryTypeConsume, slot)
-	if item == nil || item.GetCount() < count {
+	if item == nil || inv.ammoLeft(slot) < count {
 		return false
 	}
 	if item.GetModel().GetTraits()&constant.ItemTraitRechargeable == 0 {
-		return inv.RemoveItem(constant.InventoryTypeConsume, slot, count)
+		return inv.removeByItemIDCountUnchecked(item.GetModel().GetID(), count)
 	}
 
 	item.Reduce(count)
