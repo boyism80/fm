@@ -58,31 +58,31 @@ function bag.missing(s, stat)
     return (stat == "hp" and s.max_hp or s.max_mp) * (band.high - band.low)
 end
 
--- What drinking a potion `it` gives back of `stat` at the drink line: what it restores, but no more than is missing.
-function bag.gain(s, it, stat)
+-- What drinking a potion `it` gives back of `stat` with `missing` of it missing, what is at the drink line unless told.
+function bag.gain(s, it, stat, missing)
     local max = stat == "hp" and s.max_hp or s.max_mp
     local gain = it[stat] + it[stat .. "_rate"] * max / 100
-    return math.min(gain, bag.missing(s, stat))
+    return math.min(gain, missing or bag.missing(s, stat))
 end
 
 function bag.count(s, id)
     return s.items[id] or 0
 end
 
--- Potions the bot carries for HP or MP, best first.
-function bag.potions(s, stat)
+-- Potions the bot carries for HP or MP (stat): what each fills with `missing` missing (bag.gain), how many, and the
+-- price of one.
+function bag.potions(s, stat, missing)
     local list = {}
     for id, n in pairs(s.items) do
         local it = item(id)
         if it ~= nil and n > 0 and it.move_to <= 0 then
-            local gain = bag.gain(s, it, stat)
+            local gain = bag.gain(s, it, stat, missing)
             local other = stat == "hp" and (it.mp + it.mp_rate) or (it.hp + it.hp_rate)
             if gain > 0 and other == 0 then
-                list[#list + 1] = { id = id, gain = gain, n = n }
+                list[#list + 1] = { id = id, gain = gain, n = n, price = price(id) or it.price }
             end
         end
     end
-    table.sort(list, function(p, q) return p.gain < q.gain end)
     return list
 end
 
@@ -110,7 +110,7 @@ function bag.supply_worth(s)
     local worth = 0
     for _, stat in ipairs({ "hp", "mp" }) do
         for _, p in ipairs(bag.potions(s, stat)) do
-            worth = worth + p.n * (price(p.id) or item(p.id).price)
+            worth = worth + p.n * p.price
         end
     end
     return worth
@@ -135,20 +135,6 @@ end
 -- so a bot with more HP needs more of the same potion for one.
 function bag.drinks(s, stat)
     return bag.held(s, stat) / bag.missing(s, stat)
-end
-
--- The smallest potion that covers what is missing, so big ones last.
-function bag.pick_potion(s, stat, missing)
-    local list = bag.potions(s, stat)
-    for _, p in ipairs(list) do
-        if p.gain >= missing * 0.6 then
-            return p.id
-        end
-    end
-    if #list > 0 then
-        return list[#list].id
-    end
-    return nil
 end
 
 function bag.needs_projectiles(s)

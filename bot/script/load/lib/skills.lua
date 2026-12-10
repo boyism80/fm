@@ -120,4 +120,18 @@ function skills.keeps(s, id)
     return true
 end
 
+-- The reflex that keeps the skills of a list (BUFFS or SUMMONS) up: it casts one again as what is left of it runs out
+-- in the time the cast takes, so it neither lapses nor throws away time it still had.
+function skills.keep_up(list, why)
+    return function(s)
+        for id in pairs(s.skills) do
+            local sk = list[id] and skills.keeps(s, id) and skill(id) or nil
+            local cast = { kind = "cast", skill = id }
+            if sk and (s.buffs[id] or 0) <= sk.seconds and sk.refusal == "" and not blocked(cast) then
+                return cast, why
+            end
+        end
+    end
+end
+
 return skills

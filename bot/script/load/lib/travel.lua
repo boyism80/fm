@@ -49,26 +49,50 @@ function travel.supply_way(s, g)
     return (travel.trip(s, g.map, g.town, g.town) or 0) + (travel.trip(s, g.town, g.map, g.town) or 0)
 end
 
--- The potion of the shops of town the bot drinks for HP or MP (stat) on ground g, and what one point of it costs the
--- bot there in seconds of hunting; nil when the town sells none, or none the bot could ever pay for there (its kills
--- there drop no meso). Of the potions it sells, the one whose point costs least, all of: the way to the ground's town
--- and back (way, travel.supply_way), which each meso of potions brings that much sooner, as a trip out lasts as long
--- as the potions the bot puts its outlay into hold (bag.outlay, one potion at least); the part of its price the bot
--- must earn back at what it spends and picks up on g (money_time); and the refill. The bot drinks as it strikes and
--- walks (Action.anytime), but the client lets one item use through every USE_GAP seconds, so a potion that fills
--- little keeps the bot under its drink line, where the next blow could kill it, for more of them: that time costs it
--- what hunting does.
-function travel.drink(s, g, town, stat, way)
+-- What one point of HP or MP of a potion costs the bot in seconds of hunting on ground g, all of: the way to the
+-- ground's town and back (way, travel.supply_way), which each meso of potions brings that much sooner, as a trip out
+-- lasts as long as the potions the bot puts its outlay into hold (bag.outlay, one potion at least); the part of its
+-- price the bot must earn back at what it spends and picks up on g (money_time); and the refill. The bot drinks as it
+-- strikes and walks (Action.anytime), but the client lets one item use through every USE_GAP seconds, so a potion that
+-- fills little keeps the bot under its drink line, where the next blow could kill it, for more of them: that time costs
+-- it what hunting does.
+local function point_time(g, pot, way, outlay)
+    local per = pot.price / pot.gain
+    return way * per / math.max(outlay, pot.price) + money_time(per, g.spend, g.income) + USE_GAP / pot.gain
+end
+
+-- The potion of list whose point costs the bot least on ground g (point_time), and what it costs; nil when the list
+-- has none the bot could ever pay for there (its kills there drop no meso).
+local function cheapest(s, g, list, way)
     local outlay = bag.outlay(s)
     local best, best_time = nil, nil
-    for _, pot in ipairs(bag.sold(s, town, stat)) do
-        local t = way * pot.per / math.max(outlay, pot.price) + money_time(pot.per, g.spend, g.income)
-            + USE_GAP / pot.gain
+    for _, pot in ipairs(list) do
+        local t = point_time(g, pot, way, outlay)
         if t < math.huge and (best == nil or t < best_time or (t == best_time and pot.gain > best.gain)) then
             best, best_time = pot, t
         end
     end
     return best, best_time
+end
+
+-- The potion of the shops of town the bot drinks for HP or MP (stat) on ground g, and what one point of it costs the
+-- bot there.
+function travel.drink(s, g, town, stat, way)
+    return cheapest(s, g, bag.sold(s, town, stat), way)
+end
+
+-- The potion the bot carries that it drinks now for `missing` HP or MP (stat), on its way to ground g or hunting there.
+-- What it carries it has paid for: where nothing the ground drops pays for it, or the bot has no ground yet, the one
+-- that fills the most goes first.
+function travel.sip(s, g, stat, missing)
+    local list = bag.potions(s, stat, missing)
+    local best = g ~= nil and cheapest(s, g, list, travel.supply_way(s, g)) or nil
+    for _, pot in ipairs(best == nil and list or {}) do
+        if best == nil or pot.gain > best.gain then
+            best = pot
+        end
+    end
+    return best and best.id
 end
 
 -- The taxi the bot can take from map `from` to the town of map `to`, with the ride: a taxi drives only on its own

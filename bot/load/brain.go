@@ -417,8 +417,8 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	t.RawSetString("refusal", lua.LString(a.refusal(id, int(a.b.MP))))
 	if mends := a.mends(id); mends > 0 {
 		t.RawSetString("mends", lua.LNumber(mends))
-		t.RawSetString("seconds", lua.LNumber(strikeTime(id, a.meanDelay(id, a.stats())).Seconds()))
 	}
+	t.RawSetString("seconds", lua.LNumber(strikeTime(id, a.meanDelay(id, a.stats())).Seconds()))
 	return t
 }
 

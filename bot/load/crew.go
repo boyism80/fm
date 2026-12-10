@@ -18,9 +18,6 @@ import (
 // A party request the server did not answer is sent again after this long.
 const partyRetry = 5 * time.Second
 
-// A rally ends on its own after this long, so one member that cannot come does not hold the others.
-const rallyLimit = 15 * time.Second
-
 // crew is what the bots of one party share as players share it by talking: who is in, where each one is, the
 // ground the leader chose, the maps members found too hard, and a call to gather for party buffs. Each bot actor
 // writes only its own mate.
@@ -31,7 +28,6 @@ type crew struct {
 	ground  uint32
 	hard    map[uint32]int
 	mates   map[int]*mate
-	rally   *rally
 }
 
 type mate struct {
@@ -49,14 +45,6 @@ type mate struct {
 	laps map[uint32][][]lapped
 	// healAmount and healSeconds are the mate's best party heal (BotActor.heals).
 	healAmount, healSeconds float64
-}
-
-// rally is a call to stand near the caster in its map until it casts its party buff.
-type rally struct {
-	caster int
-	mapID  uint32
-	pos    types.Point[int16]
-	since  time.Time
 }
 
 func newCrew(size int) *crew {
@@ -369,7 +357,7 @@ func (a *BotActor) receiveParty(pkt any) {
 	}
 }
 
-// partyTable is the party as the brain sees it: whether this bot leads, the shared ground, each mate, and a rally.
+// partyTable is the party as the brain sees it: whether this bot leads, the shared ground and each mate.
 func (a *BotActor) partyTable(L *lua.LState) lua.LValue {
 	c := a.crew
 	if c == nil {
@@ -401,20 +389,10 @@ func (a *BotActor) partyTable(L *lua.LState) lua.LValue {
 		mates.Append(row)
 	}
 	t.RawSetString("mates", mates)
-	if r := c.rally; r != nil && a.now.Sub(r.since) < rallyLimit {
-		rt := L.NewTable()
-		rt.RawSetString("map", lua.LNumber(r.mapID))
-		rt.RawSetString("x", lua.LNumber(r.pos.X))
-		rt.RawSetString("y", lua.LNumber(r.pos.Y))
-		rt.RawSetString("mine", lua.LBool(r.caster == a.member))
-		rt.RawSetString("age", lua.LNumber(a.now.Sub(r.since).Seconds()))
-		t.RawSetString("rally", rt)
-	}
 	return t
 }
 
-// partyCalls are what the brain may tell its party: the ground to hunt, a map found too hard, and a call to gather
-// or its end.
+// partyCalls are what the brain may tell its party: the ground to hunt, and a map found too hard.
 func (a *BotActor) partyCalls(L *lua.LState) {
 	L.SetGlobal("tell_hard", L.NewFunction(func(L *lua.LState) int {
 		if a.crew != nil {
@@ -430,29 +408,6 @@ func (a *BotActor) partyCalls(L *lua.LState) {
 			a.crew.ground = uint32(L.CheckInt(1))
 			a.crew.mu.Unlock()
 		}
-		return 0
-	}))
-	L.SetGlobal("call_rally", L.NewFunction(func(L *lua.LState) int {
-		if a.crew == nil {
-			return 0
-		}
-		me, _ := a.b.Position(a.wz)
-		a.crew.mu.Lock()
-		if a.crew.rally == nil || a.now.Sub(a.crew.rally.since) >= rallyLimit {
-			a.crew.rally = &rally{caster: a.member, mapID: a.b.Map, pos: me, since: a.now}
-		}
-		a.crew.mu.Unlock()
-		return 0
-	}))
-	L.SetGlobal("end_rally", L.NewFunction(func(L *lua.LState) int {
-		if a.crew == nil {
-			return 0
-		}
-		a.crew.mu.Lock()
-		if a.crew.rally != nil && a.crew.rally.caster == a.member {
-			a.crew.rally = nil
-		}
-		a.crew.mu.Unlock()
 		return 0
 	}))
 }

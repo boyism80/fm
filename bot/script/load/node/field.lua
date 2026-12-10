@@ -5,18 +5,6 @@ local memory = require("lib.memory")
 local skills = require("lib.skills")
 local hunt = require("node.hunt")
 
--- Keep the summons out while hunting.
-local function keep_summons(s)
-    for id in pairs(skills.SUMMONS) do
-        local sk = s.skills[id] ~= nil and skill(id) or nil
-        local cast = { kind = "cast", skill = id }
-        if sk ~= nil and skills.keeps(s, id) and (s.buffs[id] or 0) < 5 and sk.refusal == "" and s.mp > sk.mp + 10
-            and not blocked(cast) then
-            return cast, "summon"
-        end
-    end
-end
-
 -- Heal the party when the HP it gives back to the bot and the mates in its area, at the ground's price of HP, is worth
 -- more than the cast: its MP at the price of MP and the seconds of hunting its action takes.
 local function mend(s)
@@ -34,7 +22,7 @@ local function mend(s)
     end
 end
 
-local field = { name = "field", reflexes = { mend, keep_summons } }
+local field = { name = "field", reflexes = { mend, skills.keep_up(skills.SUMMONS, "summon") } }
 
 field.act = function(s)
     local g = hunt.ground
