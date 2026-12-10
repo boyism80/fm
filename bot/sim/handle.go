@@ -52,6 +52,8 @@ func (w *World) handle(pkt bot.Outbound) {
 		w.openShop(p.OID)
 	case *request.NpcShop:
 		w.trade(p)
+	case *request.Warp:
+		w.leave(p)
 	case *request.DistributeAP:
 		w.raiseStat(constant.Stat(p.StatType))
 	case *request.DistributeSP:
@@ -311,6 +313,27 @@ func (w *World) command(message string) {
 		return
 	}
 	w.unanswered["command "+strings.Fields(message)[0]]++
+}
+
+// leave takes the character through the portal it names to the one it leads to (services/game Character.EnterPortal); a
+// portal with a script goes unanswered.
+func (w *World) leave(p *request.Warp) {
+	for _, from := range w.here.wz.Portals {
+		if from.Name != p.PortalName || from.ScriptName != "" {
+			continue
+		}
+		if to := w.wz.Maps[uint32(from.TargetMapId)]; to != nil {
+			spawn := uint8(0)
+			for id, at := range to.Portals {
+				if at.Name == from.Target {
+					spawn = id
+				}
+			}
+			w.warp(uint32(from.TargetMapId), spawn)
+			return
+		}
+	}
+	w.unanswered["Warp "+p.PortalName]++
 }
 
 // warp moves the character to map id, at portal spawn.
