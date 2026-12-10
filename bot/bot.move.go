@@ -1885,14 +1885,14 @@ func (w *walker) land() bool {
 	return true
 }
 
-// settle lets go of the keys until the character rests on a floor or holds a rope, and sends the path walked up to
-// there. A character still sliding when it lands, as after a knock, can slide off the floor's edge and fall on, and
-// the client plays that fall too. The client goes on recording while the character does what comes next and sends
+// settle holds the keys until the character rests on a floor or holds a rope, and sends the path walked up to there. A
+// character still sliding when it lands, as after a knock, is braked as a player does (brake), and can slide off the
+// floor's edge still and fall on, which the client plays too. The client goes on recording while the character does what comes next and sends
 // the path on its flush time (MovePath_ShouldFlush 0x5C7864); the bot plans that next thing apart, so it ends the
 // walk where the character comes to rest instead of standing out the flush time.
 func (w *walker) settle() bool {
 	for w.fh == 0 && w.rope == 0 || w.fh != 0 && w.speed != 0 && w.g.footholds[w.fh].Force == 0 {
-		if !w.step(0, 0, false) {
+		if !w.step(w.brake(), 0, false) {
 			return false
 		}
 	}
@@ -1909,6 +1909,17 @@ func (w *walker) settle() bool {
 		w.flush()
 	}
 	return true
+}
+
+// brake is the arrow key that stops a character sliding on a floor the soonest: the one against its motion, until
+// the friction alone stops it before that key would turn it around.
+func (w *walker) brake() int {
+	const t = MoveTick / 1000.0
+	force, _ := w.g.walkPower()
+	if w.fh == 0 || math.Abs(w.speed) <= force/shoeMass*t {
+		return 0
+	}
+	return -cmp.Compare(w.speed, 0)
 }
 
 // step runs one tick with the arrow keys x and y and the jump key held; it reports false once the walk runs out of
