@@ -37,6 +37,14 @@ var huntCrowds = []struct {
 	share   float64
 }{{0.5, 0.3}, {1, 0.4}, {2, 0.3}}
 
+// swingHeight is how tall the box of a swing or a shot on one floor is, and floorsApart how much taller a box holds twice
+// the mobs: the spawn points of the maps in boxes 80 to 600 px tall around each of them, on maps of mobs from 10 to 130
+// (docs/bot-skills.ko.md 5.2).
+const (
+	swingHeight = 80
+	floorsApart = 520
+)
+
 // meleeWidth is the width a melee swing strikes across when its data gives no box; a shot strikes as far as it flies
 // (weaponKind.reach).
 const meleeWidth = 100
@@ -60,6 +68,24 @@ const blinkSpeed = 40
 // gatherFactor is how much thicker the mobs stand where the bot pushes them together, and how much less it
 // walks to the next.
 const gatherFactor = 1.5
+
+// huntMPTime and huntHPTime are the seconds of hunting a point of MP and of HP costs a bot in potions, and the way to
+// town for them: the mean of what the bots of 77 classes and levels paid on the grounds they chose, weighed by how many
+// they spent (travel.point_time, docs/bot-history.ko.md 2026-12-11).
+const (
+	huntMPTime = 0.0006
+	huntHPTime = 0.0005
+)
+
+// huntBlow is the share of max HP the hardest blow of a ground takes, over which the bot keeps its HP (bag.band).
+const huntBlow = 0.2
+
+// toughness is how many hits of 100% of a bot of the level the HP of a mob it hunts takes: about 8 on the mobs of a
+// bot of level 35, 11 at 75, 15 at 125 and 18 at 150 (docs/bot-skills.ko.md 5.2).
+func toughness(level int) float64 { return 5 + float64(level)/12 }
+
+// fullEnergy is the energy an attack of the energy state asks (the game's on_energy_charge).
+const fullEnergy = 10000
 
 // next is the skill to put the next point in, false when no skill of the class takes one.
 func (p *skillPlan) next() (uint32, bool) {
@@ -186,7 +212,7 @@ func (p *skillPlan) raise(levels map[uint32]int, sk *wz.Skill, to int) (uint32, 
 				return false
 			}
 		}
-		if st := sk.State(); sk.Attack && st != wz.SkillStateAny && !p.keeps(levels, st) {
+		if st := sk.State(); sk.Attack && p.share(levels, st, 1) == 0 {
 			for _, id := range st.Sources() {
 				if r := p.wz.Skills[id]; r != nil && p.fits(r) && lift(r, 1) {
 					break
@@ -236,25 +262,59 @@ func mastery(id uint32) bool {
 	return false
 }
 
-// keeps reports whether skills at levels keep the state up at all times: a source back from its cooldown by the time
-// the state ends, in a state no hit breaks.
-func (p *skillPlan) keeps(levels map[uint32]int, st wz.SkillState) bool {
+// share is the share of a hunt the skills at levels keep the state up, the bot landing lines hits a second: the time of
+// its source against the cooldown it waits out, or against the hits that gather its energy (the game's
+// on_energy_charge). A state the mobs' hits end is up for none.
+func (p *skillPlan) share(levels map[uint32]int, st wz.SkillState, lines float64) float64 {
 	if st == wz.SkillStateAny {
-		return true
+		return 1
 	}
 	if st.Breaks() {
-		return false
+		return 0
 	}
+	most := 0.0
 	for _, id := range st.Sources() {
 		r := p.wz.Skills[id]
 		if r == nil || levels[id] <= 0 || !p.fits(r) {
 			continue
 		}
-		if d := r.LevelData[levels[id]]; d != nil && d.Cooldown <= d.Time {
-			return true
+		d := r.LevelData[levels[id]]
+		if d == nil || d.Time <= 0 {
+			continue
 		}
+		round := max(d.Time, d.Cooldown).Seconds()
+		if st == wz.SkillStateFullEnergy {
+			round = d.Time.Seconds() + fullEnergy/(float64(max(d.X, 1))*max(lines, 0.1))
+		}
+		most = max(most, d.Time.Seconds()/round)
 	}
-	return false
+	return most
+}
+
+// rage is how many times the damage Berserk at d gives over a hunt: what it adds while HP is at most its x percent,
+// by the share under that of the band the bot keeps its HP in (bag.band).
+func rage(d *wz.SkillLevelData) float64 {
+	line := float64(d.X) / 100
+	low := max(line/2, huntBlow)
+	high := max(line, min(1, low+huntBlow))
+	return 1 + float64(d.Damage)/100*min(max((line-low)/(high-low), 0), 1)
+}
+
+// dealt is what a hit of so many percent takes of a mob on average: the mob dies half a hit past its HP over the mean
+// one, so what it does past that is lost.
+func (p *skillPlan) dealt(hit float64) float64 {
+	whole := 100 * toughness(p.level)
+	return whole / max(whole/max(hit, 1)+0.5, 1)
+}
+
+// sent is the percent of a hit of the weapon a summon at d does (BotActor.summoned): a spell's without the spell
+// constant or what its caster amplifies, or its attack on the owner's stats, against the attack of the weapon of the
+// level.
+func (p *skillPlan) sent(d *wz.SkillLevelData) float64 {
+	if d.MAD > 0 {
+		return float64(d.MAD) * 3 / math.Pow(100*magicConstant, 2) * (1 + float64(10+5*d.Mastery)/100) / 2
+	}
+	return 60 * float64(d.PAD) / float64(20+p.level)
 }
 
 // worth is what the skills at levels do for a hunt: the damage a second of the best attack for each crowd, raised by
@@ -268,8 +328,11 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 	swing := huntSwing.Seconds()
 	speed, pad, mad, stat, partner, amp, charge, expUp, move := 0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0
 	casting, stance := 0.0, 0.0
+	spellMP, free := 1.0, 0.0
 	reach := kind.reach
 	mastery, expert, boost := 0.1, 0.0, 0.0
+	// state is what the one state the bot holds at a time (a charge, the combo orbs) gives, and charge the rest.
+	state := 1.0
 	critChance, critPercent := 0.0, 100.0
 	gather := false
 	for _, id := range order {
@@ -308,7 +371,10 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			critChance, critPercent = float64(d.Prop), float64(d.Damage)
 			continue
 		case t.gives == giftSpells:
-			amp = float64(d.Y) / 100
+			amp, spellMP = float64(d.Y)/100, float64(d.X)/100
+			continue
+		case t.gives == giftRage:
+			charge *= rage(d)
 			continue
 		}
 		if sk.Passive || sk.Attack || d.Time <= 0 {
@@ -324,7 +390,7 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		switch {
 		// A booster speeds the swings by its x; a debuff on mobs (Threaten, Disorder) lowers two stats by x and y.
 		case d.X < 0 && d.Y == 0 && d.Damage == 0 && d.Prop == 0 && d.MobCount == 0:
-			speed = min(speed, d.X)
+			speed += d.X
 		case t.gives == giftStats:
 			stat = float64(d.X) * uptime
 		case t.gives == giftCritical:
@@ -334,13 +400,15 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			partner = float64(d.Y) * uptime
 		case t.gives == giftExp:
 			expUp = float64(d.X) * uptime
+		case t.gives == giftFree:
+			free = uptime
 		case t.gives == giftStance:
 			stance = float64(min(d.Prop, 100)) / 100 * uptime
 		case t.advanced != 0:
 			c, _ := comboOf(p.wz, id, func(skill uint32) int { return levels[skill] })
-			charge = max(charge, 1+(c.mean()/100-1)*uptime)
+			state = max(state, 1+(c.mean()/100-1)*uptime)
 		case sk.GivesState() && d.Damage > 100 && d.Prop == 0:
-			charge = max(charge, 1+float64(d.Damage-100)/100*uptime)
+			state = max(state, 1+float64(d.Damage-100)/100*uptime)
 		case d.PAD > 0 || d.MAD > 0 || d.Speed > 0:
 			pad += float64(d.PAD) * uptime
 			mad += float64(d.MAD) * uptime
@@ -352,19 +420,23 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			casting += cast
 		}
 	}
-	swing *= float64(16+speed) / 16
+	swing *= float64(max(16+speed, 12)) / 16
 	if expert > 0 {
 		mastery = expert
 	}
 	mastery += boost
 
-	physical := (1 + mastery) / 2 * (1 + critChance/100*(critPercent-100)/100) * (1 + pad/float64(20+p.level)) * charge
+	physical := (1 + mastery) / 2 * (1 + critChance/100*(critPercent-100)/100) * (1 + pad/float64(20+p.level)) * charge * state
 	magical := (1 + mad/float64(20+5*p.level)) * amp
 	statFactor := 1 + stat/100*0.9
 	power := func(sk *wz.Skill, d *wz.SkillLevelData) float64 {
 		if d.MAD > 0 {
 			spell := float64(10+5*d.Mastery) / 100
 			return float64(d.MAD) * 3 * (1 + spell) / 2 * math.Pow(magical, 1.5)
+		}
+		if d.Damage == 0 && d.Time > 0 && !traitOf(sk.ID).burst {
+			// A taunt (Showdown) is an attack to the client, for no damage.
+			return 0
 		}
 		if d.Damage == 0 {
 			return 100 * physical
@@ -378,10 +450,12 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		if gather {
 			density *= gatherFactor
 		}
-		caught := func(most int, width int32) float64 {
-			return min(float64(max(most, 1)), max(1, density*float64(width)/100))
+		caught := func(most int, width, height int32) float64 {
+			floors := 1 + float64(max(height-swingHeight, 0))/floorsApart
+			return min(float64(max(most, 1)), max(1, density*float64(width)/100*floors))
 		}
-		best := 100 * physical / swing
+		best, lines := 100*physical/swing, 1/swing
+		held := make(map[wz.SkillState]float64)
 		summons := 0.0
 		for _, id := range order {
 			lv := levels[id]
@@ -395,12 +469,10 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			}
 			if sk.SummonMobCount > 0 {
 				if d.Time > 0 {
-					mobs := caught(sk.SummonMobCount, sk.SummonRB.X-sk.SummonLT.X)
-					summons += power(sk, d) * mobs / 2 * min(1, d.Time.Seconds()/max(d.Cooldown, d.Time).Seconds())
+					mobs := caught(sk.SummonMobCount, sk.SummonRB.X-sk.SummonLT.X, sk.SummonRB.Y-sk.SummonLT.Y)
+					round := max(d.Cooldown, d.Time).Seconds()
+					summons += mobs * p.dealt(p.sent(d)) / summonInterval(id).Seconds() * d.Time.Seconds() / round
 				}
-				continue
-			}
-			if !p.keeps(levels, sk.State()) {
 				continue
 			}
 			width := d.RB.X - d.LT.X
@@ -413,8 +485,35 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			default:
 				width = meleeWidth
 			}
-			damage := power(sk, d) * float64(d.Hits()) * caught(d.MobCount, width)
-			took := max(strikeTime(id, time.Duration(swing*float64(time.Second))), d.Cooldown).Seconds()
+			mobs := caught(d.MobCount, width, d.RB.Y-d.LT.Y)
+			// each is what the attack does to one mob, the Shadow Partner's repeat of it and an Advanced Charge's blow in.
+			each := power(sk, d) * float64(d.Hits()) * (1 + partner/100)
+			hold := swing
+			if names := ownActions(sk, d); len(names) > 0 {
+				hold = 0
+				for _, name := range names {
+					hold += swing / huntSwing.Seconds() * float64(p.wz.Actions[name].Delay) / 1000 / float64(len(names))
+				}
+			}
+			took := max(strikeTime(id, time.Duration(hold*float64(time.Second))), d.Cooldown).Seconds()
+			if raised := traitOf(id).raised; raised != 0 {
+				ends := 1.0
+				if up := p.wz.Skills[uint32(raised)].LevelData[levels[uint32(raised)]]; up != nil {
+					each *= float64(up.Damage) / float64(d.Damage)
+					ends = 1 - math.Pow(min(float64(up.X)/100, 1), mobs)
+				}
+				took += ends * swing
+			}
+			mp, hp := float64(d.MPCon), float64(d.HPCon)
+			if traitOf(id).amplified {
+				mp *= spellMP
+			}
+			if traitOf(id).roar {
+				hp = float64(d.X) / 100 * float64(lineOf(int(p.class)).hp*p.level)
+				took += float64(d.Y)
+			}
+			took += mp*(1-free)*huntMPTime + hp*huntHPTime
+			damage := mobs * p.dealt(each)
 			for fa, weapons := range sk.FinalAttacks {
 				fd := p.wz.Skills[fa]
 				if fd == nil || levels[fa] <= 0 || !slices.Contains(weapons, weapon) {
@@ -425,9 +524,20 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 					took += float64(f.Prop) / 100 * finalAttackCost * swing
 				}
 			}
-			best = max(best, damage*(1+partner/100)/took)
+			made := damage / took
+			switch st := sk.State(); {
+			case st != wz.SkillStateAny:
+				held[st] = max(held[st], made)
+			case made > best:
+				best, lines = made, float64(d.Hits())*mobs/took
+			}
 		}
-		rate += crowd.share * (best + summons)
+		// What an attack a state allows does over the best without it, for the share of the hunt the state is up.
+		more := 0.0
+		for _, st := range slices.Sorted(maps.Keys(held)) {
+			more += max(held[st]-best, 0) * p.share(levels, st, lines)
+		}
+		rate += crowd.share * (best + more + summons)
 	}
 
 	walk := huntWalk
