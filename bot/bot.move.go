@@ -187,12 +187,20 @@ type routeKey struct {
 }
 
 func (c *routeCache) find(key routeKey, m *wz.Map) *routeMap {
+	g := c.hold(key)
+	g.built.Do(func() { g.build(m) })
+	return g
+}
+
+// hold is the graph of key, not built yet when no bot held it: building one is slow, and the bots on other maps go on
+// meanwhile.
+func (c *routeCache) hold(key routeKey) *routeMap {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if g := c.maps[key].Value(); g != nil {
 		return g
 	}
-	g := newRouteMap(key, m)
+	g := &routeMap{key: key}
 	c.maps[key] = weak.Make(g)
 	runtime.AddCleanup(g, c.forget, key)
 	return g
@@ -241,6 +249,7 @@ type fallKey struct {
 // action on a walker, so a search holds mu.
 type routeMap struct {
 	mu        sync.Mutex
+	built     sync.Once
 	key       routeKey
 	tree      *types.QuadTreeNode[int16, wz.Foothold]
 	footholds map[int16]wz.Foothold
@@ -272,10 +281,13 @@ type routeMap struct {
 	falls map[types.Point[int16]]knockCost
 }
 
-// newRouteMap builds the graph of m for a character of the speed and jump of key, which the client turns into
-// factors of its walk, swim, and jump by a hundredth.
-func newRouteMap(key routeKey, m *wz.Map) *routeMap {
-	g := &routeMap{key: key, fs: 1, speed: float64(key.speed) / 100, jump: float64(key.jump) / 100, waterCuts: make(map[int]bool), footholds: make(map[int16]wz.Foothold), chainOf: make(map[int16]int), ropeNodes: make(map[int16][]int), links: make(map[int][]moveEdge), falls: make(map[types.Point[int16]]knockCost)}
+// build makes the graph of m for a character of the speed and jump of its key, which the client turns into factors of
+// its walk, swim, and jump by a hundredth.
+func (g *routeMap) build(m *wz.Map) {
+	key := g.key
+	g.fs, g.speed, g.jump = 1, float64(key.speed)/100, float64(key.jump)/100
+	g.waterCuts, g.footholds, g.chainOf = make(map[int]bool), make(map[int16]wz.Foothold), make(map[int16]int)
+	g.ropeNodes, g.links, g.falls = make(map[int16][]int), make(map[int][]moveEdge), make(map[types.Point[int16]]knockCost)
 	// Flash Jump flies 350 px/s across and 250 px/s up, 40 and 20 more for every 4 levels of it
 	// (UserLocal_TryFlashJump 0x7BEBC4).
 	if key.flash != 0 {
@@ -284,7 +296,7 @@ func newRouteMap(key routeKey, m *wz.Map) *routeMap {
 	}
 	id := key.mapID
 	if m == nil || m.Footholds == nil {
-		return g
+		return
 	}
 	g.tree, g.ropes, g.swim = m.Footholds, m.LadderRopes, m.Swim
 	if m.FS > 0 {
@@ -362,7 +374,6 @@ func newRouteMap(key routeKey, m *wz.Map) *routeMap {
 			g.nodes = append(g.nodes, routeNode{chain: -1, rope: rope, lo: float64(rope.Y1) + float64(i)*height, hi: float64(rope.Y1) + float64(i+1)*height})
 		}
 	}
-	return g
 }
 
 // edges are the actions that leave node n for another chain or rope, each kept only when a trial shows where it

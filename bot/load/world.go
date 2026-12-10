@@ -130,7 +130,7 @@ type World struct {
 	mu        sync.Mutex
 	routes    map[routeKey]routeStep
 	reach     map[reachKey]map[uint32]bool
-	crossings map[crossing]walk
+	crossings map[crossing]func() walk
 }
 
 // gate is an NPC that takes a player of at least `level` from the map it stands in to portal `portal` of map `to`
@@ -196,7 +196,7 @@ type routeStep struct {
 }
 
 func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *World {
-	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]walk)}
+	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]func() walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
@@ -608,7 +608,7 @@ func (w *World) search(from, to uint32, opened int) routeStep {
 				w.mu.Lock()
 				known, tried := w.crossings[c]
 				w.mu.Unlock()
-				if tried && !known.ok {
+				if tried && !known().ok {
 					continue
 				}
 				seen[next] = visit{prev: cur, cross: c}
@@ -711,24 +711,24 @@ func (w *World) walkTime(b *bot.Bot, from uint32, start types.Point[int16], to u
 	return spent*100/time.Duration(speed) + talks + warpTime*time.Duration(len(step.path)), true
 }
 
-// cross is how the client walks across a map at the base speed.
+// cross is how the client walks across a map at the base speed, tried once for all the bots that ask.
 func (w *World) cross(c crossing) walk {
 	w.mu.Lock()
 	known, ok := w.crossings[c]
-	w.mu.Unlock()
-	if ok {
-		return known
+	if !ok {
+		known = sync.OnceValue(func() walk {
+			var result walk
+			if c.gate.npc != 0 {
+				result.time, result.ok = bot.WalkTimeTo(w.wz, c.mapID, c.from, c.gate.at)
+			} else {
+				result.time, result.ok = bot.WalkTime(w.wz, c.mapID, c.from, c.to)
+			}
+			return result
+		})
+		w.crossings[c] = known
 	}
-	var result walk
-	if c.gate.npc != 0 {
-		result.time, result.ok = bot.WalkTimeTo(w.wz, c.mapID, c.from, c.gate.at)
-	} else {
-		result.time, result.ok = bot.WalkTime(w.wz, c.mapID, c.from, c.to)
-	}
-	w.mu.Lock()
-	w.crossings[c] = result
 	w.mu.Unlock()
-	return result
+	return known()
 }
 
 // arrival is where a portal into a map leaves the bot: the first portal of the target name, as several may share it,

@@ -322,8 +322,15 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(lua.LNumber(m.ReturnMapId))
 		return 1
 	}))
+	items := make(map[uint32]lua.LValue)
 	L.SetGlobal("item", L.NewFunction(func(L *lua.LState) int {
-		L.Push(itemTable(L, w.wz, uint32(L.CheckInt(1))))
+		id := uint32(L.CheckInt(1))
+		row, ok := items[id]
+		if !ok {
+			row = itemTable(L, w.wz, id)
+			items[id] = row
+		}
+		L.Push(row)
 		return 1
 	}))
 	L.SetGlobal("skill", L.NewFunction(func(L *lua.LState) int {

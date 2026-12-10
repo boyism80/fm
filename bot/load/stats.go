@@ -81,7 +81,17 @@ var shootRanges = map[int]struct {
 // (UserLocal_TryShootAttack 0x7AA19F).
 var ownRangeShots = []uint32{3121003, 3221003, 5121002, 5221007, 5001003, 5201006, 5210000, 5221004, 5211006, 5220011, 5221009, 15111007, 15111006, 11101004}
 
+// stats are the character's stats, worked out once between two packets: only the server changes what they come from.
 func (a *BotActor) stats() charStats {
+	if a.measured == nil {
+		s := a.measure()
+		a.measured = &s
+	}
+	return *a.measured
+}
+
+// measure works the stats out from what the character is, wears and has on.
+func (a *BotActor) measure() charStats {
 	b := a.b
 	s := charStats{
 		level: int(b.Level), class: int(b.Class),

@@ -41,18 +41,20 @@ type lootTicked struct{}
 // BotActor plays one bot: it owns the bot state, runs one action at a time, and keeps the routines a client runs
 // on its own (mob control, hit reports, regeneration) going beside it.
 type BotActor struct {
-	b       *bot.Bot
-	wz      *wz.Resources
-	profile config.BotProfile
-	brain   *Brain
-	metrics *Metrics
-	root    *actor.RootContext
-	self    *actor.PID
-	stop    chan struct{}
-	rng     *rand.Rand
-	now     time.Time
-	ready   bool
-	member  int
+	b *bot.Bot
+	// measured are the stats since the last packet (stats).
+	measured *charStats
+	wz       *wz.Resources
+	profile  config.BotProfile
+	brain    *Brain
+	metrics  *Metrics
+	root     *actor.RootContext
+	self     *actor.PID
+	stop     chan struct{}
+	rng      *rand.Rand
+	now      time.Time
+	ready    bool
+	member   int
 
 	L       *lua.LState
 	orders  orders
@@ -232,6 +234,7 @@ func (a *BotActor) receive(msg *packetReceived) {
 	a.now = a.b.Now()
 	level, exp := a.b.Level, a.b.EXP
 	a.b.Update(pkt)
+	a.measured = nil
 	a.earned(pkt, level, exp)
 	switch p := pkt.(type) {
 	case *response.UpdateSelfBuff:
