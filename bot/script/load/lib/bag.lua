@@ -53,10 +53,14 @@ function bag.band(s, stat, danger)
     return band
 end
 
--- What one drink fills of HP or MP: the band between the drink line and the top.
+-- What one drink fills of HP or MP: the band between the drink line and the top, and how far under the line the blow
+-- that takes the bot past it leaves it, half of the blow on average.
 function bag.missing(s, stat)
     local band = bag.band(s, stat)
-    return (stat == "hp" and s.max_hp or s.max_mp) * (band.high - band.low)
+    if stat == "hp" then
+        return s.max_hp * (band.high - band.low) + math.min(s.danger, s.max_hp * band.low) / 2
+    end
+    return s.max_mp * (band.high - band.low) + math.min(s.danger_mp, s.max_mp * band.low) / 2
 end
 
 -- What drinking a potion `it` gives back of `stat` with `missing` of it missing, what a drink finds missing (bag.missing)
