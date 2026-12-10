@@ -98,8 +98,8 @@ func (a *BotActor) crowds(m *wz.Map, z zone) []*crowd {
 }
 
 // refill is how a map brings back the mobs of its spawn points (the game's Map.TickMobSpawns): once an interval, the
-// field ticking each second, it puts
-// out a share of the mobs it lacks, one at most from a point, and none from a point whose mob died less than wait ago.
+// field ticking each second, it puts out a share of the mobs it lacks, one at most from a point, and none from a point
+// whose mob died less than wait ago.
 type refill struct {
 	interval, wait, share float64
 }
@@ -145,19 +145,19 @@ func (a *BotActor) ceiling(id uint32, z zone) (exp, meso float64) {
 // found in fewer is held to that.
 const knownSeconds = 60
 
-// yield is how much of its forecasts ground id yields the bot: what hunting there earned for the time it took, the
-// hunting its deaths there cost counted in (losses), held to what its mobs yielded on the other grounds (mobsYielded)
-// as if that had been found in knownSeconds there.
+// yield is how much of its forecasts ground id yields the bot: what hunting there earned for the time it took, less
+// what its deaths there cost (losses), so a ground that takes what it gives yields nothing; held to what its mobs
+// yielded on the other grounds (mobsYielded) as if that had been found in knownSeconds there.
 func (a *BotActor) yield(id uint32) float64 {
 	earned, seconds := a.hunted(id, a.losses())
 	return (earned + knownSeconds*a.mobsYielded(id)) / (seconds + knownSeconds)
 }
 
-// hunted is the time the bot hunted ground id, with what its deaths there cost, and how much of that earned what the
-// forecasts promised.
-func (a *BotActor) hunted(id uint32, lost map[uint32]float64) (earned, seconds float64) {
+// hunted is the time the bot hunted ground id, with the time its deaths there cost, and in how much of that the
+// forecasts would have earned what it has left of it.
+func (a *BotActor) hunted(id uint32, lost map[uint32]loss) (earned, seconds float64) {
 	ratio, spent, _, _ := a.ledger.yielded(id)
-	return ratio * spent, spent + lost[id]
+	return ratio*spent - lost[id].exp, spent + lost[id].seconds
 }
 
 // mobsYielded is how much of its forecasts map id would yield by what its mobs yielded where the bot hunted them: each
@@ -165,9 +165,11 @@ func (a *BotActor) hunted(id uint32, lost map[uint32]float64) (earned, seconds f
 // yields that for each of its mobs by the share of its exp the mob keeps. What a forecast misses is mostly the mobs':
 // how hard they hit, how far a hit throws the bot, and how they crowd it as it climbs to them, which hold on every
 // ground they keep. A mob the bot met little is held to what all its grounds yielded together, for the forecast also
-// misses by the bot's own play, and that to a forecast that comes true: taken at its forecast, every ground the bot
-// had not hunted outscored the ones it had, and a Hero 150 went to eight grounds in ten minutes, one a minute, at a
-// third of the exp of one that stayed (docs/bot-history.ko.md 2026-12-10).
+// misses by the bot's own play, with what its deaths cost left to the mobs that killed it: counted there too, they
+// lowered every ground alike, and a bot died on one ground again and again. That in turn is held to a forecast that
+// comes true: taken at its forecast, every ground the bot had not hunted outscored the ones it had, and a Hero 150 went
+// to eight grounds in ten minutes, one a minute, at a third of the exp of one that stayed (docs/bot-history.ko.md
+// 2026-12-10).
 func (a *BotActor) mobsYielded(id uint32) float64 {
 	shares := func(m *wz.Map) map[uint32]float64 {
 		exp := make(map[uint32]float64)
@@ -199,9 +201,10 @@ func (a *BotActor) mobsYielded(id uint32) float64 {
 		if ground == id || hunted == nil {
 			continue
 		}
+		plain, spent := a.hunted(ground, nil)
+		all.earned += plain
+		all.seconds += spent
 		earned, seconds := a.hunted(ground, lost)
-		all.earned += earned
-		all.seconds += seconds
 		for mob, share := range shares(hunted) {
 			f := mobs[mob]
 			f.earned += earned * share

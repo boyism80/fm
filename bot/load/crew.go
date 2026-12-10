@@ -26,7 +26,7 @@ type crew struct {
 	size    int
 	partyID uint32
 	ground  uint32
-	lost    map[uint32]float64
+	lost    map[uint32]loss
 	mates   map[int]*mate
 }
 

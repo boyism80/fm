@@ -26,9 +26,9 @@ type ledger struct {
 	exp, kills  int64
 	promise     map[uint32]float64
 	yields      map[uint32]yield
-	// lost are the seconds of hunting the deaths on each ground cost (lose), and died the ground of the death whose way
-	// back is still under way, 0 for none.
-	lost              map[uint32]float64
+	// lost is what the deaths on each ground cost (lose), and died the ground of the death whose way back is still under
+	// way, 0 for none.
+	lost              map[uint32]loss
 	died              uint32
 	takings, supplies int64
 }
@@ -41,6 +41,10 @@ type yield struct {
 	income, spend             float64
 	dropped, picked           float64
 }
+
+// loss is what deaths cost: the exp they took, in the seconds the forecast of their ground earns it in, and the seconds
+// until the bot hunted again.
+type loss struct{ exp, seconds float64 }
 
 // pickedShare is the share of its drops a bot picks up: 77 bots of every class picked up 76% of their meso, their use
 // items and their etc items alike in ten minutes, the rest left by the way the hunt went (docs/bot-history.ko.md
@@ -69,23 +73,24 @@ func (l *ledger) yielded(id uint32) (ratio, seconds, income, spend float64) {
 	return y.earned / y.promised, y.seconds, y.income / y.seconds, y.spend / y.seconds
 }
 
-// lose books seconds of hunting a death on ground id cost: the exp it took, and the time until the bot hunts again. A
-// party shares them, for what kills one member is too hard for the ground they hunt together.
-func (a *BotActor) lose(id uint32, seconds float64) {
+// lose books what a death on ground id cost. A party shares it, for what kills one member is too hard for the ground
+// they hunt together.
+func (a *BotActor) lose(id uint32, cost loss) {
 	lost := &a.ledger.lost
 	if c := a.crew; c != nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		lost, seconds = &c.lost, seconds/float64(c.size)
+		lost, cost = &c.lost, loss{exp: cost.exp / float64(c.size), seconds: cost.seconds / float64(c.size)}
 	}
 	if *lost == nil {
-		*lost = make(map[uint32]float64)
+		*lost = make(map[uint32]loss)
 	}
-	(*lost)[id] += seconds
+	sum := (*lost)[id]
+	(*lost)[id] = loss{exp: sum.exp + cost.exp, seconds: sum.seconds + cost.seconds}
 }
 
-// losses are the seconds of hunting the deaths on each ground cost the bot, or its party a member.
-func (a *BotActor) losses() map[uint32]float64 {
+// losses are what the deaths on each ground cost the bot, or its party a member.
+func (a *BotActor) losses() map[uint32]loss {
 	if c := a.crew; c != nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -213,7 +218,7 @@ func (a *BotActor) account() {
 	l.spent[kind] += took
 	if id := l.died; id != 0 {
 		if kind == "away" || a.b.HP == 0 {
-			a.lose(id, took.Seconds())
+			a.lose(id, loss{seconds: took.Seconds()})
 		} else {
 			l.died = 0
 		}
