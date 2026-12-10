@@ -31,6 +31,9 @@ func (w *World) handle(pkt bot.Outbound) {
 		w.attack(&p.RangedAttackInfo, false)
 	case *request.MagicAttack:
 		w.attack(&p.MagicAttackInfo, true)
+	case *request.SummonAttack:
+		w.summonAttack(p)
+	case *request.MoveSummon:
 	case *request.Damaged:
 		w.damaged(p)
 	case *request.UseItem:
@@ -107,7 +110,7 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 	if script := attackScripts[constant.SkillID(info.Skill)]; script != nil && data != nil {
 		script(w, data)
 	}
-	if info.Ranged {
+	if info.Ranged && !w.soulArrow() {
 		count := uint16(1)
 		if data != nil {
 			count = uint16(max(1, data.BulletCount, data.AttackCount))
@@ -254,9 +257,13 @@ func (w *World) loot(p *request.ItemLoot) {
 func (w *World) cast(p *request.ActiveSkill) {
 	data := w.levelData(p.SkillID)
 	w.pay(data)
+	called, summons := w.rec.summons[p.SkillID]
+	if summons && data != nil {
+		w.call(called, data.Time)
+	}
 	buff, ok := w.rec.buffs[p.SkillID]
 	if !ok {
-		if data != nil && data.Time > 0 {
+		if data != nil && data.Time > 0 && !summons {
 			w.uncast[p.SkillID]++
 		}
 		w.stats(nil, true)
@@ -309,6 +316,7 @@ func (w *World) warp(id uint32, spawn uint8) {
 	w.here = f
 	w.send(&response.Warp{Character: &dto.Character{Map: id, SpawnPoint: spawn, Hp: w.me.HP}, FieldKey: w.me.FieldKey + 1})
 	f.enter()
+	w.follow()
 }
 
 // openShop opens the shop of the NPC the bot clicked.

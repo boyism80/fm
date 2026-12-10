@@ -13,6 +13,7 @@ import (
 	"github.com/boyism80/fm/common/config"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/stream"
 )
 
@@ -44,7 +45,10 @@ type World struct {
 	casts     map[uint32]int
 	castAt    map[uint32]time.Time
 	debuffs   map[constant.DebuffFlag]struct{}
-	died      bool
+	// summons are the summons out by skill, and summoned how many the character called.
+	summons  map[uint32]*response.SpawnSummon
+	summoned uint32
+	died     bool
 
 	// unanswered counts the packets the bot sent that the world has no answer for, and uncast the buff skills the bot cast
 	// that the recorded run never did.
@@ -56,7 +60,7 @@ type World struct {
 // me holds the character as the bot will know it.
 func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint64, start time.Time, latency time.Duration) *World {
 	return &World{wz: resources, rates: rates, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), now: start,
-		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), castAt: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
+		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), summons: make(map[uint32]*response.SpawnSummon), castAt: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
 		unanswered: make(map[string]int), uncast: make(map[uint32]int)}
 }
 

@@ -27,11 +27,12 @@ type tapeLine struct {
 }
 
 // recording is what a live run recorded: the packets that made the character, up to its ready notice, and what the
-// game server's scripts decide that the world takes as recorded, since it cannot run them: the buff each skill gave,
-// how much a level grew the HP and MP, and how many of each rechargeable item a slot held.
+// game server's scripts decide that the world takes as recorded, since it cannot run them: the buff each skill gave and
+// the summon it called, how much a level grew the HP and MP, and how many of each rechargeable item a slot held.
 type recording struct {
 	made    []tapeLine
 	buffs   map[uint32]castBuff
+	summons map[uint32]response.SpawnSummon
 	growHP  int32
 	growMP  int32
 	fullest map[uint32]uint16
@@ -74,7 +75,7 @@ func readTape(path string) ([]tapeLine, error) {
 
 // study reads a recorded run, following the character it made on scratch.
 func study(lines []tapeLine, scratch *bot.Bot) (*recording, error) {
-	rec := &recording{buffs: make(map[uint32]castBuff), fullest: make(map[uint32]uint16)}
+	rec := &recording{buffs: make(map[uint32]castBuff), summons: make(map[uint32]response.SpawnSummon), fullest: make(map[uint32]uint16)}
 	ready := false
 	var cast uint32
 	var grownHP, grownMP, levels int32
@@ -111,6 +112,9 @@ func study(lines []tapeLine, scratch *bot.Bot) (*recording, error) {
 		}
 		if b, ok := pkt.(*response.UpdateSelfBuff); ok && cast != 0 && b.BuffID == int32(cast) {
 			rec.buffs[cast] = castBuff{duration: b.Duration, entries: b.Buffs}
+		}
+		if s, ok := pkt.(*response.SpawnSummon); ok && scratch.Skills[uint32(s.SkillID)] > 0 {
+			rec.summons[uint32(s.SkillID)] = *s
 		}
 		for _, bag := range scratch.Items {
 			for _, held := range bag {
