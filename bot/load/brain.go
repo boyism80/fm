@@ -161,31 +161,21 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			row.RawSetString("map", lua.LNumber(g.mapID))
 			row.RawSetString("town", lua.LNumber(g.town))
 			row.RawSetString("level", lua.LNumber(g.level))
-			row.RawSetString("min_level", lua.LNumber(g.minLevel))
-			row.RawSetString("max_level", lua.LNumber(g.maxLevel))
-			row.RawSetString("spawns", lua.LNumber(g.spawns))
 			row.RawSetString("hit", lua.LNumber(hit))
 			row.RawSetString("mp_hit", lua.LNumber(mpHit))
 			row.RawSetString("room", lua.LNumber(g.room))
 			row.RawSetString("others", lua.LNumber(a.roster.crowd(g.mapID, a.b.Channel(), a.b.Name)))
-			row.RawSetString("acc", lua.LNumber(g.accuracy))
-			row.RawSetString("exp", lua.LNumber(g.exp))
-			row.RawSetString("hp", lua.LNumber(g.hp))
-			row.RawSetString("dec_hp", lua.LNumber(g.decHP))
 			t.Append(row)
 		}
 		L.Push(t)
 		return 1
 	}))
 	L.SetGlobal("forecast", L.NewFunction(func(L *lua.LState) int {
-		rate, targets, hpUse, mpUse, ammo, income := a.forecast(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)), float64(L.CheckNumber(3)))
-		L.Push(lua.LNumber(rate))
-		L.Push(lua.LNumber(targets))
-		L.Push(lua.LNumber(hpUse))
-		L.Push(lua.LNumber(mpUse))
-		L.Push(lua.LNumber(ammo))
-		L.Push(lua.LNumber(income))
-		return 6
+		l := a.forecast(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)), float64(L.CheckNumber(3)))
+		for _, v := range []float64{l.rate, l.pace, l.targets, l.hpUse, l.mpUse, l.ammo, l.income} {
+			L.Push(lua.LNumber(v))
+		}
+		return 7
 	}))
 	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
 		exp, meso := a.ceiling(uint32(L.CheckInt(1)), nil)

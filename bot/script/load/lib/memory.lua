@@ -1,23 +1,17 @@
 -- What the bot remembers across its activities: how much it carries out, what its
--- trips out use, and what the ground it chose spends and earns.
+-- trips out use, and what a meso is worth to it.
 
 local bag = require("lib.bag")
 
 local memory = {
-    supply = { projectiles = 800 },    -- projectiles it carries out
-    out_since = nil,                   -- when the bot last started hunting on what it bought in town
-    out_held = nil,                    -- what its potions filled of HP and MP then (bag.held)
-    out_map = nil,                     -- the ground it last hunted on this trip out
-    trips = {},                        -- map -> the seconds, the count, and the HP and MP used of trips out that ended there
-    goal = nil,                        -- the wealth up to which it hunts only grounds that pay for themselves (lib.grounds)
-    money = { spend = 0, income = 0 }, -- the meso it spends on potions and its kills drop a second on the ground it chose (its forecast)
+    supply = { projectiles = 800 }, -- projectiles it carries out
+    out_since = nil,                -- when the bot last started hunting on what it bought in town
+    out_held = nil,                 -- what its potions filled of HP and MP then (bag.held)
+    out_map = nil,                  -- the ground it last hunted on this trip out
+    trips = {},                     -- map -> the seconds, the count, and the HP and MP used of trips out that ended there
+    goal = nil,                     -- the wealth up to which it hunts only grounds that pay for themselves (lib.grounds)
+    meso_time = 0,                  -- the seconds of hunting a meso is worth to it (lib.grounds)
 }
-
--- The bot chose ground g: what it spends and picks up a second there prices what it pays on its ways
--- (travel.trip) until it chooses again.
-function memory.choose(g)
-    memory.money = { spend = g.spend, income = g.income }
-end
 
 -- A trip out starts when the bot first hunts on what it bought in town.
 function memory.start_trip(s)

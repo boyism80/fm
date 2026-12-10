@@ -11,7 +11,7 @@ local back = { name = "back" }
 -- Whether the meso the bot has or gets for its loot buys a drink of HP or MP (stat) in the town of its ground.
 local function affords(s, stat)
     local g = hunt.ground
-    local pot = travel.drink(s, g, g.town, stat, travel.supply_way(s, g))
+    local pot = travel.drink(s, g.town, stat, travel.supply_way(s, g))
     return pot ~= nil and (s.meso + s.loot) * bag.SPEND >= math.max(bag.missing(s, stat) * pot.per, pot.price)
 end
 

@@ -33,61 +33,51 @@ travel.FERRIES = {
     { line = "Geenie", seller = 2102002, boarder = 2102000, tickets = { 4031044, 4031045 }, min_level = 0, waiting = 260000110, deck = 200090410, dest = 200000100 },
 }
 
--- The seconds of hunting a price costs the bot on a ground where it spends `spend` meso a second on potions and its
--- kills drop `income` (as it forecasts or learned there): the share of the price its kills there do not pay, earned
--- back at that income. The bot keeps its hunting in profit as a player does, so its savings pay for nothing: a ground
--- that drops what it spends costs nothing more, and one that drops no meso can never pay for what it spends.
-local function money_time(cost, spend, income)
-    if spend <= income then
-        return 0
-    end
-    return cost * (spend - income) / spend / income
-end
-
 -- How long the way from ground g to its town and back takes (by a return scroll the bot carries, or over land).
 function travel.supply_way(s, g)
     return (travel.trip(s, g.map, g.town, g.town) or 0) + (travel.trip(s, g.town, g.map, g.town) or 0)
 end
 
--- What one point of HP or MP of a potion costs the bot in seconds of hunting on ground g, all of: the way to the
--- ground's town and back (way, travel.supply_way), which each meso of potions brings that much sooner, as a trip out
--- lasts as long as the potions the bot puts its outlay into hold (bag.outlay, one potion at least); the part of its
--- price the bot must earn back at what it spends and picks up on g (money_time); and the refill. The bot drinks as it
--- strikes and walks (Action.anytime), but the client lets one item use through every USE_GAP seconds, so a potion that
--- fills little keeps the bot under its drink line, where the next blow could kill it, for more of them: that time costs
--- it what hunting does.
-local function point_time(g, pot, way, outlay)
+-- What one point of HP or MP of a potion costs the bot in seconds of hunting, all of: the way from the ground to its
+-- town and back (way, travel.supply_way), which each meso of potions brings that much sooner, as a trip out lasts as
+-- long as the potions the bot puts its outlay into hold (bag.outlay, one potion at least); its price at what a meso is
+-- worth to the bot (memory.meso_time); and the refill. The bot drinks as it strikes and walks (Action.anytime), but the
+-- client lets one item use through every USE_GAP seconds, so a potion that fills little keeps the bot under its drink
+-- line, where the next blow could kill it, for more of them: that time costs it what hunting does.
+local function point_time(pot, way, outlay)
     local per = pot.price / pot.gain
-    return way * per / math.max(outlay, pot.price) + money_time(per, g.spend, g.income) + USE_GAP / pot.gain
+    return way * per / math.max(outlay, pot.price) + per * memory.meso_time + USE_GAP / pot.gain
 end
 
--- The potion of list whose point costs the bot least on ground g (point_time), and what it costs; nil when the list
--- has none the bot could ever pay for there (its kills there drop no meso).
-local function cheapest(s, g, list, way)
+-- The potion of list whose point costs the bot least (point_time), and what it costs; nil for an empty list.
+local function cheapest(s, list, way)
     local outlay = bag.outlay(s)
     local best, best_time = nil, nil
     for _, pot in ipairs(list) do
-        local t = point_time(g, pot, way, outlay)
-        if t < math.huge and (best == nil or t < best_time or (t == best_time and pot.gain > best.gain)) then
+        local t = point_time(pot, way, outlay)
+        if best == nil or t < best_time or (t == best_time and pot.gain > best.gain) then
             best, best_time = pot, t
         end
     end
     return best, best_time
 end
 
--- The potion of the shops of town the bot drinks for HP or MP (stat) on ground g, and what one point of it costs the
--- bot there.
-function travel.drink(s, g, town, stat, way)
-    return cheapest(s, g, bag.sold(s, town, stat), way)
+-- The potion of the shops of town the bot drinks for HP or MP (stat) on a ground so far from it (way), and what one
+-- point of it costs the bot there.
+function travel.drink(s, town, stat, way)
+    return cheapest(s, bag.sold(s, town, stat), way)
 end
 
--- The potion the bot carries that it drinks now for `missing` HP or MP (stat), on its way to ground g or hunting there.
--- What it carries it has paid for: where nothing the ground drops pays for it, or the bot has no ground yet, the one
--- that fills the most goes first.
+-- The potion the bot carries that it drinks now for `missing` HP or MP (stat), on its way to ground g or hunting there;
+-- before it has a ground, the one that fills the most.
 function travel.sip(s, g, stat, missing)
     local list = bag.potions(s, stat, missing)
-    local best = g ~= nil and cheapest(s, g, list, travel.supply_way(s, g)) or nil
-    for _, pot in ipairs(best == nil and list or {}) do
+    if g ~= nil then
+        local best = cheapest(s, list, travel.supply_way(s, g))
+        return best and best.id
+    end
+    local best = nil
+    for _, pot in ipairs(list) do
         if best == nil or pot.gain > best.gain then
             best = pot
         end
@@ -130,7 +120,7 @@ local function overland(s, from, to, dest_town)
     if to_cab == nil or from_town == nil then
         return walk
     end
-    local ride = to_cab + TAXI_TALK + from_town + money_time(cab.fare, memory.money.spend, memory.money.income)
+    local ride = to_cab + TAXI_TALK + from_town + cab.fare * memory.meso_time
     if walk ~= nil and walk <= ride then
         return walk
     end
@@ -139,7 +129,7 @@ end
 
 -- How long the way from map `from` to map `to` takes, and how the bot goes there: over land, or by a return scroll
 -- the bot carries, read at `from`, and the way over land from the scroll's town. Nil means walking. A fare or a
--- scroll costs the seconds of hunting its price is worth to the bot on the ground it chose (memory.money). `spent` is
+-- scroll costs the seconds of hunting its price is worth to the bot (memory.meso_time). `spent` is
 -- a scroll an earlier leg of the same way reads, one fewer to read here.
 function travel.trip(s, from, to, dest_town, spent)
     local best, cab = overland(s, from, to, dest_town)
@@ -152,7 +142,7 @@ function travel.trip(s, from, to, dest_town, spent)
         if town ~= nil and not blocked({ kind = "scroll", map = from, item = id }) then
             local after = overland(s, town, to, dest_town)
             local price = price(id) or item(id).price
-            local seconds = after and SCROLL_USE + money_time(price, memory.money.spend, memory.money.income) + after
+            local seconds = after and SCROLL_USE + price * memory.meso_time + after
             if seconds ~= nil and (best == nil or seconds < best) then
                 best, how = seconds, { scroll = id }
             end

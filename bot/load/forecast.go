@@ -233,10 +233,11 @@ func (a *BotActor) mobsYielded(id uint32) float64 {
 // strikes lands fewer blows. A place where a hit throws it below every floor is none it strikes from. It promises the
 // ledger the exp a second the bot earns there with nothing priced (ledger.promises), against which its hunting there is
 // held.
-func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) (rate, targets, hpUse, mpUse, ammo, income float64) {
+func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) lapped {
 	l := a.lap(id, hpTime, mpTime, nil)
 	a.ledger.promises(id, l.pace*a.brain.world.rates.Exp)
-	return l.rate, l.targets, l.hpUse, l.mpUse, l.ammo, l.income * a.ledger.share(id)
+	l.income *= a.ledger.share(id)
+	return l
 }
 
 // lapped is what a lap of a map (BotActor.lap) earns: the exp a second with the MP and HP priced (rate) and with
@@ -272,6 +273,17 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 		zones   [2]strikeZone
 		reaches [2]bool
 	}
+	// The bot keeps what the hardest blow of the ground takes of its HP and MP out of what it spends (spare), and a bot
+	// with Berserk fights under its line.
+	most := purse{hp: int(a.b.MaxHP), mp: int(a.b.MaxMP)}
+	if d := a.berserk(); d != nil {
+		most.hp = most.hp * min(d.X, 100) / 100
+	}
+	full := most
+	for _, c := range crowds {
+		hp, mp := s.hardestHit(a, c.mob)
+		most = purse{hp: min(most.hp, full.hp-int(hp)-1), mp: min(most.mp, full.mp-int(mp))}
+	}
 	var attacks []attack
 	add := func(skill uint32) {
 		atk := attack{skill: skill, limit: a.mobCount(skill), hold: a.attackTime(skill, a.meanDelay(skill, s), a.mobCount(skill)).Seconds(),
@@ -283,9 +295,9 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 	}
 	add(0)
 	for skill := range a.b.Skills {
-		// A skill with a cooldown is no attack a hunt keeps making, and one that costs more MP than the bot has is
-		// none it makes at all.
-		if d := a.skill(skill); a.strikes(skill) && d != nil && d.Cooldown == 0 && a.mpCost(skill) <= int(a.b.MaxMP) {
+		// A skill with a cooldown is no attack a hunt keeps making, and one that costs more than the bot spends is none it
+		// makes at all.
+		if d := a.skill(skill); a.strikes(skill) && d != nil && d.Cooldown == 0 && most.pays(a.cost(skill)) {
 			add(skill)
 		}
 	}

@@ -25,16 +25,10 @@ const noReturnMap = 999999999
 
 // ground is a map the brain may hunt on, summed up from its WZ spawns.
 type ground struct {
-	mapID    uint32
-	town     uint32
-	level    float64
-	minLevel int
-	maxLevel int
-	spawns   int
-	accuracy int
-	exp      float64
-	hp       float64
-	decHP    int
+	mapID  uint32
+	town   uint32
+	level  float64
+	spawns int
 	// mobs are every mob the map spawns, the bosses and the timed ones it does not hunt as well: each strikes the bot
 	// there.
 	mobs map[uint32]int
@@ -430,7 +424,7 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 	if !ok {
 		return ground{}, false
 	}
-	g := ground{mapID: m.ID, town: town, minLevel: 999, decHP: m.DecHP, mobs: map[uint32]int{}}
+	g := ground{mapID: m.ID, town: town, mobs: map[uint32]int{}}
 	for _, sp := range m.MobSpawns {
 		mob := w.wz.Monsters[sp.ID]
 		if mob == nil {
@@ -442,16 +436,11 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 		}
 		g.spawns++
 		g.level += float64(mob.Level)
-		g.minLevel, g.maxLevel = min(g.minLevel, int(mob.Level)), max(g.maxLevel, int(mob.Level))
-		g.exp += float64(mob.EXP)
-		g.hp += float64(mob.MaxHP)
-		g.accuracy = max(g.accuracy, mob.ACC)
 	}
 	if g.spawns < 4 {
 		return ground{}, false
 	}
-	n := float64(g.spawns)
-	g.level, g.exp, g.hp = g.level/n, g.exp/n, g.hp/n
+	g.level /= float64(g.spawns)
 	g.room = m.MobLimit
 	// A ground is there for a bot of any level: every gate is open.
 	if !w.reachable(town, len(w.bars))[m.ID] {

@@ -58,7 +58,7 @@ local function shopping(s, town, keep)
     local way = travel.supply_way(s, g)
     local need, reserve, spend = {}, 0, 0
     for _, stat in ipairs({ "hp", "mp" }) do
-        local pot = travel.drink(s, g, town, stat, way)
+        local pot = travel.drink(s, town, stat, way)
         if pot ~= nil then
             local rate = memory.use_rate(g.map, stat) or g[stat .. "_use"]
             need[stat] = { pot = pot, rate = rate }
