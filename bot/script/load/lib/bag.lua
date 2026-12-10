@@ -6,9 +6,6 @@ local bag = {}
 
 bag.NEAREST_TOWN_SCROLL = 2030000
 
--- The highest drink line a ground may ask of the bot: past it a drink fills too little to hunt on.
-bag.HIGHEST_LINE = 0.8
-
 -- The share of its HP the bot keeps above the hardest blow it may meet (`danger`), so that blow never finds it under.
 local DANGER_ROOM = 0.05
 

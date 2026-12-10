@@ -13,9 +13,9 @@ hunt.when = function(s)
     return hunt.ground ~= nil
 end
 
--- The ground stands until the hunt there fails, shows it too hard, ends a trip out there, which tells how long its
--- potions last there and leaves it the meso that prices them, or has gone on long enough to tell what the ground yields
--- (grounds.unweighed), or the bot's wealth is down to the floor at which it leaves a ground that loses it meso (g.floor)
+-- The ground stands until the hunt there fails, ends a trip out there, which tells how long its potions last there and
+-- leaves it the meso that prices them, or yields so little that the ground it scored next best is worth more by now
+-- (grounds.outdone), or the bot's wealth is down to the floor at which it leaves a ground that loses it meso (g.floor)
 -- or up to what it went for meso for (memory.goal). A new level changes which grounds suit the character, so the leader
 -- or a solo bot looks again; mates hunt where the leader leads.
 function hunt.observe(s)
@@ -30,8 +30,7 @@ function hunt.observe(s)
     elseif s.events.levelup then
         log("level " .. s.level .. ": choose the ground again")
         hunt.ground = nil
-    elseif blocked({ kind = "hunt", map = g.map }) or memory.hardness(s, g.map) > g.hard
-        or memory.trip_seconds(g.map) ~= g.trip or grounds.unweighed(g)
+    elseif blocked({ kind = "hunt", map = g.map }) or memory.trip_seconds(g.map) ~= g.trip or grounds.outdone(s, g)
         or (g.floor ~= nil and s.wealth <= g.floor) or (memory.goal ~= nil and s.wealth >= memory.goal) then
         hunt.ground = nil
     end

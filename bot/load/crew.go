@@ -19,14 +19,14 @@ import (
 const partyRetry = 5 * time.Second
 
 // crew is what the bots of one party share as players share it by talking: who is in, where each one is, the
-// ground the leader chose, the maps members found too hard, and a call to gather for party buffs. Each bot actor
+// ground the leader chose, and the hunting their deaths on each ground cost. Each bot actor
 // writes only its own mate.
 type crew struct {
 	mu      sync.Mutex
 	size    int
 	partyID uint32
 	ground  uint32
-	hard    map[uint32]int
+	lost    map[uint32]float64
 	mates   map[int]*mate
 }
 
@@ -48,7 +48,7 @@ type mate struct {
 }
 
 func newCrew(size int) *crew {
-	return &crew{size: size, hard: make(map[uint32]int), mates: make(map[int]*mate)}
+	return &crew{size: size, mates: make(map[int]*mate)}
 }
 
 // partyStep plays the party window of the client: the leader creates the party and invites each mate once it is
@@ -357,7 +357,7 @@ func (a *BotActor) receiveParty(pkt any) {
 	}
 }
 
-// partyTable is the party as the brain sees it: whether this bot leads, the shared ground and each mate.
+// partyTable is the party as the brain sees it: whether this bot leads, and the shared ground.
 func (a *BotActor) partyTable(L *lua.LState) lua.LValue {
 	c := a.crew
 	if c == nil {
@@ -368,40 +368,11 @@ func (a *BotActor) partyTable(L *lua.LState) lua.LValue {
 	t := L.NewTable()
 	t.RawSetString("leader", lua.LBool(a.member == 0))
 	t.RawSetString("ground", lua.LNumber(c.ground))
-	hard := L.NewTable()
-	for mapID, n := range c.hard {
-		hard.RawSetInt(int(mapID), lua.LNumber(n))
-	}
-	t.RawSetString("hard", hard)
-	t.RawSetString("joined", lua.LBool(c.mates[a.member] != nil && c.mates[a.member].joined))
-	mates := L.NewTable()
-	for i, m := range c.mates {
-		if i == a.member {
-			continue
-		}
-		row := L.NewTable()
-		row.RawSetString("index", lua.LNumber(i))
-		row.RawSetString("map", lua.LNumber(m.mapID))
-		row.RawSetString("x", lua.LNumber(m.pos.X))
-		row.RawSetString("y", lua.LNumber(m.pos.Y))
-		row.RawSetString("hp", lua.LNumber(m.hp))
-		row.RawSetString("joined", lua.LBool(m.joined))
-		mates.Append(row)
-	}
-	t.RawSetString("mates", mates)
 	return t
 }
 
-// partyCalls are what the brain may tell its party: the ground to hunt, and a map found too hard.
+// partyCalls are what the brain may tell its party: the ground to hunt.
 func (a *BotActor) partyCalls(L *lua.LState) {
-	L.SetGlobal("tell_hard", L.NewFunction(func(L *lua.LState) int {
-		if a.crew != nil {
-			a.crew.mu.Lock()
-			a.crew.hard[uint32(L.CheckInt(1))]++
-			a.crew.mu.Unlock()
-		}
-		return 0
-	}))
 	L.SetGlobal("lead_to", L.NewFunction(func(L *lua.LState) int {
 		if a.crew != nil {
 			a.crew.mu.Lock()

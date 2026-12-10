@@ -44,6 +44,10 @@ func (a *BotActor) earned(pkt any, level uint8, exp int32) {
 			a.ledger.exp += gained
 			a.ledger.hunted(a.b.Map, 0, gained)
 		}
+		// A death takes exp, and the hunting to earn it again, off the ground it came on.
+		if rate := a.ledger.promise[a.b.Map]; gained < 0 && rate > 0 {
+			a.lose(a.b.Map, float64(-gained)/rate)
+		}
 		if a.b.Level > level {
 			a.metrics.add(&a.metrics.LevelUps, int64(a.b.Level-level))
 			a.event("levelup")

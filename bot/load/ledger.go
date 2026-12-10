@@ -2,6 +2,7 @@ package load
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -20,11 +21,15 @@ var pastimes = []string{"attack", "walk", "idle", "fall", "buff", "away"}
 // last forecast of each ground promised (forecast) and what hunting there yielded against that, and what the bot
 // carried at the last tick (stock).
 type ledger struct {
-	last, since       time.Time
-	spent             map[string]time.Duration
-	exp, kills        int64
-	promise           map[uint32]float64
-	yields            map[uint32]yield
+	last, since time.Time
+	spent       map[string]time.Duration
+	exp, kills  int64
+	promise     map[uint32]float64
+	yields      map[uint32]yield
+	// lost are the seconds of hunting the deaths on each ground cost (lose), and died the ground of the death whose way
+	// back is still under way, 0 for none.
+	lost              map[uint32]float64
+	died              uint32
 	takings, supplies int64
 }
 
@@ -62,6 +67,31 @@ func (l *ledger) yielded(id uint32) (ratio, seconds, income, spend float64) {
 		return 0, 0, 0, 0
 	}
 	return y.earned / y.promised, y.seconds, y.income / y.seconds, y.spend / y.seconds
+}
+
+// lose books seconds of hunting a death on ground id cost: the exp it took, and the time until the bot hunts again. A
+// party shares them, for what kills one member is too hard for the ground they hunt together.
+func (a *BotActor) lose(id uint32, seconds float64) {
+	lost := &a.ledger.lost
+	if c := a.crew; c != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		lost, seconds = &c.lost, seconds/float64(c.size)
+	}
+	if *lost == nil {
+		*lost = make(map[uint32]float64)
+	}
+	(*lost)[id] += seconds
+}
+
+// losses are the seconds of hunting the deaths on each ground cost the bot, or its party a member.
+func (a *BotActor) losses() map[uint32]float64 {
+	if c := a.crew; c != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return maps.Clone(c.lost)
+	}
+	return a.ledger.lost
 }
 
 // paid is whether what the bot picked up hunting ground id pays for the supplies it used up there.
@@ -181,6 +211,13 @@ func (a *BotActor) account() {
 	}
 	kind, took := a.pastime(l.last), a.now.Sub(l.last)
 	l.spent[kind] += took
+	if id := l.died; id != 0 {
+		if kind == "away" || a.b.HP == 0 {
+			a.lose(id, took.Seconds())
+		} else {
+			l.died = 0
+		}
+	}
 	if kind != "away" {
 		l.hunted(a.b.Map, took, 0)
 		l.kept(a.b.Map, takings-l.takings, supplies-l.supplies)

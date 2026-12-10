@@ -162,6 +162,7 @@ func (bd *body) receive(pkt any) {
 			clear(bd.a.buffs)
 			bd.a.metrics.add(&bd.a.metrics.Deaths, 1)
 			bd.a.event("dead")
+			bd.a.ledger.died = bd.a.b.Map
 		} else if bd.a.b.HP > 0 {
 			bd.dead = false
 		}

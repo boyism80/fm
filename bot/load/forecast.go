@@ -115,15 +115,34 @@ func (a *BotActor) ceiling(id uint32, z zone) (exp, meso float64) {
 	return exp / interval, meso / interval * a.ledger.share(id)
 }
 
+// knownSeconds is how many seconds of hunting a ground what the bot knew of it before weigh as much as: what it
+// found in fewer is held to that.
+const knownSeconds = 60
+
+// yield is how much of its forecasts ground id yields the bot: what hunting there earned for the time it took, the
+// hunting its deaths there cost counted in (losses), held to what its mobs yielded on the other grounds (mobsYielded)
+// as if that had been found in knownSeconds there.
+func (a *BotActor) yield(id uint32) float64 {
+	earned, seconds := a.hunted(id, a.losses())
+	return (earned + knownSeconds*a.mobsYielded(id)) / (seconds + knownSeconds)
+}
+
+// hunted is the time the bot hunted ground id, with what its deaths there cost, and how much of that earned what the
+// forecasts promised.
+func (a *BotActor) hunted(id uint32, lost map[uint32]float64) (earned, seconds float64) {
+	ratio, spent, _, _ := a.ledger.yielded(id)
+	return ratio * spent, spent + lost[id]
+}
+
 // mobsYielded is how much of its forecasts map id would yield by what its mobs yielded where the bot hunted them: each
-// ground it hunted for learned seconds or more yielded what it did (ledger.yielded) for the mobs it keeps, by the share
-// of its exp each keeps, and map id yields that for each of its mobs by the share of its exp the mob keeps. What a
-// forecast misses is mostly the mobs': how hard they hit, how far a hit throws the bot, and how they crowd it as it
-// climbs to them, which hold on every ground they keep. A mob the bot has not learned yields what all its grounds
-// yielded together, for the forecast also misses by the bot's own play: taken at its forecast, every ground the bot
+// ground it hunted yielded what it did (hunted) for the mobs it keeps, by the share of its exp each keeps, and map id
+// yields that for each of its mobs by the share of its exp the mob keeps. What a forecast misses is mostly the mobs':
+// how hard they hit, how far a hit throws the bot, and how they crowd it as it climbs to them, which hold on every
+// ground they keep. A mob the bot met little is held to what all its grounds yielded together, for the forecast also
+// misses by the bot's own play, and that to a forecast that comes true: taken at its forecast, every ground the bot
 // had not hunted outscored the ones it had, and a Hero 150 went to eight grounds in ten minutes, one a minute, at a
 // third of the exp of one that stayed (docs/bot-history.ko.md 2026-12-10).
-func (a *BotActor) mobsYielded(id uint32, learned float64) float64 {
+func (a *BotActor) mobsYielded(id uint32) float64 {
 	shares := func(m *wz.Map) map[uint32]float64 {
 		exp := make(map[uint32]float64)
 		total := 0.0
@@ -142,35 +161,32 @@ func (a *BotActor) mobsYielded(id uint32, learned float64) float64 {
 	if m == nil {
 		return 1
 	}
-	type weighed struct{ ratio, weight float64 }
-	mobs := make(map[uint32]weighed)
-	var all weighed
+	type found struct{ earned, seconds float64 }
+	held := func(f found, known float64) float64 {
+		return (f.earned + knownSeconds*known) / (f.seconds + knownSeconds)
+	}
+	mobs := make(map[uint32]found)
+	var all found
+	lost := a.losses()
 	for ground := range a.ledger.yields {
-		ratio, seconds, _, _ := a.ledger.yielded(ground)
 		hunted := a.wz.Maps[ground]
-		if ground == id || seconds < learned || hunted == nil {
+		if ground == id || hunted == nil {
 			continue
 		}
-		all.ratio += ratio * seconds
-		all.weight += seconds
+		earned, seconds := a.hunted(ground, lost)
+		all.earned += earned
+		all.seconds += seconds
 		for mob, share := range shares(hunted) {
-			w := mobs[mob]
-			w.ratio += ratio * share * seconds
-			w.weight += share * seconds
-			mobs[mob] = w
+			f := mobs[mob]
+			f.earned += earned * share
+			f.seconds += seconds * share
+			mobs[mob] = f
 		}
 	}
-	unknown := 1.0
-	if all.weight > 0 {
-		unknown = all.ratio / all.weight
-	}
+	whole := held(all, 1)
 	yield := 0.0
 	for mob, share := range shares(m) {
-		ratio := unknown
-		if w := mobs[mob]; w.weight > 0 {
-			ratio = w.ratio / w.weight
-		}
-		yield += share * ratio
+		yield += share * held(mobs[mob], whole)
 	}
 	return yield
 }

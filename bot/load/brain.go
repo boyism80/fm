@@ -194,15 +194,12 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 2
 	}))
 	L.SetGlobal("yielded", L.NewFunction(func(L *lua.LState) int {
-		ratio, seconds, _, spend := a.ledger.yielded(uint32(L.CheckInt(1)))
-		L.Push(lua.LNumber(ratio))
-		L.Push(lua.LNumber(seconds))
+		id := uint32(L.CheckInt(1))
+		_, seconds, _, spend := a.ledger.yielded(id)
+		L.Push(lua.LNumber(a.yield(id)))
 		L.Push(lua.LNumber(spend))
+		L.Push(lua.LNumber(seconds / (seconds + knownSeconds)))
 		return 3
-	}))
-	L.SetGlobal("mobs_yielded", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LNumber(a.mobsYielded(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)))))
-		return 1
 	}))
 	L.SetGlobal("walk_time", L.NewFunction(func(L *lua.LState) int {
 		from, to := uint32(L.CheckInt(1)), uint32(L.CheckInt(2))

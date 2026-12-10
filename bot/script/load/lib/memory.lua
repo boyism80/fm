@@ -1,12 +1,9 @@
--- What the bot remembers across its activities: the maps that showed it too hard, how much it carries out, what its
+-- What the bot remembers across its activities: how much it carries out, what its
 -- trips out use, and what the ground it chose spends and earns.
 
 local bag = require("lib.bag")
 
-local SHORT_TRIP = 300 -- seconds; potions that run out sooner than this mean the ground burns them too fast
-
 local memory = {
-    deaths = {},                       -- map -> deaths there that showed it too hard, when solo
     supply = { projectiles = 800 },    -- projectiles it carries out
     out_since = nil,                   -- when the bot last started hunting on what it bought in town
     out_held = nil,                    -- what its potions filled of HP and MP then (bag.held)
@@ -66,40 +63,12 @@ function memory.trip_seconds(map)
     return trip.seconds / trip.count
 end
 
--- How many deaths showed a map too hard: the bot's own when solo, every member's in a party.
-function memory.hardness(s, map)
-    if s.party ~= nil then
-        return s.party.hard[map] or 0
-    end
-    return memory.deaths[map] or 0
-end
-
--- A death means the map was too hard or the bot went out short. Dying with potions left, or after the potions bought
--- in town ran out within SHORT_TRIP, marks the map where it died too hard (a ground that burns potions that fast is
--- not worth the supply). Running out after a long trip ends the trip, whose use sets what the bot carries next time.
-local function review_death(s)
-    local lasted = memory.out_since ~= nil and s.now - memory.out_since or nil
-    memory.end_trip(s)
-    local left = bag.drinks(s, "hp")
-    if left > 2 or (lasted ~= nil and lasted < SHORT_TRIP) then
-        if s.party ~= nil then
-            tell_hard(s.map)
-        else
-            memory.deaths[s.map] = (memory.deaths[s.map] or 0) + 1
-        end
-        log(string.format("died on %d after %ss with %.1f drinks: too hard", s.map,
-            tostring(lasted and math.floor(lasted)), left))
-    elseif lasted ~= nil then
-        log(string.format("died on %d out of potions after %ds", s.map, math.floor(lasted)))
-    else
-        log(string.format("died on %d on the way with %.1f drinks", s.map, left))
-    end
-end
-
--- A death is reviewed; coming back to town ends a trip out.
+-- A death and coming back to town end a trip out. What a death costs lowers what its ground yields (Go's ledger).
 function memory.observe(s)
     if s.events.dead then
-        review_death(s)
+        log(string.format("died on %d after %ds with %.1f drinks", s.map,
+            memory.out_since ~= nil and s.now - memory.out_since or 0, bag.drinks(s, "hp")))
+        memory.end_trip(s)
     end
     if town_of(s.map) ~= nil then
         memory.end_trip(s)
