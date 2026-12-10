@@ -180,7 +180,8 @@ func (a *BotActor) zone(act *Action) zone {
 			splits[k] = a.brain.world.pieces(id, k+1)
 		}
 		for _, z := range splits[k] {
-			ceilings[k] = append(ceilings[k], a.ceiling(id, z))
+			exp, _ := a.ceiling(id, z)
+			ceilings[k] = append(ceilings[k], exp)
 		}
 	}
 	c.mu.Lock()

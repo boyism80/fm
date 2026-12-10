@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
 )
@@ -31,23 +30,22 @@ type crowd struct {
 }
 
 // dropWorth is the meso a drop row brings the bot a kill on average: its chance by the server's drop rate, at most a
-// sure drop, of its meso by the meso rate, or of the price a shop pays for the item where the bot sells it as loot
-// (sells). A row only a quest shows the bot drops it nothing.
+// sure drop, of its meso by the meso rate, or of what the item is worth to it (itemWorth). A row only a quest shows the
+// bot drops it nothing.
 func (a *BotActor) dropWorth(d wz.Drop) float64 {
 	rates := a.brain.world.rates
 	chance := min(float64(d.Prob)*rates.Drop, 1)
 	if d.Item == 0 {
 		return chance * d.MeanMeso() * rates.Meso
 	}
-	model := a.wz.Items[d.Item]
-	if d.Quest != 0 || model == nil || !a.sells(constant.InventoryType(d.Item/1000000), d.Item) {
+	if d.Quest != 0 {
 		return 0
 	}
 	count := 1.0
 	if d.Min != 0 && d.Max != 0 {
 		count = float64(d.Min+d.Max) / 2
 	}
-	return chance * count * float64(model.SellPrice(1))
+	return chance * count * float64(a.itemWorth(d.Item))
 }
 
 // crowds are the mobs the spawn points of map m keep, as many at each as it refills to, and where on its floor the
@@ -99,22 +97,22 @@ func (a *BotActor) crowds(m *wz.Map, z zone) []*crowd {
 	return crowds
 }
 
-// ceiling is the most exp a second forecast can find on map id, within zone z of it (all of it for nil): every mob
-// the map keeps, killed each time the map refills them, which a lap that ends sooner waits for.
-func (a *BotActor) ceiling(id uint32, z zone) float64 {
+// ceiling is the most exp and meso a second forecast can find on map id, within zone z of it (all of it for nil): every
+// mob the map keeps, killed each time the map refills them, which a lap that ends sooner waits for.
+func (a *BotActor) ceiling(id uint32, z zone) (exp, meso float64) {
 	m := a.wz.Maps[id]
 	if m == nil {
-		return 0
+		return 0, 0
 	}
 	interval := m.MobSpawnInterval.Seconds()
 	if interval <= 0 {
-		return math.Inf(1)
+		return math.Inf(1), math.Inf(1)
 	}
-	exp := 0.0
 	for _, c := range a.crowds(m, z) {
 		exp += c.full * float64(c.mob.EXP)
+		meso += c.full * c.meso
 	}
-	return exp / interval
+	return exp / interval, meso / interval * a.ledger.share(id)
 }
 
 // mobsYielded is how much of its forecasts map id would yield by what its mobs yielded where the bot hunted them: each
@@ -196,7 +194,7 @@ func (a *BotActor) mobsYielded(id uint32, learned float64) float64 {
 func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) (rate, targets, hpUse, mpUse, ammo, income float64) {
 	l := a.lap(id, hpTime, mpTime, nil)
 	a.ledger.promises(id, l.pace*a.brain.world.rates.Exp)
-	return l.rate, l.targets, l.hpUse, l.mpUse, l.ammo, l.income
+	return l.rate, l.targets, l.hpUse, l.mpUse, l.ammo, l.income * a.ledger.share(id)
 }
 
 // lapped is what a lap of a map (BotActor.lap) earns: the exp a second with the MP and HP priced (rate) and with

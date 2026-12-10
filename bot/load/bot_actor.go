@@ -233,6 +233,7 @@ func (a *BotActor) receive(msg *packetReceived) {
 	}
 	a.now = a.b.Now()
 	level, exp := a.b.Level, a.b.EXP
+	a.bookDrop(pkt)
 	a.b.Update(pkt)
 	a.measured = nil
 	a.earned(pkt, level, exp)

@@ -12,7 +12,7 @@ local SELL_AT = 8 -- free use, etc or equipment slots below this sell the loot i
 
 local upkeep = {
     name = "upkeep",
-    errand = nil, -- { town, tried, trades, over } of the town the bot is in
+    errand = nil, -- { town, keep, tried, trades, sold, over } of the town the bot is in
 }
 
 local order_seq = 0
@@ -21,15 +21,17 @@ local function trade_key(act)
     return act.kind .. ":" .. (act.npc or 0) .. ":" .. (act.item or 0)
 end
 
--- What the bot should buy in a town before it goes out, as {item, count} by priority.
-local function shopping(s, town)
+-- What the bot should buy in a town before it goes out, as {item, count} by priority, what the town sells, and whether
+-- its meso, all but the `keep` it holds back for its ways, falls short of it.
+local function shopping(s, town, keep)
     local supply = memory.supply
     local wants = {}
-    local budget = s.meso * bag.SPEND
+    local budget, short = math.max(s.meso - keep, 0), false
     local function want(id, n, price)
         if n <= 0 or price <= 0 then
             return
         end
+        short = short or n * price > budget
         n = math.min(n, math.floor(budget / price))
         if n > 0 then
             wants[#wants + 1] = { item = id, count = n }
@@ -48,9 +50,10 @@ local function shopping(s, town)
     if bag.count(s, scroll) < 2 and sold[scroll] ~= nil then
         want(scroll, 2 - bag.count(s, scroll), sold[scroll].price)
     end
-    -- Potions for as long a trip out as what the bot puts into them buys (bag.outlay): HP and MP for the same seconds,
-    -- at the rates its trips out on the ground spent them or else at the forecast's, on top of the drinks of each it
-    -- keeps to get back to town (bag.RESERVE); each in the potion of this town whose point costs least (travel.drink).
+    -- Potions for as long a trip out as the bot's meso buys (bag.outlay), bag.FULL at most: HP and MP for the same
+    -- seconds, at the rates its trips out on the ground spent them or else at the forecast's, on top of the drinks of
+    -- each it keeps to get back to town (bag.RESERVE); each in the potion of this town whose point costs least
+    -- (travel.drink).
     local g = hunt.ground
     local way = travel.supply_way(s, g)
     local need, reserve, spend = {}, 0, 0
@@ -65,14 +68,16 @@ local function shopping(s, town)
     end
     local seconds = 0
     if spend > 0 then
-        seconds = math.max(bag.outlay(s) - reserve, 0) / spend
+        local pays = bag.outlay(s) - reserve
+        seconds = math.min(math.max(pays, 0) / spend, bag.FULL)
+        short = short or pays < spend * bag.STOCK
     end
     for _, stat in ipairs({ "hp", "mp" }) do
         local n = need[stat]
         if n ~= nil then
-            local short = n.rate * seconds + bag.RESERVE * bag.missing(s, stat) - bag.held(s, stat)
-            if short > 0 then
-                local count = math.ceil(short / n.pot.gain)
+            local lacks = n.rate * seconds + bag.RESERVE * bag.missing(s, stat) - bag.held(s, stat)
+            if lacks > 0 then
+                local count = math.ceil(lacks / n.pot.gain)
                 log(string.format("%s potion %d fills %d for %d meso, %.1f a second for %ds: buys %d", stat, n.pot.id,
                     n.pot.gain, n.pot.price, n.rate, seconds, count))
                 want(n.pot.id, count, n.pot.price)
@@ -87,12 +92,12 @@ local function shopping(s, town)
             end
         end
     end
-    return wants, sold
+    return wants, sold, short
 end
 
--- The plan of what the bot should do in town now: sell when the bags fill, buy what is short, recharge stars and
--- bullets. Each
--- trade is numbered, so the errand knows which trade an order of the plan ran.
+-- The plan of what the bot should do in town now: sell its loot, once a visit, when its bags fill or its meso does not
+-- pay for a whole stock, buy what is short, recharge stars and bullets. Each trade is numbered, so the errand knows
+-- which trade an order of the plan ran.
 local function plan_errands(s, errand)
     local town, tried = errand.town, errand.tried
     local trades = {}
@@ -103,14 +108,13 @@ local function plan_errands(s, errand)
         end
         return false
     end
-    if s.free_etc < SELL_AT or s.free_equip < SELL_AT or s.free_use < SELL_AT then
-        for _, shop in ipairs(shops(town)) do
-            if trade(shop.map, { kind = "sell", npc = shop.npc }, "sell") then
-                break
-            end
+    local wants, sold, short = shopping(s, town, errand.keep)
+    local full = s.free_etc < SELL_AT or s.free_equip < SELL_AT or s.free_use < SELL_AT
+    for _, shop in ipairs(shops(town)) do
+        if not errand.sold and (full or short and s.loot > 0) and trade(shop.map, { kind = "sell", npc = shop.npc }, "sell") then
+            break
         end
     end
-    local wants, sold = shopping(s, town)
     for _, w in ipairs(wants) do
         local entry = sold[w.item]
         trade(entry.map, { kind = "buy", npc = entry.npc, item = w.item, count = w.count }, "buy")
@@ -176,7 +180,7 @@ end
 upkeep.act = function(s)
     local town = town_of(s.map)
     if upkeep.errand == nil or upkeep.errand.town ~= town then
-        upkeep.errand = { town = town, tried = {}, trades = {} }
+        upkeep.errand = { town = town, keep = (1 - bag.SPEND) * (s.meso + s.loot), tried = {}, trades = {} }
     end
     local plan = plan_errands(s, upkeep.errand)
     if #plan == 0 then
@@ -186,8 +190,8 @@ upkeep.act = function(s)
     return plan
 end
 
--- A trade that failed, or was skipped as its walk failed, is not tried again this visit; leaving a town ends its
--- errands.
+-- A trade that failed, or was skipped as its walk failed, is not tried again this visit, and a sale that went through
+-- is the visit's only one; leaving a town ends its errands.
 function upkeep.observe(s)
     local errand = upkeep.errand
     if errand == nil then
@@ -201,6 +205,8 @@ function upkeep.observe(s)
         local key = errand.trades[o.order]
         if key ~= nil and (o.state == "failed" or o.state == "skipped") then
             errand.tried[key] = true
+        elseif key ~= nil and o.state == "done" and key:find("^sell:") then
+            errand.sold = true
         end
     end
 end

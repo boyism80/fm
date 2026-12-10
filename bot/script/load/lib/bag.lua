@@ -13,7 +13,12 @@ bag.HIGHEST_LINE = 0.8
 local DANGER_ROOM = 0.05
 
 -- The share of its meso the bot spends on potions in town; the rest pays its ways (scrolls, taxis, tickets).
-bag.SPEND = 0.6
+bag.SPEND = 0.8
+
+-- The seconds of hunting the bot wants potions for as it leaves town, and the most it buys them for, as a player fills
+-- up and hunts for long.
+bag.STOCK = 1800
+bag.FULL = 3600
 
 -- The drinks of HP and of MP the bot keeps to get back to town on (needs_town).
 bag.RESERVE = 2
@@ -111,7 +116,7 @@ function bag.supply_worth(s)
     return worth
 end
 
--- The meso the bot puts into potions for one trip out: its share (SPEND) of the potions it carries and its meso alike,
+-- The meso the bot has for the potions of one trip out: its share (SPEND) of the potions it carries and its meso alike,
 -- so buying, which turns the one into the other, leaves it where it was.
 function bag.outlay(s)
     return bag.SPEND * (bag.supply_worth(s) + s.meso)
@@ -170,17 +175,15 @@ end
 
 -- Why the bot must go back to town, or nil when it carries enough. It carries drinks for every pool a blow takes:
 -- HP, and MP while Magic Guard takes its share of the blow there (`s.danger_mp`), for a blow that finds no MP takes
--- it all from HP.
-function bag.needs_town(s)
+-- it all from HP; town has those only for a bot that affords them (affords(s, stat)).
+function bag.needs_town(s, affords)
     for _, stat in ipairs({ "hp", "mp" }) do
-        if stat == "hp" or s.danger_mp > 0 then
+        if (stat == "hp" or s.danger_mp > 0) and bag.drinks(s, stat) < bag.RESERVE and affords(s, stat) then
             local max = stat == "hp" and s.max_hp or s.max_mp
             if bag.drinks(s, stat) == 0 and s[stat] < max * bag.band(s, stat).low then
                 return "no_" .. stat .. "_potion"
             end
-            if bag.drinks(s, stat) < bag.RESERVE then
-                return stat .. "_potions"
-            end
+            return stat .. "_potions"
         end
     end
     if bag.needs_projectiles(s) and s.projectiles < 50 then

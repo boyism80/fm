@@ -191,8 +191,10 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 6
 	}))
 	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LNumber(a.ceiling(uint32(L.CheckInt(1)), nil)))
-		return 1
+		exp, meso := a.ceiling(uint32(L.CheckInt(1)), nil)
+		L.Push(lua.LNumber(exp))
+		L.Push(lua.LNumber(meso))
+		return 2
 	}))
 	L.SetGlobal("yielded", L.NewFunction(func(L *lua.LState) int {
 		ratio, seconds, _, spend := a.ledger.yielded(uint32(L.CheckInt(1)))
@@ -705,6 +707,8 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "level", float64(b.Level))
 	set(s, "class", float64(b.Class))
 	set(s, "meso", float64(b.Meso))
+	set(s, "wealth", float64(a.ledger.takings+a.ledger.supplies))
+	set(s, "loot", float64(a.ledger.takings-int64(b.Meso)))
 	set(s, "str", float64(st.str))
 	set(s, "dex", float64(st.dex))
 	set(s, "int", float64(st.intl))

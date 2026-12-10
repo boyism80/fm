@@ -5,7 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/protocol/response"
 )
 
 // ledgerSpan is how long one ledger line of the combat log covers.
@@ -27,11 +29,21 @@ type ledger struct {
 }
 
 // yield is the exp the bot earned hunting a ground against the exp the forecasts there promised for the same time,
-// and what its hunting there picked up and the supplies it used up there (kept).
+// what its hunting there picked up and the supplies it used up there (kept), and how many of the drops its kills left
+// there it picked up (fell, took).
 type yield struct {
 	earned, promised, seconds float64
 	income, spend             float64
+	dropped, picked           float64
 }
+
+// pickedShare is the share of its drops a bot picks up: 77 bots of every class picked up 76% of their meso, their use
+// items and their etc items alike in ten minutes, the rest left by the way the hunt went (docs/bot-history.ko.md
+// 2026-12-10). A share found over fewer than pickedDrops drops is held to what is known without it.
+const (
+	pickedShare = 0.76
+	pickedDrops = 100
+)
 
 // promises records the exp a second the forecast of ground id promises the bot hunting there, against which the time
 // it then hunts there is held.
@@ -58,6 +70,34 @@ func (l *ledger) paid(id uint32) bool {
 	return ok && y.income >= y.spend
 }
 
+// share is how much of what its kills drop on ground id the bot picks up: what it found there, held to what it found on
+// all its grounds, and that to what bots do (pickedShare).
+func (l *ledger) share(id uint32) float64 {
+	var all yield
+	for _, y := range l.yields {
+		all.dropped += y.dropped
+		all.picked += y.picked
+	}
+	y := l.yields[id]
+	whole := (all.picked + pickedShare*pickedDrops) / (all.dropped + pickedDrops)
+	return (y.picked + whole*pickedDrops) / (y.dropped + pickedDrops)
+}
+
+// fell books a drop a kill of the bot left on ground id, and took one it picked up there.
+func (l *ledger) fell(id uint32) {
+	if y, ok := l.yields[id]; ok {
+		y.dropped++
+		l.yields[id] = y
+	}
+}
+
+func (l *ledger) took(id uint32) {
+	if y, ok := l.yields[id]; ok {
+		y.picked++
+		l.yields[id] = y
+	}
+}
+
 // hunted books time the bot spent on ground id other than away from the hunt, and the exp it earned there.
 func (l *ledger) hunted(id uint32, took time.Duration, exp int64) {
 	rate, ok := l.promise[id]
@@ -74,16 +114,36 @@ func (l *ledger) hunted(id uint32, took time.Duration, exp int64) {
 	l.yields[id] = y
 }
 
-// kept books on ground id what the bot's stock changed by as it hunted there: the takings it picked up, and the
-// supplies it used up, less those it picked up.
+// kept books on ground id what the bot's stock changed by as it hunted there: the takings and the supplies it picked
+// up, and the supplies it used up.
 func (l *ledger) kept(id uint32, takings, supplies int64) {
 	y, ok := l.yields[id]
 	if !ok {
 		return
 	}
-	y.income += float64(takings)
-	y.spend -= float64(supplies)
+	y.income += float64(takings + max(supplies, 0))
+	y.spend += float64(max(-supplies, 0))
 	l.yields[id] = y
+}
+
+// bookDrop books a drop of the bot's own that it keeps as a kill leaves it and as the bot picks it up, before the drop
+// is gone from what the bot sees (Bot.Update). A drop that lay there as the bot came in fell at no kill of this stay.
+func (a *BotActor) bookDrop(pkt any) {
+	mine := func(d bot.Drop) bool { return d.Owner == a.b.CharID && a.keeps(d) }
+	switch p := pkt.(type) {
+	case *response.SpawnMeso:
+		if p.Animation == constant.DropItemAnimationTypeLooting && mine(bot.Drop{Meso: p.Count, Owner: p.OwnerID}) {
+			a.ledger.fell(a.b.Map)
+		}
+	case *response.SpawnItem:
+		if p.Animation == constant.DropItemAnimationTypeLooting && mine(bot.Drop{ItemID: p.ItemModel.GetID(), Owner: p.OwnerID}) {
+			a.ledger.fell(a.b.Map)
+		}
+	case *response.RemoveItem:
+		if d, ok := a.b.Drops[p.OID]; ok && p.CharacterId == a.b.CharID && mine(d) {
+			a.ledger.took(a.b.Map)
+		}
+	}
 }
 
 // pastime is what the bot spent the time from `at` on: in a hunt, the action of an attack, in the flight of a hit too
