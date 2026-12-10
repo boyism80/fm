@@ -97,22 +97,48 @@ func (a *BotActor) crowds(m *wz.Map, z zone) []*crowd {
 	return crowds
 }
 
+// refill is how a map brings back the mobs of its spawn points (the game's Map.TickMobSpawns): once an interval, the
+// field ticking each second, it puts
+// out a share of the mobs it lacks, one at most from a point, and none from a point whose mob died less than wait ago.
+type refill struct {
+	interval, wait, share float64
+}
+
+// refillOf is the refill of map m with the bot alone on it: a dead mob holds its point for 3.6 seconds or twice that
+// (MobSpawn.removed).
+func refillOf(m *wz.Map) refill {
+	return refill{interval: math.Max(m.MobSpawnInterval.Seconds(), 1), wait: 3.6 * 1.5 * m.MobRespawnDelayRate, share: 1 / float64(m.MobSpawnQuotaDivisor)}
+}
+
+// after is when n refills have come on average since a point's last mob died.
+func (r refill) after(n float64) float64 { return r.wait + n*r.interval }
+
+// rounds is how many refills fill a point that holds two again, or, where each brings a share of what lacks, all but.
+func (r refill) rounds() float64 { return math.Ceil(2 / r.share) }
+
+// held is how many of the full mobs of a point are back on average seconds after the last of them died.
+func (r refill) held(full, seconds float64) float64 {
+	lacks := full
+	for n := (seconds - r.wait) / r.interval; n > 0; n-- {
+		lacks -= min(n, 1) * min(1, lacks*r.share)
+	}
+	return full - lacks
+}
+
 // ceiling is the most exp and meso a second forecast can find on map id, within zone z of it (all of it for nil): every
-// mob the map keeps, killed each time the map refills them, which a lap that ends sooner waits for.
+// mob the map puts out, killed as it comes.
 func (a *BotActor) ceiling(id uint32, z zone) (exp, meso float64) {
 	m := a.wz.Maps[id]
 	if m == nil {
 		return 0, 0
 	}
-	interval := m.MobSpawnInterval.Seconds()
-	if interval <= 0 {
-		return math.Inf(1), math.Inf(1)
-	}
+	back := refillOf(m)
 	for _, c := range a.crowds(m, z) {
-		exp += c.full * float64(c.mob.EXP)
-		meso += c.full * c.meso
+		comes := min(1, c.full*back.share)
+		exp += comes * float64(c.mob.EXP)
+		meso += comes * c.meso
 	}
-	return exp / interval, meso / interval * a.ledger.share(id)
+	return exp / back.interval, meso / back.interval * a.ledger.share(id)
 }
 
 // knownSeconds is how many seconds of hunting a ground what the bot knew of it before weigh as much as: what it
@@ -199,8 +225,8 @@ func (a *BotActor) mobsYielded(id uint32) float64 {
 // crowd is dead, picks up their drops where they fell, then walks the route graph (ropes, jumps and floors) to the
 // nearest point with mobs left, and turns back to where it began after the crowd that leaves the lap earning most a
 // second. The walks go from spawn point to spawn point, as the place it strikes from lies on the floor beside its
-// point: they are the same at any price, so the next choice of ground finds them again (Bot.Walks). The map refills its
-// mobs once a spawn interval, so a lap that ends sooner waits for them. A spread map loses its time to the walks; a
+// point: they are the same at any price, so the next choice of ground finds them again (Bot.Walks). A lap finds the mobs
+// the map brought back since the last one (refill), so a short one finds few. A spread map loses its time to the walks; a
 // crowded one to nothing but the strikes. Blows land as they do on the hunt (huntExec.exposure): from each mob left
 // near the place the bot strikes from, its crowd's and the others', for as long as it stands there, and a hit throws it
 // into a flight and, where it comes down off its floor, costs the way back (Bot.Falls), so a crowd it kills in fewer
@@ -380,7 +406,7 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 		return best
 	}
 
-	interval := m.MobSpawnInterval.Seconds()
+	back := refillOf(m)
 	// The lap begins on the floor whose points keep the most exp, at its middle point: a hunter settles where the mobs
 	// are thickest and goes farther only while that pays.
 	floors := make(map[*lane]float64)
@@ -397,41 +423,31 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 	}
 	slices.SortFunc(rich, func(p, q *crowd) int { return int(p.pos.X) - int(q.pos.X) })
 	first := rich[len(rich)/2]
-	// lap plays a lap of the map: what forecast gives, the exp a second it earns with nothing priced, and the seconds
-	// the lap lasts. The lap goes from crowd to nearest crowd and turns back to where it began after the crowd that
-	// earns it most a second: a short lap waits out the refill of the crowds it killed, a long one walks to crowds that
-	// take more than they give. A map that brings back only a share of the mobs it lacks each interval
-	// (Map.TickMobSpawns) holds on a lap what came back of its crowds since the last lap emptied them: the longer the
-	// lap, the fuller it finds them, and a lap over crowds that full takes its walks and a share of its strikes.
-	div := float64(m.MobSpawnQuotaDivisor)
-	// closed is the lap that turns back after the crowds it struck so far: the exp, meso, the priced and the plain
-	// seconds of their strikes, the HP and MP they spend, and the walks.
-	closed := func(exp, meso, took, stood, hpUsed, mpUsed, ammo, walked, targets float64) lapped {
-		share := 1.0
-		if div > 1 {
-			for range 20 {
-				share = 1 - math.Pow(1-1/div, math.Max(share*stood+walked, interval)/interval)
-			}
-		}
-		seconds := math.Max(share*stood+walked, interval)
-		spent := math.Max(share*took+walked, interval)
-		l := lapped{rate: share * exp / spent, pace: share * exp / seconds, targets: targets, hpUse: share * hpUsed / seconds,
-			mpUse: share * mpUsed / seconds, ammo: share * ammo / seconds, income: share * meso / seconds, seconds: seconds}
+	// closed is a lap that comes round every so many seconds: what forecast gives, and the exp a second it earns with
+	// nothing priced, from the exp, meso, the priced and the plain seconds of its strikes, the HP, MP and projectiles they
+	// spend, and its walks. A lap that ends sooner waits.
+	closed := func(every, exp, meso, took, stood, hpUsed, mpUsed, ammo, walked, targets float64) lapped {
+		seconds := math.Max(stood+walked, every)
+		l := lapped{rate: exp / (seconds + took - stood), pace: exp / seconds, targets: targets, hpUse: hpUsed / seconds,
+			mpUse: mpUsed / seconds, ammo: ammo / seconds, income: meso / seconds, seconds: seconds}
 		if exp > 0 {
 			l.hpPrice = hpUsed * hpTime / exp
 		}
 		return l
 	}
-	lap := func() lapped {
+	// lap plays the lap of the map that comes round every so many seconds, over what its crowds hold by then: from crowd
+	// to nearest crowd, and back to where it began after the crowd that earns it most a second. One that has gone on past
+	// longest is better played as a lap that long, over fuller crowds.
+	lap := func(every, longest float64) lapped {
 		for _, c := range crowds {
-			c.alive = c.full
+			c.alive = back.held(c.full, every)
 		}
 		var best lapped
 		var exp, meso, took, stood, walked, hpUsed, mpUsed, ammo, kills float64
 		struck := 0
 		next := first
 		var start, at types.Point[int16]
-		for next != nil {
+		for next != nil && stood+walked < longest {
 			e := engage(next)
 			at = next.pos
 			if len(e.killed) == 0 {
@@ -475,11 +491,11 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 				loot = slices.Delete(loot, i, i+1)
 			}
 			if kills > 0 {
-				back := 0.0
+				home := 0.0
 				if t, ok := walk(at, start); ok {
-					back = t.Seconds()
+					home = t.Seconds()
 				}
-				if l := closed(exp, meso, took, stood, hpUsed, mpUsed, ammo, walked+back, kills/float64(struck)); l.rate > best.rate {
+				if l := closed(every, exp, meso, took, stood, hpUsed, mpUsed, ammo, walked+home, kills/float64(struck)); l.rate > best.rate {
 					best = l
 				}
 			}
@@ -497,5 +513,16 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 		}
 		return best
 	}
-	return lap()
+	// The longer the lap, the fuller it finds its crowds: it is tried at each half of the intervals that fill them.
+	var best lapped
+	for n := 0.5; n <= back.rounds(); n += 0.5 {
+		longest := back.after(n + 0.5)
+		if n == back.rounds() {
+			longest = math.Inf(1)
+		}
+		if l := lap(back.after(n), longest); l.rate > best.rate {
+			best = l
+		}
+	}
+	return best
 }
