@@ -52,7 +52,6 @@ field.act = function(s)
     return {
         kind = "hunt",
         map = g.map,
-        skills = skills.attacks(s, g),
         mp_time = g.mp_time,
         hp_time = g.hp_time,
         ["until"] = limits,

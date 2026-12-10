@@ -36,7 +36,7 @@ function bag.band(s, stat, danger)
     if stat == "mp" then
         band = { low = 0.3, high = 1 }
         max = s.max_mp
-        danger = (danger or s.danger_mp) + skills.dearest(s)
+        danger = (danger or s.danger_mp) + s.dearest_mp
     else
         local berserk = s.skills[skills.BERSERK] ~= nil and skill(skills.BERSERK) or nil
         if berserk ~= nil and berserk.x > 0 then

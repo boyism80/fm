@@ -31,12 +31,9 @@ type ground struct {
 	minLevel int
 	maxLevel int
 	spawns   int
-	undead   float64
 	accuracy int
 	exp      float64
 	hp       float64
-	weak     map[string]float64
-	immune   map[string]float64
 	decHP    int
 	// mobs are every mob the map spawns, the bosses and the timed ones it does not hunt as well: each strikes the bot
 	// there.
@@ -433,7 +430,7 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 	if !ok {
 		return ground{}, false
 	}
-	g := ground{mapID: m.ID, town: town, minLevel: 999, weak: map[string]float64{}, immune: map[string]float64{}, decHP: m.DecHP, mobs: map[uint32]int{}}
+	g := ground{mapID: m.ID, town: town, minLevel: 999, decHP: m.DecHP, mobs: map[uint32]int{}}
 	for _, sp := range m.MobSpawns {
 		mob := w.wz.Monsters[sp.ID]
 		if mob == nil {
@@ -449,30 +446,13 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 		g.exp += float64(mob.EXP)
 		g.hp += float64(mob.MaxHP)
 		g.accuracy = max(g.accuracy, mob.ACC)
-		if mob.Undead {
-			g.undead++
-		}
-		for elem, kind := range mob.ElemResist {
-			switch kind {
-			case 3:
-				g.weak[elem]++
-			case 1, 2:
-				g.immune[elem]++
-			}
-		}
 	}
 	if g.spawns < 4 {
 		return ground{}, false
 	}
 	n := float64(g.spawns)
-	g.level, g.exp, g.hp, g.undead = g.level/n, g.exp/n, g.hp/n, g.undead/n
+	g.level, g.exp, g.hp = g.level/n, g.exp/n, g.hp/n
 	g.room = m.MobLimit
-	for elem := range g.weak {
-		g.weak[elem] /= n
-	}
-	for elem := range g.immune {
-		g.immune[elem] /= n
-	}
 	// A ground is there for a bot of any level: every gate is open.
 	if !w.reachable(town, len(w.bars))[m.ID] {
 		return ground{}, false

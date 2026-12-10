@@ -164,7 +164,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			row.RawSetString("min_level", lua.LNumber(g.minLevel))
 			row.RawSetString("max_level", lua.LNumber(g.maxLevel))
 			row.RawSetString("spawns", lua.LNumber(g.spawns))
-			row.RawSetString("undead", lua.LNumber(g.undead))
 			row.RawSetString("hit", lua.LNumber(hit))
 			row.RawSetString("mp_hit", lua.LNumber(mpHit))
 			row.RawSetString("room", lua.LNumber(g.room))
@@ -173,8 +172,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			row.RawSetString("exp", lua.LNumber(g.exp))
 			row.RawSetString("hp", lua.LNumber(g.hp))
 			row.RawSetString("dec_hp", lua.LNumber(g.decHP))
-			row.RawSetString("weak", ratios(L, g.weak))
-			row.RawSetString("immune", ratios(L, g.immune))
 			t.Append(row)
 		}
 		L.Push(t)
@@ -373,14 +370,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return nil, err
 	}
 	return L, nil
-}
-
-func ratios(L *lua.LState, m map[string]float64) *lua.LTable {
-	t := L.NewTable()
-	for k, v := range m {
-		t.RawSetString(k, lua.LNumber(v))
-	}
-	return t
 }
 
 func itemTable(L *lua.LState, resources *wz.Resources, id uint32) lua.LValue {
@@ -673,13 +662,6 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 	if seconds := num("seconds"); seconds > 0 {
 		act.Till = now.Add(time.Duration(seconds * float64(time.Second)))
 	}
-	if list, ok := t.RawGetString("skills").(*lua.LTable); ok {
-		list.ForEach(func(_, v lua.LValue) {
-			if c, ok := v.(*lua.LTable); ok {
-				act.Skills = append(act.Skills, attackChoice{ID: uint32(lua.LVAsNumber(c.RawGetString("id")))})
-			}
-		})
-	}
 	if until, ok := t.RawGetString("until").(*lua.LTable); ok {
 		until.ForEach(func(k, v lua.LValue) { act.Until[k.String()] = float64(lua.LVAsNumber(v)) })
 	}
@@ -704,6 +686,7 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "danger_mp", mp)
 	set(s, "mp", float64(b.MP))
 	set(s, "max_mp", float64(b.MaxMP))
+	set(s, "dearest_mp", float64(a.dearest()))
 	set(s, "level", float64(b.Level))
 	set(s, "meso", float64(b.Meso))
 	set(s, "wealth", float64(a.ledger.takings+a.ledger.supplies))

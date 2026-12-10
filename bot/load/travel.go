@@ -27,8 +27,6 @@ func (e *travelExec) tick(a *BotActor) status {
 		if step == nil {
 			return failWith("STUCK")
 		}
-		// The steps of the way strike with the order's attacks.
-		step.Skills = e.order.Skills
 		e.step, e.exec = step, step.executor(a)
 		a.started(via, false, step, nil)
 	}

@@ -20,9 +20,9 @@ const reviewCasts = 100
 func (e *huntExec) review(a *BotActor, me types.Point[int16], skill uint32) {
 	s := a.stats()
 	var usable []uint32
-	for _, choice := range e.attacks() {
-		if a.swings(choice.ID, int(a.b.MaxMP), false) {
-			usable = append(usable, choice.ID)
+	for _, skill := range a.attacks() {
+		if a.swings(skill, int(a.b.MaxMP), false) {
+			usable = append(usable, skill)
 		}
 	}
 	var plans []string

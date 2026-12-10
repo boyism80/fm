@@ -42,7 +42,6 @@ type Action struct {
 	Item   uint32
 	Count  int
 	Skill  uint32
-	Skills []attackChoice
 	// MPTime and HPTime are the seconds of hunting one MP and one HP cost the bot, the prices the brain puts on what its
 	// spells spend and what the mobs' blows take.
 	MPTime float64
@@ -71,9 +70,9 @@ func (act *Action) anytime() bool {
 func (act *Action) executor(a *BotActor) executor {
 	switch act.Kind {
 	case "move":
-		return newMoveExec(a, act.Pos, a.passing(act.Skills))
+		return newMoveExec(a, act.Pos, a.passing())
 	case "portal":
-		return newPortalExec(a, act.Portal, a.passing(act.Skills))
+		return newPortalExec(a, act.Portal, a.passing())
 	case "hunt":
 		return newHuntExec(a, act)
 	case "use":
@@ -140,8 +139,3 @@ func (e *holdExec) tick(a *BotActor) status {
 
 func (e *holdExec) receive(*BotActor, any) {}
 func (e *holdExec) stop(*BotActor)         {}
-
-// attackChoice is an attack skill the brain lets the hunt use; the hunt weighs it by the damage it does.
-type attackChoice struct {
-	ID uint32
-}

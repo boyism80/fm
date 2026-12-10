@@ -44,6 +44,9 @@ type BotActor struct {
 	b *bot.Bot
 	// measured are the stats since the last packet (stats).
 	measured *charStats
+	// ranked are the attacks of rankedOn since then (attacks).
+	ranked   []uint32
+	rankedOn uint32
 	wz       *wz.Resources
 	profile  config.BotProfile
 	brain    *Brain
@@ -235,7 +238,7 @@ func (a *BotActor) receive(msg *packetReceived) {
 	level, exp := a.b.Level, a.b.EXP
 	a.bookDrop(pkt)
 	a.b.Update(pkt)
-	a.measured = nil
+	a.measured, a.ranked = nil, nil
 	a.earned(pkt, level, exp)
 	switch p := pkt.(type) {
 	case *response.UpdateSelfBuff:

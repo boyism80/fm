@@ -30,7 +30,7 @@ func (e *huntExec) choose(a *BotActor) strikeChoice {
 // an attack plays), and one in the air does not, as the character flies on as it jumped; both spend MP.
 func (e *huntExec) aim(a *BotActor) strikeChoice {
 	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, mp int) (uint32, uint8, []uint32) {
-		o := e.pick(a, me, e.walkAttacks(), []bool{left}, air, hit, mp)
+		o := e.pick(a, me, e.walkAttacks(a), []bool{left}, air, hit, mp)
 		cost := o.took
 		if air {
 			cost -= o.hold
@@ -44,29 +44,21 @@ func (e *huntExec) aim(a *BotActor) strikeChoice {
 
 // walkAttacks are the hunt's attacks a walk makes on its way: all but the keydown ones, which hold the character
 // where it stands, and the ambushes, which go out as a skill use and not as an attack the walk puts among its moves.
-func (e *huntExec) walkAttacks() []attackChoice {
-	var list []attackChoice
-	for _, choice := range e.attacks() {
-		if t := traitOf(choice.ID); t.hold == 0 && !t.ambush {
-			list = append(list, choice)
+func (e *huntExec) walkAttacks(a *BotActor) []uint32 {
+	var list []uint32
+	for _, skill := range a.attacks() {
+		if t := traitOf(skill); t.hold == 0 && !t.ambush {
+			list = append(list, skill)
 		}
 	}
 	return list
-}
-
-// first is the brain's first attack of the hunt, the one it closes in to use.
-func (e *huntExec) first() uint32 {
-	if len(e.act.Skills) == 0 {
-		return 0
-	}
-	return e.act.Skills[0].ID
 }
 
 // leap jumps at a mob near the bot, on its floor or on one above, and strikes it in the air, so the bot closes in
 // and attacks in one move where its attack is one the client makes in the air; a mob above may be in reach of a jump
 // straight up when the jump toward it is not. It reports false where no such jump reaches it.
 func (e *huntExec) leap(a *BotActor, me, mob types.Point[int16]) bool {
-	if a.b.Foothold <= 0 || !a.airStrike(e.first()) || mob.Y > me.Y+sameFloor || absDiff(mob.X, me.X) > leapGap {
+	if a.b.Foothold <= 0 || !a.airStrike(a.attacks()[0]) || mob.Y > me.Y+sameFloor || absDiff(mob.X, me.X) > leapGap {
 		return false
 	}
 	dir := 1
@@ -84,7 +76,7 @@ func (e *huntExec) leap(a *BotActor, me, mob types.Point[int16]) bool {
 // knock off its floor jumps over it, so a hit pushes it back onto the floor instead. It reports false where it does
 // neither.
 func (e *huntExec) kite(a *BotActor, me types.Point[int16]) bool {
-	skill := e.first()
+	skill := a.attacks()[0]
 	if a.b.Foothold <= 0 || !a.airStrike(skill) {
 		return false
 	}
@@ -129,7 +121,7 @@ func (e *huntExec) kite(a *BotActor, me types.Point[int16]) bool {
 // first attack ends: a mob the bot's shot outreaches, so the bot can stand off it and shoot on. A shot that reaches no
 // farther than the mob is no reason to back off it.
 func (e *huntExec) closing(a *BotActor, me types.Point[int16]) (types.Point[int16], bool) {
-	skill := e.first()
+	skill := a.attacks()[0]
 	s := a.stats()
 	area, ok := a.meanArea(skill, s, types.Point[int16]{}, false)
 	if !ok {
@@ -173,7 +165,7 @@ func (e *huntExec) closing(a *BotActor, me types.Point[int16]) (types.Point[int1
 // evade gets the bot to a secure point while it strikes, as a player does from a spot where a hit would throw it off
 // its floor: a jump either way that shoots ahead or back at what it finds, or a teleport.
 func (e *huntExec) evade(a *BotActor, me types.Point[int16]) bool {
-	if a.b.Foothold > 0 && a.airStrike(e.first()) {
+	if a.b.Foothold > 0 && a.airStrike(a.attacks()[0]) {
 		for _, dir := range []int{-1, 1} {
 			for _, turn := range []bool{false, true} {
 				if e.jump(a, me, newLeap(a, dir, turn, e.aim(a)), true) {

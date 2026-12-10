@@ -291,17 +291,13 @@ func (s *striker) sent(pkt bot.Outbound) {
 // passing is what a walk on the way strikes: a mob in front that the attack kills at one blow, so the bot walks on
 // without the mob knocking it back, with the attack of the least MP that does; a mob that would hold it longer it
 // leaves alone.
-func (a *BotActor) passing(skills []attackChoice) strikeChoice {
-	if len(skills) == 0 {
-		return nil
-	}
+func (a *BotActor) passing() strikeChoice {
 	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, mp int) (uint32, uint8, []uint32) {
 		s := a.stats()
 		var bestSkill uint32
 		var bestAction uint8
 		var best []uint32
-		for _, choice := range skills {
-			skill := choice.ID
+		for _, skill := range a.attacks() {
 			if traitOf(skill).hold > 0 || skill == healSkill || !a.swings(skill, mp, air) {
 				continue
 			}

@@ -136,7 +136,7 @@ func (e *huntExec) tick(a *BotActor) status {
 		return e.pickUp(a, dropID, drop)
 	}
 	facing := a.b.Stance%2 != 0
-	if o := e.pick(a, me, e.attacks(), []bool{facing, !facing}, false, nil, a.spare()); len(o.targets) > 0 {
+	if o := e.pick(a, me, a.attacks(), []bool{facing, !facing}, false, nil, a.spare()); len(o.targets) > 0 {
 		// The character holds still while it swings. Where a hit that lands meanwhile throws it off its floor, it gets
 		// to a secure point striking on the way, a jump that shoots or a teleport, where it has one; else the swing
 		// here is worth what it is with the climb back counted, against a better spot.
@@ -471,12 +471,59 @@ func (a *BotActor) swingBox(action uint8, me types.Point[int16], left bool) (typ
 	return types.Rect[int32]{Left: x - box.Right, Top: y + box.Top, Right: x - box.Left, Bottom: y + box.Bottom}, true
 }
 
-// attacks is the brain's list of attacks for the hunt, or the basic attack where it gives none.
-func (e *huntExec) attacks() []attackChoice {
-	if len(e.act.Skills) == 0 {
-		return []attackChoice{{}}
+// attacks are the attacks the bot makes on its map, the basic one among them, the one worth most a second first: the
+// exp of the HP each takes of a full crowd of the map's mobs, each kind by its share of them. An attack the mobs are
+// immune to, or Heal among the living, comes last, as it is worth nothing there. They are ranked once between two
+// packets, as the stats are.
+func (a *BotActor) attacks() []uint32 {
+	if a.ranked != nil && a.rankedOn == a.b.Map {
+		return a.ranked
 	}
-	return e.act.Skills
+	list := []uint32{0}
+	for skill, level := range a.b.Skills {
+		if level > 0 && (skill == healSkill || a.strikes(skill)) {
+			list = append(list, skill)
+		}
+	}
+	mobs := make(map[*wz.Mob]int)
+	if m := a.wz.Maps[a.b.Map]; m != nil {
+		for _, sp := range m.MobSpawns {
+			if mob := a.wz.Monsters[sp.ID]; mob != nil && !mob.Boss && !mob.Invincible {
+				mobs[mob]++
+			}
+		}
+	}
+	s := a.stats()
+	worth := make(map[uint32]float64, len(list))
+	for _, skill := range list {
+		n := a.mobCount(skill)
+		for mob, count := range mobs {
+			if skill == healSkill && !mob.Undead {
+				continue
+			}
+			hp := math.Max(float64(mob.MaxHP), 1)
+			for i := range n {
+				worth[skill] += float64(count) * s.worth(a, foe{Mob: mob}, skill, i, n, hp) / hp * float64(mob.EXP)
+			}
+		}
+		worth[skill] /= (strikeTime(skill, a.meanDelay(skill, s)) + a.selfStun(skill)).Seconds()
+	}
+	slices.SortFunc(list, func(p, q uint32) int {
+		return cmp.Or(cmp.Compare(worth[q], worth[p]), cmp.Compare(q, p))
+	})
+	a.ranked, a.rankedOn = list, a.b.Map
+	return list
+}
+
+// dearest is the most MP an attack of the bot takes, of those its MP ever pays for.
+func (a *BotActor) dearest() int {
+	most := 0
+	for _, skill := range a.attacks() {
+		if cost := a.mpCost(skill); cost <= int(a.b.MaxMP) {
+			most = max(most, cost)
+		}
+	}
+	return most
 }
 
 // finalAttack makes the Final Attack rolled after the last skill: the client attacks once more with it, the way the
@@ -486,7 +533,7 @@ func (e *huntExec) finalAttack(a *BotActor) status {
 	e.final = 0
 	me, _ := a.b.Position(a.wz)
 	left := a.b.Stance%2 != 0
-	o := e.pick(a, me, []attackChoice{{ID: skill}}, []bool{left}, false, nil, int(a.b.MP))
+	o := e.pick(a, me, []uint32{skill}, []bool{left}, false, nil, int(a.b.MP))
 	action, targets := o.action, o.targets
 	// The client attacks even where it finds no mob, a swing or a shot at the air (UserLocal_TryNormalAttack
 	// 0x7A8060, UserLocal_TryShootAttack 0x7AA697), and counts it in place as it counts a swing that hits nothing
@@ -521,13 +568,13 @@ type attackOption struct {
 	hold    float64
 }
 
-// pick chooses the attack of the brain's list the bot can use now that is worth most a second on the mobs it would
+// pick chooses the attack of skills the bot can use now that is worth most a second on the mobs it would
 // hit: the exp of the HP it takes of them over its action and its MP at the brain's price. A crowd attack on one mob
-// is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the brain's
-// order go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
+// is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the
+// order of skills go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
 // worth spending (combo.spends). Weighing an attack by the kills it brings, as the forecast weighs a crowd, cast
 // Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
-func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []attackChoice, faces []bool, air bool, hit map[uint32]bool, mp int) attackOption {
+func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []uint32, faces []bool, air bool, hit map[uint32]bool, mp int) attackOption {
 	// The client makes no attack while the character holds a rope or ladder (UserLocal_TryNormalAttack 0x7A792A,
 	// TryShootAttack and TryMagicAttack read the same VecCtrl+0x11C).
 	if a.b.OnRope() {
@@ -535,8 +582,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []attackChoic
 	}
 	s := a.stats()
 	var main, finisher attackOption
-	for _, choice := range skills {
-		skill := choice.ID
+	for _, skill := range skills {
 		if !a.swings(skill, mp, air) {
 			continue
 		}
@@ -986,7 +1032,7 @@ func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip m
 	m := a.wz.Maps[a.b.Map]
 	s := a.stats()
 	spare := a.spare()
-	attacks := e.attacks()
+	attacks := a.attacks()
 	var best spotChoice
 	found := false
 	seen := make(map[types.Point[int16]]bool)
@@ -997,12 +1043,12 @@ func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip m
 			continue
 		}
 		body := model.BodyAt(mob.Position, mob.Stance%2 != 0)
-		for _, choice := range attacks {
-			if !a.swings(choice.ID, spare, false) {
+		for _, skill := range attacks {
+			if !a.swings(skill, spare, false) {
 				continue
 			}
 			for _, left := range []bool{false, true} {
-				area, ok := a.meanArea(choice.ID, s, types.Point[int16]{}, left)
+				area, ok := a.meanArea(skill, s, types.Point[int16]{}, left)
 				if !ok {
 					continue
 				}
@@ -1105,7 +1151,7 @@ func (e *huntExec) finishes(a *BotActor, me types.Point[int16], o attackOption, 
 			return false
 		}
 	}
-	return len(e.pick(a, me, e.attacks(), []bool{false, true}, false, targets, a.spare()).targets) == 0
+	return len(e.pick(a, me, a.attacks(), []bool{false, true}, false, targets, a.spare()).targets) == 0
 }
 
 // leads reports whether the walk under way still leads to a point worth more a second than rate, striking from there
@@ -1117,7 +1163,7 @@ func (e *huntExec) leads(a *BotActor, rate float64) bool {
 	if e.walk == nil || !e.walk.moving(a) {
 		return false
 	}
-	o := e.pick(a, e.walkGoal, e.attacks(), []bool{false, true}, false, nil, a.spare())
+	o := e.pick(a, e.walkGoal, a.attacks(), []bool{false, true}, false, nil, a.spare())
 	if len(o.targets) == 0 {
 		return false
 	}
@@ -1166,7 +1212,7 @@ func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point
 
 // reach is how far in front of the bot it stands from a mob to hit it with the first attack.
 func (e *huntExec) reach(a *BotActor) int16 {
-	skill := e.first()
+	skill := a.attacks()[0]
 	area, _ := a.meanArea(skill, a.stats(), types.Point[int16]{}, false)
 	return int16(float64(area.box.Right) * 0.6)
 }
