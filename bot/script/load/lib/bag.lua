@@ -20,6 +20,10 @@ bag.FULL = 3600
 -- The drinks of HP and of MP the bot keeps to get back to town on (needs_town).
 bag.RESERVE = 2
 
+-- The least the bot hunts on with of what its weapon fires, and of free etc and equipment slots: below either it goes
+-- back to town (needs_town), and its hunt stops (limits).
+local SHOTS, SLOTS = 50, 2
+
 -- The band of its HP or MP the bot keeps to, as shares of the most: it drinks below low, and a drink fills it toward
 -- high. Half its HP, or Berserk's: Berserk adds its damage only while HP is at most x percent, so a bot that has it
 -- fights under that and drinks only back up to it; a third of its MP. In a map whose mobs' hardest blow takes more of
@@ -55,7 +59,8 @@ function bag.missing(s, stat)
     return (stat == "hp" and s.max_hp or s.max_mp) * (band.high - band.low)
 end
 
--- What drinking a potion `it` gives back of `stat` with `missing` of it missing, what is at the drink line unless told.
+-- What drinking a potion `it` gives back of `stat` with `missing` of it missing, what a drink finds missing (bag.missing)
+-- unless told.
 function bag.gain(s, it, stat, missing)
     local max = stat == "hp" and s.max_hp or s.max_mp
     local gain = it[stat] + it[stat .. "_rate"] * max / 100
@@ -83,7 +88,7 @@ function bag.potions(s, stat, missing)
     return list
 end
 
--- The potions the shops of town sell for HP or MP (stat): what each fills, drunk at the drink line, its price, and
+-- The potions the shops of town sell for HP or MP (stat): what each fills of a drink, its price, and
 -- that price a point (`per`).
 function bag.sold(s, town, stat)
     local list = {}
@@ -119,7 +124,7 @@ function bag.outlay(s)
     return bag.SPEND * (bag.supply_worth(s) + s.meso)
 end
 
--- What the potions the bot carries for HP or MP fill, drunk at the drink line.
+-- What the potions the bot carries for HP or MP fill, a drink at a time.
 function bag.held(s, stat)
     local total = 0
     for _, p in ipairs(bag.potions(s, stat)) do
@@ -128,7 +133,7 @@ function bag.held(s, stat)
     return total
 end
 
--- How many drinks the potions the bot carries for HP or MP make: each drink fills what is missing at the drink line,
+-- How many drinks the potions the bot carries for HP or MP make: each drink fills what it finds missing,
 -- so a bot with more HP needs more of the same potion for one.
 function bag.drinks(s, stat)
     return bag.held(s, stat) / bag.missing(s, stat)
@@ -141,6 +146,17 @@ end
 -- Whether item `id` is what the bot's weapon fires (s.ammo).
 function bag.fires(s, id)
     return s.ammo ~= nil and math.floor(id / s.ammo.of) == s.ammo.kind
+end
+
+-- What Go's hunt asks the brain again below: the drink lines of HP and, while the bot has a drink of it, of MP, and what
+-- sends the bot back to town.
+function bag.limits(s)
+    return {
+        hp = bag.band(s, "hp").low,
+        mp = bag.drinks(s, "mp") > 0 and bag.band(s, "mp").low or nil,
+        projectiles = bag.needs_projectiles(s) and SHOTS or nil,
+        free_slots = SLOTS,
+    }
 end
 
 -- Why the bot must go back to town, or nil when it carries enough. It carries drinks for every pool a blow takes:
@@ -156,10 +172,10 @@ function bag.needs_town(s, affords)
             return stat .. "_potions"
         end
     end
-    if bag.needs_projectiles(s) and s.projectiles < 50 then
+    if bag.needs_projectiles(s) and s.projectiles < SHOTS then
         return "projectiles"
     end
-    if s.free_etc < 2 or s.free_equip < 2 or s.free_use < 1 then
+    if s.free_etc < SLOTS or s.free_equip < SLOTS or s.free_use < 1 then
         return "full"
     end
     return nil

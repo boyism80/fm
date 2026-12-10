@@ -30,19 +30,12 @@ field.act = function(s)
         log("ground " .. g.map .. " empty")
     end
     memory.start_trip(s)
-    local limits = { hp = bag.band(s, "hp").low, free_slots = 2 }
-    if bag.drinks(s, "mp") > 0 then
-        limits.mp = bag.band(s, "mp").low
-    end
-    if bag.needs_projectiles(s) then
-        limits.projectiles = 50
-    end
     return {
         kind = "hunt",
         map = g.map,
         mp_time = g.mp_time,
         hp_time = g.hp_time,
-        ["until"] = limits,
+        ["until"] = bag.limits(s),
     }, "hunt"
 end
 

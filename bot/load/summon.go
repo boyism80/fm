@@ -1,6 +1,7 @@
 package load
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/boyism80/fm/maple/constant"
@@ -26,13 +27,9 @@ type summon struct {
 // summonGap is how far a following summon lags behind before the client moves it after its owner.
 const summonGap = 60
 
-// summonInterval is how long a summon waits between attacks (Summon_AttackInterval 0x639B10): 3 s, 1.5 s for
-// Gaviota and the Support Octopus.
+// summonInterval is how long a summon waits between attacks (Summon_AttackInterval 0x639B10).
 func summonInterval(skill uint32) time.Duration {
-	if skill == 5220002 || skill == 5211002 {
-		return 1500 * time.Millisecond
-	}
-	return 3 * time.Second
+	return cmp.Or(traitOf(skill).every, 3*time.Second)
 }
 
 // receiveSummon keeps the bot's own summons as the server spawns and removes them; a warp leaves them behind.

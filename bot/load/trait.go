@@ -69,6 +69,8 @@ type trait struct {
 	// (Summon_TryAttack 0x6685B1); every other strikes the mob nearest its owner that it reaches, and a splash one the mobs
 	// in its attack box around that as well (Summon_TryAttack 0x66878A).
 	sweep, splash bool
+	// every is how long a summon waits between attacks, for one that waits less than most (summonInterval).
+	every time.Duration
 	// gives is what the skill's script does for the character beyond its data.
 	gives gift
 	// advanced is the skill that raises the orbs of a Combo Attack (combo).
@@ -257,18 +259,19 @@ var traits = map[constant.SkillID]*trait{
 	constant.SkillBattleshipTorpedo: {shot: true},
 	constant.SkillHypnotize:         {ownRange: true},
 
-	constant.SkillElquines:    {sweep: true},
-	constant.SkillIfrit:       {sweep: true},
-	constant.SkillBahamut:     {sweep: true},
-	constant.SkillIfritCygnus: {sweep: true},
-	constant.SkillPhoenix:     {splash: true},
-	constant.SkillFreezer:     {splash: true},
-	constant.SkillGaviota:     {splash: true},
-	constant.SkillLightning:   {splash: true},
-	constant.SkillSoul:        {splash: true},
-	constant.SkillFlame:       {splash: true},
-	constant.SkillStorm:       {splash: true},
-	constant.SkillDarkness:    {splash: true},
+	constant.SkillElquines:          {sweep: true},
+	constant.SkillIfrit:             {sweep: true},
+	constant.SkillBahamut:           {sweep: true},
+	constant.SkillIfritCygnus:       {sweep: true},
+	constant.SkillPhoenix:           {splash: true},
+	constant.SkillFreezer:           {splash: true},
+	constant.SkillGaviota:           {splash: true, every: 1500 * time.Millisecond},
+	constant.SkillWrathOfTheOctopus: {every: 1500 * time.Millisecond},
+	constant.SkillLightning:         {splash: true},
+	constant.SkillSoul:              {splash: true},
+	constant.SkillFlame:             {splash: true},
+	constant.SkillStorm:             {splash: true},
+	constant.SkillDarkness:          {splash: true},
 }
 
 // plain is the trait of a skill its data says all of.

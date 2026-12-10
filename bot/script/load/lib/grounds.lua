@@ -106,11 +106,11 @@ end
 
 -- What a second on ground g earns the bot before its yield, at what its potions cost it there (travel.drink): the exp
 -- (g.exp), the meso it picks up (g.picks) and the meso it spends on potions, stars, bullets and arrows (g.spend), with
--- the HP and MP it uses and how many mobs a crowd there holds. The potions are drunk at the line the ground's hardest blow sets, so the nearer
--- that blow comes to all the bot's HP, the less a drink there fills and the more a point costs; a ground whose town
--- sells no potion for HP or MP earns nothing. Go plays the hunt at the meso of the potions priced in seconds, as the
--- hunt picks its attacks; the exp is what is left of it with that meso paid in meso (value). What the bot found it
--- spends there counts by as much as it knows of it (yielded): the forecast does not see all a hunt meets.
+-- the HP and MP it uses and how many mobs a crowd there holds. The potions are drunk at the line the ground's hardest
+-- blow sets, so the nearer that blow comes to all the bot's HP, the less a drink there fills and the more a point costs;
+-- a ground whose town sells no potion for HP or MP earns nothing. Go plays the hunt at the meso of the potions priced in
+-- seconds, as the hunt picks its attacks; the exp is what is left of it with that meso paid in meso (value). What the
+-- bot found it spends there counts by as much as it knows of it (yielded): the forecast does not see all a hunt meets.
 local function forecast_ground(s, g)
     local there = setmetatable({ danger = g.hit, danger_mp = g.mp_hit }, { __index = s })
     g.exp, g.picks, g.spend, g.targets, g.hp_use, g.mp_use = 0, 0, 0, 0, 0, 0

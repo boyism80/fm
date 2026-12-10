@@ -12,18 +12,11 @@ import (
 )
 
 const (
-	// leapGap is how far off a mob on the bot's floor may stand for the bot to jump at it and strike in the air.
-	leapGap = 250
 	// kiteGap is how close a mob comes before the bot gets away from it while it attacks.
 	kiteGap = 70
 	// sameFloor is how far up or down a mob may stand and still count as on the bot's floor.
 	sameFloor = 40
 )
-
-// choose is what a walk of the hunt strikes on its way: whatever pick finds in front of the bot.
-func (e *huntExec) choose(a *BotActor) strikeChoice {
-	return e.aim(a)
-}
 
 // aim is what pick finds in front of the bot, facing the way it faces, where it earns at the bot's pace what it costs
 // the walk: a strike on the floor holds the walk for its action (VecCtrlUser_ReadInput 0x809EF5 reads no input while
@@ -58,7 +51,7 @@ func (e *huntExec) walkAttacks(a *BotActor) []uint32 {
 // and attacks in one move where its attack is one the client makes in the air; a mob above may be in reach of a jump
 // straight up when the jump toward it is not. It reports false where no such jump reaches it.
 func (e *huntExec) leap(a *BotActor, me, mob types.Point[int16]) bool {
-	if a.b.Foothold <= 0 || !a.airStrike(a.attacks()[0]) || mob.Y > me.Y+sameFloor || absDiff(mob.X, me.X) > leapGap {
+	if a.b.Foothold <= 0 || !a.airStrike(a.attacks()[0]) || mob.Y > me.Y+sameFloor {
 		return false
 	}
 	dir := 1
@@ -177,19 +170,29 @@ func (e *huntExec) evade(a *BotActor, me types.Point[int16]) bool {
 	return e.blink(a, me, 0)
 }
 
-// jump starts the leap planned when it lands in the zone, no lower than the floor it leaves and secure, meets no hit
-// on its way, and where strike is asked, strikes on the way.
+// jump starts the leap planned where it lands well (lands), meets no hit on its way, and where strike is asked, strikes
+// on the way.
 func (e *huntExec) jump(a *BotActor, me types.Point[int16], leap *moveExec, strike bool) bool {
-	if !leap.prepare(a) || !e.inZone(a, leap.end) || leap.end.Y > me.Y+sameFloor || !e.secure(a, leap.end) || strike && leap.struck() == 0 || !a.body.clears(leap.packets) {
+	if !e.lands(a, me, leap) || strike && leap.struck() == 0 || !a.body.clears(leap.packets) {
 		return false
 	}
+	a.metrics.add(&a.metrics.Leaps, 1)
+	e.takeOff(a, leap)
+	return true
+}
+
+// lands reports whether the leap or teleport planned ends in the zone, no lower than the floor it leaves and secure.
+func (e *huntExec) lands(a *BotActor, me types.Point[int16], move *moveExec) bool {
+	return move.prepare(a) && e.inZone(a, move.end) && move.end.Y <= me.Y+sameFloor && e.secure(a, move.end)
+}
+
+// takeOff makes the leap or teleport planned in place of the walk under way.
+func (e *huntExec) takeOff(a *BotActor, move *moveExec) {
 	if e.walk != nil {
 		e.walk.stop(a)
 	}
-	e.walk, e.walkGoal = leap, leap.end
-	a.metrics.add(&a.metrics.Leaps, 1)
+	e.walk, e.walkGoal = move, move.end
 	e.walk.tick(a)
-	return true
 }
 
 // secure reports whether a hit would leave the bot standing at at on that floor, pushed either way, or no mob can hit
@@ -381,19 +384,11 @@ func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 			use := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill])}
 			return append([]bot.Outbound{use}, packets...), end, true
 		}
-		if !jump.prepare(a) || !e.inZone(a, jump.end) || jump.end.Y > me.Y+sameFloor {
-			continue
+		if e.lands(a, me, jump) {
+			a.metrics.add(&a.metrics.Teleports, 1)
+			e.takeOff(a, jump)
+			return true
 		}
-		if !e.secure(a, jump.end) {
-			continue
-		}
-		if e.walk != nil {
-			e.walk.stop(a)
-		}
-		e.walk, e.walkGoal = jump, jump.end
-		a.metrics.add(&a.metrics.Teleports, 1)
-		e.walk.tick(a)
-		return true
 	}
 	return false
 }

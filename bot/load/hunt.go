@@ -274,7 +274,7 @@ func (e *huntExec) walkTo(a *BotActor, p types.Point[int16]) {
 // redirect walks to p from where the moves sent leave the character, at the pace it has there, in place of the rest of
 // the walk under way: a player changes its mind without letting go of the arrow keys first.
 func (e *huntExec) redirect(a *BotActor, p types.Point[int16]) {
-	e.walk, e.walkGoal = newMoveExec(a, p, e.choose(a)), p
+	e.walk, e.walkGoal = newMoveExec(a, p, e.aim(a)), p
 	if st := e.walk.tick(a); st.kind == failed {
 		e.walk = nil
 	}
