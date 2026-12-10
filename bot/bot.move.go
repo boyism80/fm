@@ -1370,6 +1370,10 @@ func (w *walker) moveTo(target types.Point[int16]) bool {
 	// a rope's very top: the second time it does, the route search leaves it out and finds another way.
 	missed := make(map[routeAttempt]int)
 	w.misled = make(map[routeAttempt]bool)
+	// The route is followed to its end and searched again only where an action lands elsewhere than its trial did: it
+	// priced the mobs on its way for when it gets to them, and one searched anew after each action turns back and forth
+	// between two ways that cost it much the same.
+	var route []routeStep
 	for {
 		if !w.land() {
 			return false
@@ -1392,13 +1396,20 @@ func (w *walker) moveTo(target types.Point[int16]) bool {
 		case end.chain < 0 && w.rope == end.rope.ID:
 			return w.climbTo(ty) && w.settle()
 		}
-		next, to, ok := w.plan(goal, tx, ty)
-		if !ok || !w.do(next.act) || !w.land() {
+		if len(route) == 0 {
+			if route = w.plan(goal, tx, ty); len(route) == 0 {
+				return false
+			}
+		}
+		next := route[0]
+		route = route[1:]
+		if !w.do(next.act) || !w.land() {
 			return false
 		}
-		if at, _ := w.ground(); at != to {
-			if missed[next]++; missed[next] == 2 {
-				w.misled[next] = true
+		if at, _ := w.ground(); at != next.to {
+			route = nil
+			if missed[next.routeAttempt]++; missed[next.routeAttempt] == 2 {
+				w.misled[next.routeAttempt] = true
 			}
 		}
 	}
@@ -1443,20 +1454,31 @@ func (w *walker) timeTo(pos types.Point[int16]) (time.Duration, bool) {
 	return w.g.walkTime(labels, pos)
 }
 
-// plan searches the route graph by A* from where the bot is to goal and returns the first action of the route, from the
-// node it is taken in, and the floor or rope it leads to; moving along the same chain or rope between nodes needs no
-// action.
-func (w *walker) plan(goal int, tx, ty float64) (routeAttempt, ground, bool) {
+// plan searches the route graph by A* from where the bot is to goal and returns the actions of the route in order;
+// moving along the same chain or rope between nodes needs none. No route gets there when it returns none.
+func (w *walker) plan(goal int, tx, ty float64) []routeStep {
 	labels, ok := w.search(func(n int, at float64) float64 { return w.g.estimate(n, at, tx, ty) }, func(n int) bool { return n == goal })
 	if !ok {
-		return routeAttempt{}, ground{}, false
+		return nil
 	}
-	l := labels[goal]
-	return l.first, l.to, l.acted
+	var route []routeStep
+	for l := labels[goal]; l != nil; l = l.prev {
+		if l.act != nil {
+			route = append(route, *l.act)
+		}
+	}
+	slices.Reverse(route)
+	return route
 }
 
-// routeLabel is the cheapest way the route search found to a node: its cost in ms, where in the node it arrives, and
-// the first action on the way with the floor or rope it leads to.
+// routeStep is an action of a route with the floor or rope it leads to.
+type routeStep struct {
+	routeAttempt
+	to ground
+}
+
+// routeLabel is the cheapest way the route search found to a node: its cost in ms, where in the node it arrives, the
+// label it came from and the action that took it here, nil for a walk along the same chain or rope.
 type routeLabel struct {
 	cost, at float64
 	// exposed is whether the route passes a point it does not get past, where a hit throws the character below every
@@ -1464,9 +1486,8 @@ type routeLabel struct {
 	// however long. A hit that leaves it on a floor or a rope costs the route the time it loses getting back
 	// (knockCost).
 	exposed bool
-	first   routeAttempt
-	to      ground
-	acted   bool
+	prev    *routeLabel
+	act     *routeStep
 }
 
 // beats reports whether a route to a node labelled l is better than one labelled o: unexposed first, then cheaper.
@@ -1485,8 +1506,9 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 	if w.rope != 0 {
 		labels[start].at = w.y
 	}
+	open := []int{start}
 	done := make(map[int]bool)
-	// The walk searches again after each action it takes: a mob has walked on for the time spent so far as well.
+	// Where the walk has come to when it searches, a mob has walked on for the time spent so far as well.
 	spent := float64(w.spent)
 	// fired caches what the fire on a rope costs by the tenth of a second the route gets there.
 	type firedKey struct{ n, at int }
@@ -1506,19 +1528,21 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 		return hit
 	}
 	for {
-		cur, best, bestF := -1, (*routeLabel)(nil), math.Inf(1)
-		for n, l := range labels {
-			if f := l.cost + estimate(n, l.at); !done[n] && (best == nil || l.beats(best, f, bestF)) {
-				cur, best, bestF = n, l, f
-			}
-		}
-		if cur < 0 {
+		if len(open) == 0 {
 			return labels, false
 		}
-		l := labels[cur]
+		at, best, bestF := 0, (*routeLabel)(nil), math.Inf(1)
+		for i, n := range open {
+			l := labels[n]
+			if f := l.cost + estimate(n, l.at); best == nil || l.beats(best, f, bestF) {
+				at, best, bestF = i, l, f
+			}
+		}
+		cur, l := open[at], best
 		if stop(cur) {
 			return labels, true
 		}
+		open = slices.Delete(open, at, at+1)
 		done[cur] = true
 
 		rate := WalkSpeed * w.g.speed
@@ -1527,12 +1551,16 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 		}
 		relax := func(to int, at, cost float64, act *moveAction, hit knockCost) {
 			hit = hit.and(ropeFire(to, l.cost+cost))
-			next := &routeLabel{cost: l.cost + cost + hit.loss, at: at, exposed: l.exposed || hit.lost, first: l.first, to: l.to, acted: l.acted}
-			if old, ok := labels[to]; done[to] || ok && !next.beats(old, next.cost, old.cost) {
+			next := &routeLabel{cost: l.cost + cost + hit.loss, at: at, exposed: l.exposed || hit.lost, prev: l}
+			old, seen := labels[to]
+			if done[to] || seen && !next.beats(old, next.cost, old.cost) {
 				return
 			}
-			if act != nil && !l.acted {
-				next.first, next.to, next.acted = routeAttempt{node: cur, act: *act}, w.g.nodes[to].ground(), true
+			if !seen {
+				open = append(open, to)
+			}
+			if act != nil {
+				next.act = &routeStep{routeAttempt: routeAttempt{node: cur, act: *act}, to: w.g.nodes[to].ground()}
 			}
 			labels[to] = next
 		}
