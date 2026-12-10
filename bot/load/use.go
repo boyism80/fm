@@ -116,8 +116,10 @@ func (e *castExec) tick(a *BotActor) status {
 
 func (e *castExec) receive(a *BotActor, pkt any) {
 	switch p := pkt.(type) {
-	case *response.UpdateSelfBuff, *response.UpdateSelfRidding:
-		e.answered = true
+	case *response.UpdateSelfBuff:
+		e.answered = e.answered || p.BuffID == int32(e.skill)
+	case *response.UpdateSelfRidding:
+		e.answered = e.answered || p.BuffID == int32(e.skill)
 	case *response.UpdateStats:
 		if d := a.skill(e.skill); p.UnlockAction && d != nil && d.Time == 0 {
 			e.answered = true
