@@ -73,6 +73,12 @@ type trait struct {
 	gives gift
 	// advanced is the skill that raises the orbs of a Combo Attack (combo).
 	advanced constant.SkillID
+	// raised is the skill whose damage the client gives the attack in place of its own once the character learned it
+	// (UserLocal_TryNormalAttack 0x7A889E), and whose x is the percent chance that a mob the attack strikes leaves the
+	// state it swings from; without it the attack ends that state (the game's 1211002.lua).
+	raised constant.SkillID
+	// quick is how many degrees faster than the weapon the attack swings (Attack_SpeedDegree 0x639B2F).
+	quick int
 }
 
 // gift is what a buff or a passive gives the character through its script.
@@ -96,6 +102,10 @@ const (
 	// mp_skill).
 	giftHP
 	giftMP
+	// giftRage raises the damage of every hit by its damage percent while HP is at most x percent of the most.
+	giftRage
+	// giftFree lets the character use its skills for no MP.
+	giftFree
 )
 
 // traits are the skills that have any.
@@ -130,6 +140,10 @@ var traits = map[constant.SkillID]*trait{
 	constant.SkillShadowPartner:       {gives: giftPartner},
 	constant.SkillShadowPartnerCygnus: {gives: giftPartner},
 	constant.SkillHolySymbol:          {gives: giftExp},
+	constant.SkillBerserk:             {gives: giftRage},
+	constant.SkillInfinity:            {gives: giftFree},
+	constant.SkillInfinity2221004:     {gives: giftFree},
+	constant.SkillInfinity2321004:     {gives: giftFree},
 
 	constant.SkillComboAttack:       {advanced: constant.SkillAdvancedCombo},
 	constant.SkillComboAttackCygnus: {advanced: constant.SkillAdvancedComboCygnus},
@@ -138,6 +152,7 @@ var traits = map[constant.SkillID]*trait{
 	constant.SkillRush1321003:       {grounded: true, shove: shoveRush},
 	constant.SkillDragonRoar:        {grounded: true, roar: true},
 	constant.SkillSanctuary:         {sparing: true},
+	constant.SkillChargedBlow:       {raised: constant.SkillAdvancedCharge},
 	constant.SkillSoulBlade:         {ownRange: true},
 
 	constant.SkillFireChargeSword:    {charge: "f"},
@@ -201,6 +216,7 @@ var traits = map[constant.SkillID]*trait{
 	constant.SkillStormArrow:         {hold: 2 * time.Second, stream: true},
 	constant.SkillStormArrowCygnus:   {hold: 2 * time.Second, stream: true},
 
+	constant.SkillDoubleStab:          {quick: 2},
 	constant.SkillLuckySeven:          {lucky: true},
 	constant.SkillTripleThrow:         {lucky: true},
 	constant.SkillLuckySevenCygnus:    {lucky: true},

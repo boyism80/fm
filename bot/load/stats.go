@@ -109,8 +109,10 @@ func (a *BotActor) measure() charStats {
 	if v, ok := b.Buff(constant.BuffFlagAvoid); ok {
 		s.eva += int(v)
 	}
-	if v, ok := b.Buff(constant.BuffFlagBooster); ok {
-		s.attackSpeed += int(v)
+	for _, flag := range []constant.BuffFlag{constant.BuffFlagBooster, constant.BuffFlagWindBooster} {
+		if v, ok := b.Buff(flag); ok {
+			s.attackSpeed += int(v)
+		}
 	}
 	s.partner = a.shadowPartner()
 	s.critPercent = 100
@@ -154,6 +156,12 @@ func (a *BotActor) measure() charStats {
 	}
 	s.mpRecovery = int(float64(a.b.Skills[2000000]) * float64(s.level) * 0.1)
 	return s
+}
+
+// degree is the speed the client plays an attack with the skill at: the weapon's with the boosters, a quick one's own
+// degrees off, from 2 to 10 (Attack_SpeedDegree 0x639B2F).
+func (s charStats) degree(skill uint32) int {
+	return min(max(s.attackSpeed-traitOf(skill).quick, 2), 10)
 }
 
 // strikes reports whether skill `id` is an attack the bot can make with the weapon it holds. One that flies a
@@ -275,6 +283,32 @@ func (a *BotActor) hpCost(skill uint32) int {
 		return int(a.b.MaxHP) * d.X / 100
 	}
 	return d.HPCon
+}
+
+// attackTime is how long an attack with the skill on hits mobs keeps the character from the next, its action held for
+// delay: the strike, the stun it puts on its user, and the cast that brings back the state it ends.
+func (a *BotActor) attackTime(skill uint32, delay time.Duration, hits int) time.Duration {
+	return strikeTime(skill, delay) + a.selfStun(skill) + a.recast(skill, hits)
+}
+
+// recast is how long the bot casts, on average, to get back the state an attack with the skill on hits mobs ends
+// (trait.raised).
+func (a *BotActor) recast(skill uint32, hits int) time.Duration {
+	raised := traitOf(skill).raised
+	if raised == 0 {
+		return 0
+	}
+	ends := 1.0
+	if d := a.skill(uint32(raised)); d != nil {
+		ends = 1 - math.Pow(min(float64(d.X)/100, 1), float64(hits))
+	}
+	s := a.stats()
+	for _, source := range a.wz.Skills[skill].State().Sources() {
+		if a.b.Skills[source] > 0 {
+			return time.Duration(ends * float64(a.meanDelay(source, s)))
+		}
+	}
+	return 0
 }
 
 // selfStun is how long the skill stuns its user.
@@ -637,8 +671,8 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 	base *= a.charge(mob.Mob)
 	base -= roll(0.5, 0.6) * mob.pdd()
 	captured := base
-	if data != nil && data.Damage > 0 {
-		base = base * float64(data.Damage) / 100
+	if percent := a.percent(skill, data); percent > 0 {
+		base = base * percent / 100
 	}
 	if c, ok := a.combo(); ok {
 		sk := a.wz.Skills[skill]
@@ -682,9 +716,21 @@ func (a *BotActor) formula(s charStats, skill uint32, shot bool, action string) 
 	return k.swung
 }
 
+// percent is the damage percent of the skill with data, or of the skill that raises it, 0 for one that has none.
+func (a *BotActor) percent(skill uint32, data *wz.SkillLevelData) float64 {
+	if data == nil {
+		return 0
+	}
+	if raised := a.skill(uint32(traitOf(skill).raised)); raised != nil {
+		data = raised
+	}
+	return float64(data.Damage)
+}
+
 // berserk is the Berserk the bot learned, which adds its damage while HP is at most x percent; nil with none.
 func (a *BotActor) berserk() *wz.SkillLevelData {
-	return a.skill(uint32(constant.SkillBerserk))
+	d, _ := a.given(giftRage)
+	return d
 }
 
 // targetFactor is what the client multiplies each rolled hit on the i-th target of an attack by. Arrow Bomb's first

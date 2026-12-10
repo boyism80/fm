@@ -183,7 +183,7 @@ function grounds_lib.outdone(s, g)
     end
     local value = AIMS[g.aim]
     return value(g, yielded(g.map)) * (s.map == g.map and g.share or g.left) <
-    value(rival, yielded(rival.map)) * rival.left
+        value(rival, yielded(rival.map)) * rival.left
 end
 
 -- The ground the bot goes to, with how long its trips out there lasted when chosen. It is the one it scores best for

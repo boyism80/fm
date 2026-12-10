@@ -135,6 +135,9 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 		for _, d := range pair.DamagePairs {
 			total += uint64(d.Damage)
 		}
+		if info.Skill == uint32(constant.SkillSanctuary) {
+			total = sanctuary(m)
+		}
 		if total > 0 && m.hp > 0 {
 			damaged = append(damaged, m)
 		}
@@ -143,6 +146,9 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 
 	if len(damaged) > 0 {
 		w.addOrb(info.Skill)
+	}
+	if info.Skill == uint32(constant.SkillChargedBlow) {
+		w.releaseCharge(len(damaged))
 	}
 	if magic {
 		w.eatMP(damaged)

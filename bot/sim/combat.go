@@ -58,6 +58,38 @@ func (w *World) spendOrbs(n int32) {
 	w.setBuffValue(constant.BuffFlagCombo, max(current-n, 1))
 }
 
+// sanctuary is the damage Sanctuary does to a mob whatever the client figured: all its HP but 1, and to a boss 5
+// million (script/skill/1221011.lua).
+func sanctuary(m *mob) uint64 {
+	if m.model.Boss {
+		return 5000000
+	}
+	return uint64(max(m.hp, 1) - 1)
+}
+
+// releaseCharge ends the charge on the weapon after a Charged Blow, unless every mob it damaged rolls under Advanced
+// Charge's x (script/skill/1211002.lua).
+func (w *World) releaseCharge(damaged int) {
+	keep := 0
+	if advanced := w.levelData(uint32(constant.SkillAdvancedCharge)); advanced != nil {
+		keep = advanced.X
+	}
+	for range damaged {
+		if w.rng.IntN(100) < keep {
+			continue
+		}
+		for skill := range w.castAt {
+			for _, e := range w.rec.buffs[skill].entries {
+				if e.Buff == constant.BuffFlagWkCharge {
+					w.cancel(skill)
+					return
+				}
+			}
+		}
+		return
+	}
+}
+
 // eatMP takes MP from each mob a spell damaged that is no boss and has MP, at the MP Eater's chance, and gives the
 // character what it took (script/skill/hook.lua on_mp_eater).
 func (w *World) eatMP(damaged []*mob) {

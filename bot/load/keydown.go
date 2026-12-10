@@ -50,7 +50,7 @@ func (e *huntExec) press(a *BotActor, skill uint32, left bool) status {
 	if left {
 		flags |= 0x80
 	}
-	pkt := &request.SkillEffect{SkillID: skill, Level: uint8(a.b.Skills[skill]), Flags: flags, Speed: uint8(a.stats().attackSpeed)}
+	pkt := &request.SkillEffect{SkillID: skill, Level: uint8(a.b.Skills[skill]), Flags: flags, Speed: uint8(a.stats().degree(skill))}
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}

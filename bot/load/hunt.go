@@ -140,7 +140,7 @@ func (e *huntExec) tick(a *BotActor) status {
 		// The character holds still while it swings. Where a hit that lands meanwhile throws it off its floor, it gets
 		// to a secure point striking on the way, a jump that shoots or a teleport, where it has one; else the swing
 		// here is worth what it is with the climb back counted, against a better spot.
-		lock := strikeTime(o.skill, a.actionDelay(o.action, a.stats()))
+		lock := strikeTime(o.skill, a.actionDelay(o.skill, o.action, a.stats()))
 		if !walking && !a.body.endures(me, lock) && e.evade(a, me) {
 			return status{kind: running}
 		}
@@ -290,7 +290,7 @@ func (e *huntExec) ambush(a *BotActor, skill uint32, action uint8, targets []uin
 	if !a.lockExclusive(skillUseGap) {
 		return status{kind: running}
 	}
-	delay := a.actionDelay(action, a.stats())
+	delay := a.actionDelay(skill, action, a.stats())
 	tick := a.tick32()
 	pkt := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill]), Mobs: targets, Delay: uint16(delay.Milliseconds())}
 	if err := a.b.Send(pkt); err != nil {
@@ -506,7 +506,7 @@ func (a *BotActor) attacks() []uint32 {
 				worth[skill] += float64(count) * s.worth(a, foe{Mob: mob}, skill, i, n, hp) / hp * float64(mob.EXP)
 			}
 		}
-		worth[skill] /= (strikeTime(skill, a.meanDelay(skill, s)) + a.selfStun(skill)).Seconds()
+		worth[skill] /= a.attackTime(skill, a.meanDelay(skill, s), n).Seconds()
 	}
 	slices.SortFunc(list, func(p, q uint32) int {
 		return cmp.Or(cmp.Compare(worth[q], worth[p]), cmp.Compare(q, p))
@@ -588,8 +588,9 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []uint32, fac
 		}
 		limit := a.mobCount(skill)
 		action := a.attackAction(skill, s)
-		hold := (strikeTime(skill, a.actionDelay(action, s)) + a.selfStun(skill)).Seconds()
-		took := hold + e.act.MPTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
+		delay := a.actionDelay(skill, action, s)
+		hold := (strikeTime(skill, delay) + a.selfStun(skill)).Seconds()
+		price := e.act.MPTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
 		best := &main
 		if sk := a.wz.Skills[skill]; sk != nil && sk.State() == wz.SkillStateCombo {
 			best = &finisher
@@ -601,6 +602,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []uint32, fac
 			}
 			hits := e.reached(a, skill, area, me, hit)
 			hits = hits[:min(len(hits), limit)]
+			took := a.attackTime(skill, delay, len(hits)).Seconds() + price
 			w := 0.0
 			for i, oid := range hits {
 				model := a.wz.Monsters[a.b.Mobs[oid].MobId]
@@ -744,18 +746,26 @@ func (e *huntExec) pickUp(a *BotActor, oid uint32, drop types.Point[int16]) stat
 	return status{kind: running}
 }
 
+// ownActions are the actions a skill at d brings of its own, none for one played with the weapon's.
+func ownActions(sk *wz.Skill, d *wz.SkillLevelData) []string {
+	switch {
+	case sk == nil || sk.FinalActions:
+		return nil
+	case d != nil && d.Action != "":
+		return []string{d.Action}
+	}
+	return sk.Actions
+}
+
 // attackActions are the actions the character may play for the skill: the skill's own, or the basic or final attacks
 // of the weapon, of which the client picks one at random. A skill of skillType 3 takes the weapon's final actions even
 // with its own.
 func (a *BotActor) attackActions(skill uint32, s charStats) []uint8 {
 	sk := a.wz.Skills[skill]
 	final := sk != nil && sk.FinalActions
-	if d := a.skill(skill); d != nil && d.Action != "" && !final {
-		return []uint8{actionCodes[d.Action]}
-	}
-	if sk != nil && len(sk.Actions) > 0 && !final {
-		actions := make([]uint8, len(sk.Actions))
-		for i, name := range sk.Actions {
+	if names := ownActions(sk, a.skill(skill)); len(names) > 0 {
+		actions := make([]uint8, len(names))
+		for i, name := range names {
 			actions[i] = actionCodes[name]
 		}
 		return actions
@@ -811,19 +821,19 @@ func (a *BotActor) meanDelay(skill uint32, s charStats) time.Duration {
 	actions := a.attackActions(skill, s)
 	var sum time.Duration
 	for _, action := range actions {
-		sum += a.actionDelay(action, s)
+		sum += a.actionDelay(skill, action, s)
 	}
 	return sum / time.Duration(len(actions))
 }
 
-// actionDelay is how long the client holds the character in the action: the WZ frame delays scaled by attack
-// speed, delay × (speed + 10) / 16 (0x7a91ce).
-func (a *BotActor) actionDelay(action uint8, s charStats) time.Duration {
+// actionDelay is how long the client holds the character in the action of the skill: the WZ frame delays scaled by
+// attack speed, delay × (speed + 10) / 16 (0x7a91ce).
+func (a *BotActor) actionDelay(skill uint32, action uint8, s charStats) time.Duration {
 	delay := a.wz.Actions[actionNames[action]].Delay
 	if delay == 0 {
 		delay = 600
 	}
-	return time.Duration(delay*(s.attackSpeed+10)/16) * time.Millisecond
+	return time.Duration(delay*(s.degree(skill)+10)/16) * time.Millisecond
 }
 
 // magicSkill reports whether the attack goes out as a spell: an attack skill of the magicians, Heal on the undead

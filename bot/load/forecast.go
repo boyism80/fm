@@ -248,7 +248,7 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 	}
 	var attacks []attack
 	add := func(skill uint32) {
-		atk := attack{skill: skill, limit: a.mobCount(skill), hold: (strikeTime(skill, a.meanDelay(skill, s)) + a.selfStun(skill)).Seconds(),
+		atk := attack{skill: skill, limit: a.mobCount(skill), hold: a.attackTime(skill, a.meanDelay(skill, s), a.mobCount(skill)).Seconds(),
 			mp: float64(a.mpCost(skill)), hp: float64(a.hpCost(skill)), ammo: a.ammoCost(skill)}
 		for i, left := range []bool{false, true} {
 			atk.zones[i], atk.reaches[i] = a.meanArea(skill, s, types.Point[int16]{}, left)
