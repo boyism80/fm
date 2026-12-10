@@ -29,8 +29,8 @@ func (e *huntExec) choose(a *BotActor) strikeChoice {
 // the walk: a strike on the floor holds the walk for its action (VecCtrlUser_ReadInput 0x809EF5 reads no input while
 // an attack plays), and one in the air does not, as the character flies on as it jumped; both spend MP.
 func (e *huntExec) aim(a *BotActor) strikeChoice {
-	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, mp int) (uint32, uint8, []uint32) {
-		o := e.pick(a, me, e.walkAttacks(a), []bool{left}, air, hit, mp)
+	return func(me types.Point[int16], facing, air bool, hit map[uint32]bool, left purse) (uint32, uint8, []uint32) {
+		o := e.pick(a, me, e.walkAttacks(a), []bool{facing}, air, hit, left)
 		cost := o.took
 		if air {
 			cost -= o.hold
@@ -353,7 +353,7 @@ func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 		return false
 	}
 	d := a.skill(skill)
-	if a.spare()-mp < a.mpCost(skill) {
+	if a.spare().mp-mp < a.mpCost(skill) {
 		return false
 	}
 	var dirs []int

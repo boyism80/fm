@@ -87,7 +87,7 @@ func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 		return status{kind: running}
 	}
 	a.held = nil
-	o := e.pick(a, me, []uint32{k.skill}, []bool{k.left}, false, nil, int(a.b.MP))
+	o := e.pick(a, me, []uint32{k.skill}, []bool{k.left}, false, nil, purse{hp: int(a.b.HP), mp: int(a.b.MP)})
 	action, targets := o.action, o.targets
 	if len(targets) == 0 {
 		action = a.attackAction(k.skill, a.stats())

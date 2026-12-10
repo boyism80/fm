@@ -21,7 +21,7 @@ func (e *huntExec) review(a *BotActor, me types.Point[int16], skill uint32) {
 	s := a.stats()
 	var usable []uint32
 	for _, skill := range a.attacks() {
-		if a.swings(skill, int(a.b.MaxMP), false) {
+		if a.swings(skill, purse{hp: int(a.b.HP), mp: int(a.b.MaxMP)}, false) {
 			usable = append(usable, skill)
 		}
 	}

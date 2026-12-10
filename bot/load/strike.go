@@ -27,7 +27,8 @@ type strike struct {
 	shove       shove
 	// delay is how long the action holds the bot, hit when within it the attack lands.
 	delay, hit time.Duration
-	mp         int
+	// cost is the HP and MP the client took for it.
+	cost purse
 	// walk and air tell an attack planned into a walk and one made in the air.
 	walk, air bool
 	// unhides tells an attack after which the client takes the character out of Dark Sight.
@@ -66,7 +67,7 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 		st.delay, st.hit = 0, 0
 	}
 	charged := chargeFactor(skill, charge)
-	st.mp = a.mpCost(skill)
+	st.cost = a.cost(skill)
 	// Shadow Partner repeats each hit after the hits themselves.
 	shadow := s.shadow(skill, magic)
 	for i, oid := range targets {
@@ -242,31 +243,31 @@ func (a *BotActor) kills(skill uint32, mob foe) bool {
 }
 
 // strikeChoice names the attack to make from me facing left or right, on a floor or in the air, past the mobs
-// already hit and with the MP left; no targets means none.
-type strikeChoice func(me types.Point[int16], left, air bool, hit map[uint32]bool, mp int) (uint32, uint8, []uint32)
+// already hit and with what is left to spend; no targets means none.
+type strikeChoice func(me types.Point[int16], left, air bool, hit map[uint32]bool, spare purse) (uint32, uint8, []uint32)
 
 // striker plans the attacks of one walk. choose names the attack to make from a spot, given the mobs the walk's
-// earlier strikes hit and the MP left after them; the striker keeps the attacks until the walk sends them.
+// earlier strikes hit and what they left to spend; the striker keeps the attacks until the walk sends them.
 type striker struct {
 	a       *BotActor
 	choose  strikeChoice
-	mp      int
+	spare   purse
 	hit     map[uint32]bool
 	planned map[bot.Outbound]*strike
 }
 
 func (a *BotActor) newStriker(choose strikeChoice) *striker {
-	return &striker{a: a, choose: choose, mp: a.spare(), hit: make(map[uint32]bool), planned: make(map[bot.Outbound]*strike)}
+	return &striker{a: a, choose: choose, spare: a.spare(), hit: make(map[uint32]bool), planned: make(map[bot.Outbound]*strike)}
 }
 
 func (s *striker) strike(at types.Point[int16], left, air bool) (bot.Outbound, time.Duration, bool) {
-	skill, action, targets := s.choose(at, left, air, s.hit, s.mp)
+	skill, action, targets := s.choose(at, left, air, s.hit, s.spare)
 	if len(targets) == 0 {
 		return nil, 0, false
 	}
 	pkt, st := s.a.attack(skill, action, at, left, targets, 0)
 	st.walk, st.air = true, air
-	s.mp -= st.mp
+	s.spare.hp, s.spare.mp = s.spare.hp-st.cost.hp, s.spare.mp-st.cost.mp
 	for _, oid := range st.targets {
 		s.hit[oid] = true
 	}
@@ -274,11 +275,11 @@ func (s *striker) strike(at types.Point[int16], left, air bool) (bot.Outbound, t
 	return pkt, st.delay, true
 }
 
-// pays reports whether the bot's MP still pays a planned attack beside the share Magic Guard keeps (BotActor.spare):
-// the walk planned its attacks on the MP it had then, and a hit since may have taken that MP. Another packet it pays.
+// pays reports whether the bot can still spend a planned attack's HP and MP (BotActor.spare): the walk planned its
+// attacks on what it had then, and a hit since may have taken that. Another packet it pays.
 func (s *striker) pays(pkt bot.Outbound) bool {
 	st := s.planned[pkt]
-	return st == nil || s.a.spare() >= st.mp
+	return st == nil || s.a.spare().pays(st.cost)
 }
 
 // sent notes a planned attack the walk sent; another packet it leaves alone.
@@ -292,13 +293,13 @@ func (s *striker) sent(pkt bot.Outbound) {
 // without the mob knocking it back, with the attack of the least MP that does; a mob that would hold it longer it
 // leaves alone.
 func (a *BotActor) passing() strikeChoice {
-	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, mp int) (uint32, uint8, []uint32) {
+	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, spare purse) (uint32, uint8, []uint32) {
 		s := a.stats()
 		var bestSkill uint32
 		var bestAction uint8
 		var best []uint32
 		for _, skill := range a.attacks() {
-			if traitOf(skill).hold > 0 || skill == healSkill || !a.swings(skill, mp, air) {
+			if traitOf(skill).hold > 0 || skill == healSkill || !a.swings(skill, spare, air) {
 				continue
 			}
 			action := a.attackAction(skill, s)

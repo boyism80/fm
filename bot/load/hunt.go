@@ -533,7 +533,7 @@ func (e *huntExec) finalAttack(a *BotActor) status {
 	e.final = 0
 	me, _ := a.b.Position(a.wz)
 	left := a.b.Stance%2 != 0
-	o := e.pick(a, me, []uint32{skill}, []bool{left}, false, nil, int(a.b.MP))
+	o := e.pick(a, me, []uint32{skill}, []bool{left}, false, nil, purse{hp: int(a.b.HP), mp: int(a.b.MP)})
 	action, targets := o.action, o.targets
 	// The client attacks even where it finds no mob, a swing or a shot at the air (UserLocal_TryNormalAttack
 	// 0x7A8060, UserLocal_TryShootAttack 0x7AA697), and counts it in place as it counts a swing that hits nothing
@@ -574,7 +574,7 @@ type attackOption struct {
 // order of skills go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
 // worth spending (combo.spends). Weighing an attack by the kills it brings, as the forecast weighs a crowd, cast
 // Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
-func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []uint32, faces []bool, air bool, hit map[uint32]bool, mp int) attackOption {
+func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []uint32, faces []bool, air bool, hit map[uint32]bool, left purse) attackOption {
 	// The client makes no attack while the character holds a rope or ladder (UserLocal_TryNormalAttack 0x7A792A,
 	// TryShootAttack and TryMagicAttack read the same VecCtrl+0x11C).
 	if a.b.OnRope() {
@@ -583,7 +583,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], skills []uint32, fac
 	s := a.stats()
 	var main, finisher attackOption
 	for _, skill := range skills {
-		if !a.swings(skill, mp, air) {
+		if !a.swings(skill, left, air) {
 			continue
 		}
 		limit := a.mobCount(skill)
@@ -729,7 +729,7 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, actio
 	a.strikeSent(st)
 	e.final, e.finalAt = a.rollFinal(skill, st)
 	if magic {
-		e.blink(a, me, st.mp)
+		e.blink(a, me, st.cost.mp)
 	}
 	return status{kind: running}
 }

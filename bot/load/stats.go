@@ -176,10 +176,21 @@ func (a *BotActor) strikes(id uint32) bool {
 	return !sk.Projectile || a.ranged() || a.magicSkill(id)
 }
 
-// swings reports whether the client swings the skill now, with mp left and in the air or not: it would use the skill,
-// the client makes it in the air, and the bot has what the skill throws.
-func (a *BotActor) swings(skill uint32, mp int, air bool) bool {
-	if skill != 0 && a.refusal(skill, mp) != "" {
+// purse is the HP and the MP the bot may spend on attacks.
+type purse struct{ hp, mp int }
+
+// pays reports whether the purse holds the cost of an attack.
+func (p purse) pays(cost purse) bool { return cost.hp <= p.hp && cost.mp <= p.mp }
+
+// cost is the HP and MP the client takes for the skill.
+func (a *BotActor) cost(skill uint32) purse {
+	return purse{hp: a.hpCost(skill), mp: a.mpCost(skill)}
+}
+
+// swings reports whether the bot swings the skill now, with so much left to spend and in the air or not: the purse
+// pays it, the client would use the skill and makes it in the air, and the bot has what the skill throws.
+func (a *BotActor) swings(skill uint32, left purse, air bool) bool {
+	if skill != 0 && (!left.pays(a.cost(skill)) || a.refusal(skill, left.mp) != "") {
 		return false
 	}
 	if air && !a.airStrike(skill) {
@@ -484,12 +495,12 @@ func (a *BotActor) danger() (hp, mp float64) {
 	return hp, mp
 }
 
-// spare is the MP the bot may spend on an attack or a teleport it chooses: what it has above the share of the hardest
-// blow around that Magic Guard takes from MP (danger). A blow that finds less MP than that takes the rest from HP,
-// and the bot's drink line keeps that share for the same reason.
-func (a *BotActor) spare() int {
-	_, keep := a.danger()
-	return max(int(a.b.MP)-int(math.Ceil(keep)), 0)
+// spare is what the bot may spend on an attack or a teleport it chooses: the HP and MP it has above what the hardest
+// blow around takes of them (danger), so that blow after the attack does not kill it. A blow that finds less MP than
+// the share Magic Guard takes from it takes the rest from HP. The bot's drink lines keep the same.
+func (a *BotActor) spare() purse {
+	hp, mp := a.danger()
+	return purse{hp: max(int(a.b.HP)-int(math.Ceil(hp))-1, 0), mp: max(int(a.b.MP)-int(math.Ceil(mp)), 0)}
 }
 
 // magicHit follows CalcMobMagicDamage: a dodge when a roll in [0.1, 1] of the avoid reaches the mob's accuracy
