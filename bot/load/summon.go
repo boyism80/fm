@@ -1,7 +1,6 @@
 package load
 
 import (
-	"slices"
 	"time"
 
 	"github.com/boyism80/fm/maple/constant"
@@ -128,14 +127,6 @@ func (a *BotActor) beholder(s *summon) {
 	s.buffAt = a.now.Add(time.Duration(buff.X) * time.Second)
 }
 
-// sweepSummons search both sides of themselves for mobs in their attack box and strike the side with more
-// (Summon_TryAttack 0x6685B1); every other summon strikes the mob nearest its owner that it reaches.
-var sweepSummons = []uint32{2121005, 2221005, 2321003, 12111004}
-
-// splashSummons strike, past the first mob, the mobs in their attack box around where it was hit (Summon_TryAttack
-// 0x66878A); the other reaching summons strike one mob.
-var splashSummons = []uint32{3121006, 3221005, 5211002, 15001004, 11001004, 12001004, 13001004, 14001005}
-
 // summonAttack strikes with the summon the mobs it reaches, up to its mob count.
 func (a *BotActor) summonAttack(s *summon) {
 	sk := a.wz.Skills[s.skill]
@@ -145,7 +136,7 @@ func (a *BotActor) summonAttack(s *summon) {
 	}
 	var targets []uint32
 	var facingLeft bool
-	if slices.Contains(sweepSummons, s.skill) {
+	if traitOf(s.skill).sweep {
 		targets, facingLeft = a.sweep(s, sk)
 	} else {
 		targets, facingLeft = a.reach(s, sk)
@@ -284,7 +275,7 @@ func summonReaches(body types.Rect[int32], x, x0, x1, y int32) bool {
 // splash is the first mob and, for a splash summon, the mobs in its attack box around it, up to its mob count.
 func (a *BotActor) splash(s *summon, sk *wz.Skill, first uint32) []uint32 {
 	targets := []uint32{first}
-	if !slices.Contains(splashSummons, s.skill) {
+	if !traitOf(s.skill).splash {
 		return targets
 	}
 	at := a.b.Mobs[first].Position

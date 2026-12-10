@@ -2,7 +2,6 @@ package load
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -111,39 +110,20 @@ func (a *BotActor) build() {
 	a.say("/플레이어모드")
 }
 
-// growth is where the class puts its ability points and how far its HP and MP grow by its level, as the game's
-// level-up hook grows them: at each level the class's range (class_lib level_up), here its mean, and a tenth of the INT
-// the character had then on MP, at most maxHPMP.
+// growth is where the line puts its ability points and how far its HP and MP grow by its level, as the game's level-up
+// hook grows them: at each level the line's range, here its mean, and a tenth of the INT the character had then on MP,
+// at most maxHPMP.
 func (a *BotActor) growth() (main, second string, hp, mp int) {
-	main, second = "힘", "덱스"
-	hpUp, mpUp := 14, 11
-	switch a.branch() {
-	case 1:
-		hpUp, mpUp = 26, 5
-	case 2:
-		main, second, hpUp, mpUp = "인트", "럭", 12, 23
-	case 3:
-		main, second, hpUp, mpUp = "덱스", "힘", 22, 15
-	case 4:
-		main, second, hpUp, mpUp = "럭", "덱스", 22, 15
-	case 5:
-		hpUp, mpUp = 22, 20
-		switch int(a.profile.Class) % 1000 / 10 {
-		case 51:
-			hpUp = 39
-		case 52:
-			main, second = "덱스", "힘"
-		}
-	}
+	line := lineOf(int(a.profile.Class))
 	hp, mp = 50, 5
 	for level := 1; level < int(a.profile.Level); level++ {
 		intl := 4
-		if main == "인트" {
+		if line.main == "인트" {
 			intl = a.mainStat(level)
 		}
-		hp, mp = hp+hpUp, mp+mpUp+intl/10
+		hp, mp = hp+line.hp, mp+line.mp+intl/10
 	}
-	return main, second, min(hp, maxHPMP), min(mp, maxHPMP)
+	return line.main, line.second, min(hp, maxHPMP), min(mp, maxHPMP)
 }
 
 // maxHPMP is the most HP and MP the level-up hook grows (MAX_HP_MP).
@@ -153,13 +133,6 @@ const maxHPMP = 30000
 func (a *BotActor) mainStat(level int) int {
 	return 25 + 5*(level-1)
 }
-
-// The skills that raise max HP or MP at each level up by their x (the game's level-up hook, class_lib.hp_skill and
-// mp_skill).
-var (
-	hpGrowth = []constant.SkillID{constant.SkillImprovingMaxhpIncrease, constant.SkillImprovingMaxhpIncreaseCygnus, constant.SkillHpIncrease, constant.SkillHpIncreaseCygnus}
-	mpGrowth = []constant.SkillID{constant.SkillImprovingMaxMpIncrease, constant.SkillImprovingMaxMpIncreaseCygnus}
-)
 
 // grown is the max HP and MP the growth skills of the profile added: their x at each level since the advancement that
 // teaches them (10 for the first, 30 for the second, 70 for the third), twice over for MP as the level-up hook adds it.
@@ -189,10 +162,10 @@ func (a *BotActor) grown() (hp, mp int) {
 			since = 70
 		}
 		gain := data.X * max(int(a.profile.Level)-since, 0)
-		switch {
-		case slices.Contains(hpGrowth, constant.SkillID(skill)):
+		switch traitOf(uint32(skill)).gives {
+		case giftHP:
 			hp += gain
-		case slices.Contains(mpGrowth, constant.SkillID(skill)):
+		case giftMP:
 			mp += 2 * gain
 		}
 	}

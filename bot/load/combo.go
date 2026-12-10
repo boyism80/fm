@@ -23,23 +23,48 @@ func (a *BotActor) combo() (combo, bool) {
 	if value <= 0 {
 		return combo{}, false
 	}
-	base, advanced, capLevel := constant.SkillComboAttack, constant.SkillAdvancedCombo, 30
-	if a.b.Class >= uint16(constant.ClassNoblesse) {
-		base, advanced, capLevel = constant.SkillComboAttackCygnus, constant.SkillAdvancedComboCygnus, 20
+	for id, level := range a.b.Skills {
+		if traitOf(id).advanced == 0 || level <= 0 {
+			continue
+		}
+		c, ok := comboOf(a.wz, id, func(skill uint32) int { return int(a.b.Skills[skill]) })
+		c.orbs = int(value) - 1
+		return c, ok
 	}
-	data := a.skill(uint32(base))
+	return combo{}, false
+}
+
+// comboOf is the orbs of Combo Attack id with the skills at levels, none of them held: Advanced Combo raises the most
+// and how fast they come and, once Combo Attack is at its cap, the percent.
+func comboOf(resources *wz.Resources, id uint32, levels func(skill uint32) int) (combo, bool) {
+	at := func(id uint32) *wz.SkillLevelData {
+		if sk := resources.Skills[id]; sk != nil && levels(id) > 0 {
+			return sk.LevelData[levels(id)]
+		}
+		return nil
+	}
+	data := at(id)
 	if data == nil {
 		return combo{}, false
 	}
-	level := int(a.b.Skills[uint32(base)])
-	c := combo{data: data, level: level, orbs: int(value) - 1, most: data.X}
-	if adv := a.skill(uint32(advanced)); adv != nil {
+	c := combo{data: data, level: levels(id), most: data.X}
+	if adv := at(uint32(traitOf(id).advanced)); adv != nil {
 		c.most, c.double = adv.X, float64(adv.Prop)/100
-		if level >= capLevel {
+		if c.level >= resources.Skills[id].MaxLevel {
 			c.data = adv
 		}
 	}
 	return c, true
+}
+
+// mean is the percent the orbs give an attack over a round from one orb to the most held, as the bot spends them all
+// on a finisher and gathers them again (spends).
+func (c combo) mean() float64 {
+	sum := 0.0
+	for orbs := 1; orbs <= c.most; orbs++ {
+		sum += c.percent(orbs, false)
+	}
+	return sum / float64(max(c.most, 1))
 }
 
 // percent is the damage percent the orbs held give an attack, a finisher's or another's.

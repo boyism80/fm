@@ -1,34 +1,11 @@
 package load
 
 import (
-	"slices"
 	"time"
 
-	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/types"
 )
-
-// keyDowns are the attacks the client makes by holding their key (Skill_IsKeyDown 0x4CF4ED), with the longest hold
-// it counts (Skill_KeyDownMaxTime 0x7A39F0). The Monster Magnets are keydown skills too, but pull mobs rather than
-// strike them, and the hunt never picks them.
-var keyDowns = map[constant.SkillID]time.Duration{
-	constant.SkillBigBang:             2 * time.Second,
-	constant.SkillBigBang2221001:      2 * time.Second,
-	constant.SkillBigBang2321001:      2 * time.Second,
-	constant.SkillPiercing:            2 * time.Second,
-	constant.SkillStormArrow:          2 * time.Second,
-	constant.SkillRapidFire:           2 * time.Second,
-	constant.SkillStormArrowCygnus:    2 * time.Second,
-	constant.SkillCorkscrewBlow:       time.Second,
-	constant.SkillCorkscrewBlowCygnus: time.Second,
-	constant.SkillGrenade:             time.Second,
-	constant.SkillPoisonBomb:          time.Second,
-}
-
-// keyDownStreams shoot again and again while the key is held and stop with it, instead of striking once on release
-// (UserLocal_Update 0x7A36C6, Skill_KeyDownRelease 0x7B1897).
-var keyDownStreams = []constant.SkillID{constant.SkillStormArrow, constant.SkillRapidFire, constant.SkillStormArrowCygnus}
 
 // keyDownShot is how often a held stream shoots. The client shoots once more than 100 ms passed since the last shot
 // (UserLocal_Update 0x7A36DD), skipping the action and the count in place (UserLocal_TryShootAttack 0x7AA7AC); the
@@ -43,29 +20,22 @@ type keyDown struct {
 	shot  time.Time
 }
 
-func isStream(skill uint32) bool {
-	return slices.Contains(keyDownStreams, constant.SkillID(skill))
-}
-
 // strikeTime is how long one attack of the skill holds the bot, swung in the given time: the swing, after the full
 // hold of a keydown attack that strikes on release, or the shot interval of a stream.
 func strikeTime(skill uint32, swing time.Duration) time.Duration {
-	hold, ok := keyDowns[constant.SkillID(skill)]
-	switch {
-	case !ok:
-		return swing
-	case isStream(skill):
+	t := traitOf(skill)
+	if t.stream {
 		return keyDownShot
 	}
-	return hold + swing
+	return t.hold + swing
 }
 
 // chargeFactor is what a keydown attack held for charge does of its full damage: (10 + 90·held/longest)%, the held
 // time truncated to the longest hold (the server's attack.ordinary, as the client figures it). A stream's shots go
 // with no charge and do their full damage.
 func chargeFactor(skill uint32, charge uint32) float64 {
-	hold, ok := keyDowns[constant.SkillID(skill)]
-	if !ok || charge == 0 {
+	hold := traitOf(skill).hold
+	if hold == 0 || charge == 0 {
 		return 1
 	}
 	longest := float64(hold.Milliseconds())
@@ -93,7 +63,7 @@ func (e *huntExec) press(a *BotActor, skill uint32, left bool) status {
 // 30 ms (Skill_KeyDownRelease 0x7B17F5).
 func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 	k := a.held
-	if isStream(k.skill) {
+	if traitOf(k.skill).stream {
 		if a.now.Before(k.shot) {
 			return status{kind: running}
 		}
@@ -113,7 +83,7 @@ func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 		return status{kind: running}
 	}
 	held := a.now.Sub(k.start)
-	if held < keyDowns[constant.SkillID(k.skill)] {
+	if held < traitOf(k.skill).hold {
 		return status{kind: running}
 	}
 	a.held = nil
@@ -122,7 +92,7 @@ func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 	if len(targets) == 0 {
 		action = a.attackAction(k.skill, a.stats())
 	}
-	longest := keyDowns[constant.SkillID(k.skill)]
+	longest := traitOf(k.skill).hold
 	pkt, st := a.attack(k.skill, action, me, k.left, targets, uint32(min(max(held, 30*time.Millisecond), longest).Milliseconds()))
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")

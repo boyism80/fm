@@ -218,11 +218,7 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 	// A hunting bot keeps its Shadow Partner out (skills.BUFFS; its kit carries the rocks it takes), so a ground is
 	// weighed with the one it learned whether or not one is out as it chooses.
 	s := a.stats()
-	for _, id := range partners {
-		if d := a.skill(uint32(id)); d != nil {
-			s.partner = d
-		}
-	}
+	s.partner, _ = a.given(giftPartner)
 	// An attack finds its mobs in the same zone wherever it is made from, moved there (strikeZone.moved).
 	type attack struct {
 		skill   uint32

@@ -152,25 +152,12 @@ function bag.pick_potion(s, stat, missing)
 end
 
 function bag.needs_projectiles(s)
-    return s.ranged and not s.soul_arrow
+    return s.ammo ~= nil and not s.soul_arrow
 end
 
--- Whether item `id` is what the bot's bow or crossbow shoots.
-function bag.shoots(s, id)
-    return (s.weapon_type == 45 and math.floor(id / 1000) == 2060) or
-        (s.weapon_type == 46 and math.floor(id / 1000) == 2061)
-end
-
--- The kind (id / 10000) of what the bot's claw or gun fires, stars or bullets, which a shop recharges in their slots;
--- nil for a weapon that fires what it buys anew, or nothing.
-function bag.recharged(s)
-    if s.weapon_type == 47 then
-        return 207
-    end
-    if s.weapon_type == 49 then
-        return 233
-    end
-    return nil
+-- Whether item `id` is what the bot's weapon fires (s.ammo).
+function bag.fires(s, id)
+    return s.ammo ~= nil and math.floor(id / s.ammo.of) == s.ammo.kind
 end
 
 -- Why the bot must go back to town, or nil when it carries enough. It carries drinks for every pool a blow takes:

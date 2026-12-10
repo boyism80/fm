@@ -38,7 +38,7 @@ var huntCrowds = []struct {
 }{{0.5, 0.3}, {1, 0.4}, {2, 0.3}}
 
 // meleeWidth is the width a melee swing strikes across when its data gives no box; a shot strikes as far as it flies
-// (shootRanges).
+// (weaponKind.reach).
 const meleeWidth = 100
 
 // huntSwing is how long a swing of a weapon of normal speed takes (swingO1, 800 ms at speed 6).
@@ -48,24 +48,6 @@ const huntSwing = 800 * time.Millisecond
 // what is left of the swing after the hit and plays its own action (UserLocal_FireFinalAttack 0x7BF751), 467 ms of an
 // 800 ms swing.
 const finalAttackCost = 7.0 / 12
-
-// What the skills' scripts do that their data does not say: Maple Warrior raises every stat by x percent, Element
-// Amplification spells by y percent, Shadow Partner a skill's damage by y percent, Holy Symbol the experience by x
-// percent; Teleport and Flash Jump cover ground as fast as a strong haste. A skill the hunt pushes mobs together with
-// (skillShoves) fills the boxes of the attacks after it.
-var (
-	statBuffs = []constant.SkillID{constant.SkillMapleWarrior, constant.SkillMapleWarrior1221000, constant.SkillMapleWarrior1321000,
-		constant.SkillMapleWarrior2121000, constant.SkillMapleWarrior2221000, constant.SkillMapleWarrior2321000,
-		constant.SkillMapleWarrior3121000, constant.SkillMapleWarrior3221000, constant.SkillMapleWarrior4121000,
-		constant.SkillMapleWarrior4221000, constant.SkillMapleWarrior5121000, constant.SkillMapleWarrior5221000}
-	spellAmplifiers = []constant.SkillID{constant.SkillElementAmplification, constant.SkillElementAmplification2210001,
-		constant.SkillElementAmplificationCygnus}
-	partners = []constant.SkillID{constant.SkillShadowPartner, constant.SkillShadowPartnerCygnus}
-	expBuffs = []constant.SkillID{constant.SkillHolySymbol}
-	stances  = []constant.SkillID{constant.SkillStance, constant.SkillStance1221002, constant.SkillStance1321002}
-	blinks   = []constant.SkillID{constant.SkillTeleport, constant.SkillTeleport2201002, constant.SkillTeleport2301001,
-		constant.SkillFlashJump, constant.SkillFlashJumpCygnus}
-)
 
 // knockShare is the share of a hunt the character spends flying from the blows that push it, and climbing back where
 // one throws it off its floor: about an eighth on the live runs of every class (ledger fall, 13% on all77-r0).
@@ -84,8 +66,8 @@ func (p *skillPlan) next() (uint32, bool) {
 	pool := slices.DeleteFunc(p.pool(), func(sk *wz.Skill) bool { return !p.uses(sk) })
 	if p.worth(p.levels) > p.worth(map[uint32]int{}) {
 		for _, sk := range pool {
-			grows := slices.Contains(hpGrowth, constant.SkillID(sk.ID)) || slices.Contains(mpGrowth, constant.SkillID(sk.ID))
-			if grows && p.levels[sk.ID] < p.limit(sk) {
+			g := traitOf(sk.ID).gives
+			if (g == giftHP || g == giftMP) && p.levels[sk.ID] < p.limit(sk) {
 				if first, _, ok := p.raise(maps.Clone(p.levels), sk, p.levels[sk.ID]+1); ok {
 					return first, true
 				}
@@ -231,7 +213,7 @@ func (p *skillPlan) fits(sk *wz.Skill) bool {
 		return false
 	}
 	ours := func(mastery uint32) bool {
-		return slices.ContainsFunc(p.weapons, func(w int) bool { return slices.Contains(weaponMastery[w], mastery) })
+		return slices.ContainsFunc(p.weapons, func(w int) bool { return slices.Contains(weaponOf(w).masteries, mastery) })
 	}
 	if mastery(sk.ID) && !ours(sk.ID) {
 		return false
@@ -246,8 +228,8 @@ func (p *skillPlan) fits(sk *wz.Skill) bool {
 
 // mastery reports whether the skill is the mastery of a weapon.
 func mastery(id uint32) bool {
-	for _, ids := range weaponMastery {
-		if slices.Contains(ids, id) {
+	for _, k := range weaponKinds {
+		if slices.Contains(k.masteries, id) {
 			return true
 		}
 	}
@@ -279,15 +261,19 @@ func (p *skillPlan) keeps(levels map[uint32]int, st wz.SkillState) bool {
 // the passives and buffs, over the share of the hunt the bot attacks in, times the experience it gets. It weighs only
 // the skills SP buys for the class, as a kit has them: the beginner's and those of another weapon add nothing.
 func (p *skillPlan) worth(levels map[uint32]int) float64 {
+	// In id order, so the sums round the same each time: a point that adds nothing must add exactly nothing.
+	order := slices.Sorted(maps.Keys(levels))
 	weapon := p.weapons[0]
+	kind := weaponOf(weapon)
 	swing := huntSwing.Seconds()
 	speed, pad, mad, stat, partner, amp, charge, expUp, move := 0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0
 	casting, stance := 0.0, 0.0
-	reach := shootRanges[weapon].base
+	reach := kind.reach
 	mastery, expert, boost := 0.1, 0.0, 0.0
 	critChance, critPercent := 0.0, 100.0
 	gather := false
-	for id, lv := range levels {
+	for _, id := range order {
+		lv := levels[id]
 		sk := p.wz.Skills[id]
 		if lv <= 0 || sk == nil || !p.fits(sk) {
 			continue
@@ -296,31 +282,32 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		if d == nil {
 			continue
 		}
-		if _, ok := skillShoves[id]; ok {
+		t := traitOf(id)
+		if t.shove != 0 {
 			gather = true
 		}
-		if slices.Contains(blinks, constant.SkillID(id)) {
+		if t.blink {
 			move += blinkSpeed
 		}
-		if slices.Contains(shootRanges[weapon].passives, id) {
+		if slices.Contains(kind.longer, id) {
 			reach += int(d.Range)
 		}
 		// The masteries, critical passives and amplifiers work as they are learned, whether their data marks them
 		// passive or not.
 		switch {
-		case slices.Contains(weaponMastery[weapon], id) && d.Mastery > 0:
+		case slices.Contains(kind.masteries, id) && d.Mastery > 0:
 			mastery = max(mastery, float64(10+5*d.Mastery)/100)
 			continue
-		case id == weaponExperts[weapon] && d.Mastery > 0:
+		case id == kind.expert && d.Mastery > 0:
 			expert = float64(10+5*d.Mastery) / 100
 			pad += float64(d.X)
 			continue
-		case id == masteryBoosts[weapon]:
+		case id == kind.boost:
 			boost = float64(5*d.Mastery) / 100
-		case slices.Contains(criticalPassives[weapon], id):
+		case slices.Contains(kind.criticals, id):
 			critChance, critPercent = float64(d.Prop), float64(d.Damage)
 			continue
-		case slices.Contains(spellAmplifiers, constant.SkillID(id)):
+		case t.gives == giftSpells:
 			amp = float64(d.Y) / 100
 			continue
 		}
@@ -338,19 +325,20 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		// A booster speeds the swings by its x; a debuff on mobs (Threaten, Disorder) lowers two stats by x and y.
 		case d.X < 0 && d.Y == 0 && d.Damage == 0 && d.Prop == 0 && d.MobCount == 0:
 			speed = min(speed, d.X)
-		case slices.Contains(statBuffs, constant.SkillID(id)):
+		case t.gives == giftStats:
 			stat = float64(d.X) * uptime
-		case slices.Contains(criticalBuffs, constant.SkillID(id)):
+		case t.gives == giftCritical:
 			critChance += float64(d.X) * uptime
 			critPercent += float64(d.Y-100) * uptime
-		case slices.Contains(partners, constant.SkillID(id)):
+		case t.gives == giftPartner:
 			partner = float64(d.Y) * uptime
-		case slices.Contains(expBuffs, constant.SkillID(id)):
+		case t.gives == giftExp:
 			expUp = float64(d.X) * uptime
-		case slices.Contains(stances, constant.SkillID(id)):
+		case t.gives == giftStance:
 			stance = float64(min(d.Prop, 100)) / 100 * uptime
-		case slices.Contains(combos, constant.SkillID(id)):
-			charge = max(charge, 1+(p.orbPercent(levels, id, lv)/100-1)*uptime)
+		case t.advanced != 0:
+			c, _ := comboOf(p.wz, id, func(skill uint32) int { return levels[skill] })
+			charge = max(charge, 1+(c.mean()/100-1)*uptime)
 		case sk.GivesState() && d.Damage > 100 && d.Prop == 0:
 			charge = max(charge, 1+float64(d.Damage-100)/100*uptime)
 		case d.PAD > 0 || d.MAD > 0 || d.Speed > 0:
@@ -395,7 +383,8 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		}
 		best := 100 * physical / swing
 		summons := 0.0
-		for id, lv := range levels {
+		for _, id := range order {
+			lv := levels[id]
 			sk := p.wz.Skills[id]
 			if lv <= 0 || sk == nil || !sk.Attack || sk.Meso || !p.fits(sk) {
 				continue
@@ -446,37 +435,9 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		walk /= gatherFactor
 	}
 	// A shooter walks to where its shot reaches the next mob, so the longer the shot, the less of the hunt it walks.
-	if base := shootRanges[weapon].base; base > 0 {
-		walk *= float64(base) / float64(reach)
+	if kind.reach > 0 {
+		walk *= float64(kind.reach) / float64(reach)
 	}
 	hunting := (1 - min(casting, 0.5)) / (1 - walk + walk*100/(100+move)) * (1 - knockShare*(1-stance)) / (1 - knockShare)
 	return rate * statFactor * hunting * (1 + expUp/100)
-}
-
-// combos are the Combo Attacks, whose orbs raise every attack (skillPlan.orbPercent).
-var combos = []constant.SkillID{constant.SkillComboAttack, constant.SkillComboAttackCygnus}
-
-// orbPercent is the damage percent the orbs of Combo Attack id at level lv give an attack, the mean over a round
-// from one orb to the most it holds, as the bot spends them all on a finisher and gathers them again (combo.spends):
-// Advanced Combo raises the most and, once Combo Attack is at its cap, the percent (BotActor.combo).
-func (p *skillPlan) orbPercent(levels map[uint32]int, id uint32, lv int) float64 {
-	advanced, capLevel := constant.SkillAdvancedCombo, 30
-	if constant.SkillID(id) == constant.SkillComboAttackCygnus {
-		advanced, capLevel = constant.SkillAdvancedComboCygnus, 20
-	}
-	data := p.wz.Skills[id].LevelData[lv]
-	most := data.X
-	if sk := p.wz.Skills[uint32(advanced)]; sk != nil && levels[uint32(advanced)] > 0 {
-		if adv := sk.LevelData[levels[uint32(advanced)]]; adv != nil {
-			most = adv.X
-			if lv >= capLevel {
-				data = adv
-			}
-		}
-	}
-	sum := 0.0
-	for orbs := 1; orbs <= most; orbs++ {
-		sum += data.ComboPercent(lv, orbs, false)
-	}
-	return sum / float64(max(most, 1))
 }

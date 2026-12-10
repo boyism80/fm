@@ -83,12 +83,12 @@ func (e *shopExec) plan(a *BotActor) {
 		return
 	}
 	if e.act.Item == 0 {
-		wt := a.stats().weaponType
-		if wt != 47 && wt != 49 {
+		weapon := a.stats().weapon
+		if !weapon.recharges {
 			return
 		}
 		for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
-			if !projectileFor(wt, item.ItemID) || e.shop.Find(item.ItemID) == nil {
+			if !weapon.fires(item.ItemID) || e.shop.Find(item.ItemID) == nil {
 				continue
 			}
 			if int(item.Count) < a.rechargeTo(item.ItemID) {
@@ -167,7 +167,7 @@ func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
 			return false
 		}
 	}
-	if projectileFor(a.stats().weaponType, itemID) {
+	if a.stats().weapon.fires(itemID) {
 		return false
 	}
 	for id := range a.b.Skills {

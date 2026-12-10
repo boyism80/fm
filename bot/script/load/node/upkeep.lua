@@ -84,9 +84,9 @@ local function shopping(s, town, keep)
             end
         end
     end
-    if s.ranged and bag.recharged(s) == nil and s.projectiles < supply.projectiles then
+    if s.ammo ~= nil and not s.ammo.recharges and s.projectiles < supply.projectiles then
         for id, entry in pairs(sold) do
-            if bag.shoots(s, id) then
+            if bag.fires(s, id) then
                 want(id, supply.projectiles - s.projectiles, entry.price)
                 break
             end
@@ -119,8 +119,7 @@ local function plan_errands(s, errand)
         local entry = sold[w.item]
         trade(entry.map, { kind = "buy", npc = entry.npc, item = w.item, count = w.count }, "buy")
     end
-    local family = bag.recharged(s)
-    if family ~= nil and s.projectiles < memory.supply.projectiles then
+    if s.ammo ~= nil and s.ammo.recharges and s.projectiles < memory.supply.projectiles then
         -- A shop recharges the stars or bullets it lists, and only slots short of full; with no slot to recharge, a
         -- shop that prices one sells a new set of it. The nearest shop that does what the bot needs is used.
         local near, near_steps, near_act = nil, nil, nil
@@ -132,7 +131,7 @@ local function plan_errands(s, errand)
             end
             if next(s.recharges) == nil then
                 for id, price in pairs(sh.items) do
-                    if math.floor(id / 10000) == family and price > 0 and (act.item == nil or price < sh.items[act.item]) then
+                    if bag.fires(s, id) and price > 0 and (act.item == nil or price < sh.items[act.item]) then
                         act.item, act.count = id, 1
                     end
                 end

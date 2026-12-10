@@ -2,7 +2,6 @@ package load
 
 import (
 	"math"
-	"slices"
 	"time"
 
 	"github.com/boyism80/fm/maple/constant"
@@ -19,7 +18,10 @@ const clientPercent = 0.009999999776482582
 // charStats is what the client computes for the character from its base stats, worn equipment, and buffs
 // (docs/analysis/client-damage §4).
 type charStats struct {
-	level, class           int
+	level int
+	// line is what its job gives it and weapon the kind of the weapon it holds.
+	line                   *jobLine
+	weapon                 *weaponKind
 	str, dex, intl, luk    int
 	pad, mad, pdd, acc     int
 	mdd, eva               int
@@ -37,49 +39,8 @@ type charStats struct {
 	partner *wz.SkillLevelData
 }
 
-// Mastery passives by weapon type; the client picks the one the weapon uses (0x6392AF).
-var weaponMastery = map[int][]uint32{
-	30: {1100000, 1200000}, 40: {1100000, 1200000},
-	31: {1100001}, 41: {1100001},
-	32: {1200001}, 42: {1200001},
-	43: {1300000}, 44: {1300001},
-	45: {3100000}, 46: {3200000},
-	47: {4100000}, 33: {4200000},
-	48: {5100001}, 49: {5200000},
-}
-
-// Weapon experts by weapon type: one the character learned takes the place of the mastery, and its x adds to the
-// weapon attack where the mastery's adds to the accuracy (Skill_WeaponMastery 0x6392AF, BasicStat_Calc 0x64BB01).
-var weaponExperts = map[int]uint32{45: 3120005, 46: 3220004}
-
-// Skills whose mastery the client adds to a weapon's, learned and not cast: Beholder's to the spear's and the
-// polearm's (Skill_WeaponMastery 0x6393AF, 0x6395BD).
-var masteryBoosts = map[int]uint32{43: 1321007, 44: 1321007}
-
-// Critical passives by weapon type, their prop the chance and damage the percent of a crit (the server's
-// criticalLevelData).
-var criticalPassives = map[int][]uint32{
-	45: {3000001, 13000000}, 46: {3000001, 13000000},
-	47: {4100001, 14100001},
-	48: {15110000},
-}
-
 // Passives whose x the client adds to accuracy and y to avoid (0x64ADD0).
 var accuracyPassives = []uint32{3000000, 4000000, 5000000, 14000000, 15000000}
-
-// How far a shot flies by weapon type, and the passives that lengthen it (UserLocal_TryShootAttack 0x7A9C77): the
-// client shoots along a line in front of the character this long, for a basic shot and a skill with no box alike.
-var shootRanges = map[int]struct {
-	base     int
-	passives []uint32
-}{
-	45: {300, []uint32{3000002, 13000001}}, 46: {300, []uint32{3000002, 13000001}},
-	47: {200, []uint32{4000001, 14000001}}, 49: {200, nil},
-}
-
-// ownRangeShots are the shots that fly as far as the skill's own range rather than the weapon's
-// (UserLocal_TryShootAttack 0x7AA19F).
-var ownRangeShots = []uint32{3121003, 3221003, 5121002, 5221007, 5001003, 5201006, 5210000, 5221004, 5211006, 5220011, 5221009, 15111007, 15111006, 11101004}
 
 // stats are the character's stats, worked out once between two packets: only the server changes what they come from.
 func (a *BotActor) stats() charStats {
@@ -94,7 +55,7 @@ func (a *BotActor) stats() charStats {
 func (a *BotActor) measure() charStats {
 	b := a.b
 	s := charStats{
-		level: int(b.Level), class: int(b.Class),
+		level: int(b.Level), line: lineOf(int(b.Class)), weapon: bare,
 		str: int(b.Str), dex: int(b.Dex), intl: int(b.Int), luk: int(b.Luk),
 		attackSpeed: 6,
 	}
@@ -109,6 +70,7 @@ func (a *BotActor) measure() charStats {
 		if slot == -11 {
 			s.weaponID = item.ItemID
 			s.weaponType = int(item.ItemID/10000) % 100
+			s.weapon = weaponOf(s.weaponType)
 			if w, ok := a.wz.Items[item.ItemID].(*wz.Weapon); ok {
 				s.weaponAttack = min(max(w.Attack, 0), 9)
 				if w.AttackSpeed > 0 {
@@ -120,28 +82,15 @@ func (a *BotActor) measure() charStats {
 	// The thrown star, arrow, or bullet the client fires adds its attack to the weapon's; a bow under Soul Arrow
 	// shoots none (docs/analysis/client-damage §5.1). A capsule fired in its place is weighed by its skill.
 	_, soul := b.Buff(constant.BuffFlagSoulArrow)
-	if !soul || (s.weaponType != 45 && s.weaponType != 46) {
+	if !soul || !s.weapon.free {
 		_, thrownID := a.projectile(s.weaponType, 0)
 		if c, ok := a.wz.Items[thrownID].(*wz.Consume); ok {
 			s.pad += int(c.ScrollIncPAD)
 		}
 	}
 	s.mad += s.intl
-	// The base accuracy and avoid by class branch, brawlers and gunslingers apart (0x64ADD0).
-	switch {
-	case s.class/10 == 51:
-		s.acc += int(0.9*float64(s.dex) + 0.3*float64(s.luk))
-		s.eva += int(1.5*float64(s.dex) + float64(s.luk/2))
-	case s.class/10 == 52:
-		s.acc += int(0.6*float64(s.dex) + 0.3*float64(s.luk))
-		s.eva += s.luk/2 + s.dex/8
-	case a.isClass(3) || a.isClass(4) || a.isClass(5):
-		s.acc += int(0.6*float64(s.dex) + 0.3*float64(s.luk))
-		s.eva += s.dex/4 + s.luk/2
-	default:
-		s.acc += int(0.8*float64(s.dex) + 0.5*float64(s.luk))
-		s.eva += s.dex/4 + s.luk/2
-	}
+	s.acc += int(s.line.accDex*float64(s.dex) + s.line.accLuk*float64(s.luk))
+	s.eva += s.line.dodge(s.dex, s.luk)
 	if v, ok := b.Buff(constant.BuffFlagWeaponAtk); ok {
 		s.pad += int(v)
 	}
@@ -165,7 +114,7 @@ func (a *BotActor) measure() charStats {
 	}
 	s.partner = a.shadowPartner()
 	s.critPercent = 100
-	for _, id := range criticalPassives[s.weaponType] {
+	for _, id := range s.weapon.criticals {
 		if d := a.skill(id); d != nil {
 			s.critChance, s.critPercent = float64(d.Prop), float64(d.Damage)
 		}
@@ -175,17 +124,17 @@ func (a *BotActor) measure() charStats {
 		s.critChance += float64(v >> 8)
 		s.critPercent += float64(v & 0xFF)
 	}
-	for _, id := range weaponMastery[s.weaponType] {
+	for _, id := range s.weapon.masteries {
 		if d := a.skill(id); d != nil && d.Mastery > 0 {
 			s.mastery = d.Mastery
 			s.acc += d.X
 		}
 	}
-	if d := a.skill(weaponExperts[s.weaponType]); d != nil && d.Mastery > 0 {
+	if d := a.skill(s.weapon.expert); d != nil && d.Mastery > 0 {
 		s.mastery = d.Mastery
 		s.pad += d.X
 	}
-	if d := a.skill(masteryBoosts[s.weaponType]); d != nil {
+	if d := a.skill(s.weapon.boost); d != nil {
 		s.mastery += d.Mastery
 	}
 	for _, id := range accuracyPassives {
@@ -194,27 +143,17 @@ func (a *BotActor) measure() charStats {
 		}
 	}
 	s.acc, s.eva = min(max(s.acc, 0), 999), min(max(s.eva, 0), 999)
-	shoot := shootRanges[s.weaponType]
-	s.shootRange = shoot.base
-	for _, id := range shoot.passives {
+	s.shootRange = s.weapon.reach
+	for _, id := range s.weapon.longer {
 		if d := a.skill(id); d != nil {
 			s.shootRange += d.Range
 		}
 	}
-	switch {
-	case a.isClass(1):
-		if d := a.skill(1000000); d != nil {
-			s.hpRecovery = d.HP
-		}
-	case a.isClass(2):
-		s.mpRecovery = int(float64(a.b.Skills[2000000]) * float64(s.level) * 0.1)
+	if d := a.skill(1000000); d != nil {
+		s.hpRecovery = d.HP
 	}
+	s.mpRecovery = int(float64(a.b.Skills[2000000]) * float64(s.level) * 0.1)
 	return s
-}
-
-// isClass reports the branch of the class the way the client reads it: the hundreds digit.
-func (a *BotActor) isClass(branch int) bool {
-	return int(a.b.Class)%1000/100 == branch
 }
 
 // strikes reports whether skill `id` is an attack the bot can make with the weapon it holds. One that flies a
@@ -226,7 +165,7 @@ func (a *BotActor) strikes(id uint32) bool {
 	if sk == nil || !sk.Attack || sk.Meso || sk.SummonMobCount > 0 || !sk.FitsWeapon(a.stats().weaponType) {
 		return false
 	}
-	return !sk.Projectile || a.ranged() || a.isClass(2)
+	return !sk.Projectile || a.ranged() || a.magicSkill(id)
 }
 
 // swings reports whether the client swings the skill now, with mp left and in the air or not: it would use the skill,
@@ -252,7 +191,7 @@ func (a *BotActor) refusal(skill uint32, mp int) string {
 	if mp < a.mpCost(skill) {
 		return "NO_MP"
 	}
-	if hp := int(a.b.HP); hp <= a.hpCost(skill) || slices.Contains(roars, skill) && hp < int(a.b.MaxHP)/2 {
+	if hp := int(a.b.HP); hp <= a.hpCost(skill) || traitOf(skill).roar && hp < int(a.b.MaxHP)/2 {
 		return "NO_HP"
 	}
 	if a.b.Cooling(skill, a.now) {
@@ -325,16 +264,6 @@ func (a *BotActor) mobCount(skill uint32) int {
 	return 1
 }
 
-// amplifiedSpells are the spells whose MP the learned Element Amplification multiplies by its x
-// (Skill_ElementAmplification 0x63A248).
-var amplifiedSpells = []uint32{2001004, 2001005, 2101004, 2101005, 2111002, 2111003, 2111006, 2121001, 2121003, 2121006,
-	2121007, 2201004, 2201005, 2211002, 2211003, 2211006, 2221001, 2221003, 2221006, 2221007, 12001003, 12101002, 12101006,
-	12111003, 12111005, 12111006}
-
-// roars are the attacks that take x percent of the user's max HP in place of an hpCon, refused under half of it
-// (Skill_CheckUseCost 0x638F6C), and stun the user y seconds (the server's skill script).
-var roars = []uint32{1311006}
-
 // hpCost is the HP the client takes for the skill (Skill_CheckUseCost 0x638F69): its hpCon, or a roar's share of max
 // HP. The client refuses the skill unless more HP than that is left.
 func (a *BotActor) hpCost(skill uint32) int {
@@ -342,7 +271,7 @@ func (a *BotActor) hpCost(skill uint32) int {
 	if d == nil {
 		return 0
 	}
-	if slices.Contains(roars, skill) {
+	if traitOf(skill).roar {
 		return int(a.b.MaxHP) * d.X / 100
 	}
 	return d.HPCon
@@ -350,7 +279,7 @@ func (a *BotActor) hpCost(skill uint32) int {
 
 // selfStun is how long the skill stuns its user.
 func (a *BotActor) selfStun(skill uint32) time.Duration {
-	if d := a.skill(skill); d != nil && slices.Contains(roars, skill) {
+	if d := a.skill(skill); d != nil && traitOf(skill).roar {
 		return time.Duration(d.Y) * time.Second
 	}
 	return 0
@@ -364,7 +293,7 @@ func (a *BotActor) mpCost(skill uint32) int {
 		return 0
 	}
 	cost := d.MPCon
-	if amp := a.amplifier(); amp != nil && slices.Contains(amplifiedSpells, skill) {
+	if amp := a.amplifier(); amp != nil && traitOf(skill).amplified {
 		cost = cost * amp.X / 100
 	}
 	if infinity, _ := a.b.Buff(constant.BuffFlagInfinity); infinity != 0 {
@@ -378,12 +307,18 @@ func (a *BotActor) mpCost(skill uint32) int {
 
 // amplifier is the level data of the Element Amplification the bot learned, nil when it learned none.
 func (a *BotActor) amplifier() *wz.SkillLevelData {
-	for _, id := range spellAmplifiers {
-		if amp := a.skill(uint32(id)); amp != nil {
-			return amp
+	d, _ := a.given(giftSpells)
+	return d
+}
+
+// given is the level data of the skill the bot learned that gives the gift, with the skill; nil when it learned none.
+func (a *BotActor) given(g gift) (*wz.SkillLevelData, uint32) {
+	for _, id := range givers[g] {
+		if d := a.skill(id); d != nil {
+			return d, id
 		}
 	}
-	return nil
+	return nil, 0
 }
 
 // amplified is the percent the learned Element Amplification puts on the damage of every spell, its y (0x63A248 as
@@ -438,35 +373,24 @@ func (s charStats) physicalHit(a *BotActor, mob *wz.Mob, pad int) int {
 // physicalMiss is the chance in percent that a mob's physical hit misses the character (CalcMobPhysicalMiss
 // 0x657F84).
 func (s charStats) physicalMiss(mob *wz.Mob) float64 {
-	branch := s.class % 1000 / 100
 	acc := float64(min(max(mob.ACC, 0), 999))
 	odds := math.Inf(1)
 	if acc > 0 {
 		odds = float64(s.dodge(mob)) / (acc * 4.5) * 100
 	}
-	lo, hi := 2.0, 80.0
-	if branch == 4 {
-		lo, hi = 5, 95
-	}
-	return math.Min(math.Max(odds, lo), hi)
+	return math.Min(math.Max(odds, s.line.least), s.line.most)
 }
 
 // physicalDamage is the damage of a physical hit that lands: the mob's PAD rolled and cut by the character's defense.
 func (s charStats) physicalDamage(a *BotActor, mob *wz.Mob, pad int, roll func(lo, hi float64) float64) float64 {
-	branch := s.class % 1000 / 100
 	p := float64(min(max(pad, 0), 1999))
 	raw := roll(0.8*p, 0.85*p) * p * 0.01
 	pdd := float64(min(max(s.pdd, 0), 1999))
 	std := 0.0
-	if branch < len(a.wz.StandardPDD) {
-		std = float64(a.wz.StandardPDD[branch][min(s.level, 200)])
+	if s.line.standard < len(a.wz.StandardPDD) {
+		std = float64(a.wz.StandardPDD[s.line.standard][min(s.level, 200)])
 	}
-	var stat float64
-	if branch == 1 {
-		stat = float64(s.luk+s.dex)*0.25 + float64(s.intl)/9 + float64(s.str)/3.5
-	} else {
-		stat = float64(s.luk)*0.25 + float64(s.dex)/3.5 + float64(s.str)*0.4 + float64(s.intl)/9
-	}
+	stat := s.line.guard(s)
 	lv := float64(s.level)
 	base := (stat*0.00125 + 0.28) * pdd
 	var cut float64
@@ -549,11 +473,7 @@ func (s charStats) magicDamage(mob *wz.Mob, roll func(lo, hi float64) float64) f
 	m := float64(min(max(mob.MADamage, 0), 1999))
 	raw := roll(0.75*m, 0.8*m) * m * 0.01
 	mdd := float64(min(max(s.mdd, 0), 1999))
-	cut := 0.25
-	if s.class%1000/100 == 2 {
-		cut = 0.3
-	}
-	dmg := raw - (float64(s.luk)*0.2+float64(s.str)/7+float64(s.dex)/6+mdd)*cut
+	dmg := raw - (float64(s.luk)*0.2+float64(s.str)/7+float64(s.dex)/6+mdd)*s.line.ward
 	return math.Max(dmg, 1)
 }
 
@@ -632,16 +552,6 @@ var shootActions = map[string]bool{
 	"stormbreath": true, "magnumshot": true, "windshot": true,
 }
 
-// gunShots are the gun skills and actions the client figures as a shot though the action is not one (0x6548E4):
-// Grenade, Aerial Strike and the Battleship's guns, and the actions of Flamethrower and Ice Splitter.
-var (
-	gunShots       = []constant.SkillID{constant.SkillGrenade, constant.SkillAerialStrike, constant.SkillBattleshipCannon, constant.SkillBattleshipTorpedo}
-	gunShotActions = []string{"fireburner", "coolingeffect"}
-)
-
-// clawThrows are the claw skills the client figures as a throw though their action is not a shot (0x6548E4).
-var clawThrows = []constant.SkillID{constant.SkillAssassinate, constant.SkillNinjaStorm, constant.SkillVampire, constant.SkillPoisonBomb}
-
 // foe is a mob as an attack meets it: its model and the buffs the server showed on it, none on a mob the bot only
 // pictures.
 type foe struct {
@@ -682,7 +592,7 @@ func (f foe) kept(magic bool) float64 {
 func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi float64) float64) float64 {
 	// The client figures a sparing attack's hit as 1 before anything else (0x6548E4); the game's script sets the
 	// damage it does.
-	if slices.Contains(sparing, constant.SkillID(skill)) {
+	if traitOf(skill).sparing {
 		return 1
 	}
 	data := a.skill(skill)
@@ -700,7 +610,7 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 	// Flamethrower and Ice Splitter fire their capsule, whose attack stands in for the bullet's, and hit half as hard
 	// with any other bullet (0x6548E4).
 	half := false
-	if group, ok := capsules[constant.SkillID(skill)]; ok {
+	if group := traitOf(skill).capsule; group != 0 {
 		incPAD := func(itemID uint32) int {
 			if c, ok := a.wz.Items[itemID].(*wz.Consume); ok {
 				return int(c.ScrollIncPAD)
@@ -712,58 +622,9 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 		w = min(max(w+float64(incPAD(fired)-incPAD(bullet)), 0), 5000)
 		half = fired/1000 != group
 	}
-	var base float64
-	switch s.weaponType {
-	case 30, 31, 32, 37, 38:
-		base = (4*main(s.str) + float64(s.dex)) * w / 100
-	case 33:
-		if a.isClass(4) {
-			base = (3.6*main(s.luk) + float64(s.str+s.dex)) * w / 100
-		} else {
-			base = (4*main(s.str) + float64(s.dex)) * w / 100
-		}
-	case 40:
-		base = (4.6*main(s.str) + float64(s.dex)) * w / 100
-	case 41, 42:
-		base = (3.4*main(s.str) + float64(s.dex)) * w / 100
-	case 43, 44:
-		base = (3*main(s.str) + float64(s.dex)) * w / 100
-	case 45, 46:
-		c := 3.4
-		if s.weaponType == 46 {
-			c = 3.6
-		}
-		switch {
-		case skill == uint32(constant.SkillPowerKnockBack), skill == uint32(constant.SkillPowerKnockBack3201003):
-			base = (3.4*main(s.dex) + float64(s.str)) * w / 150
-		case !shot:
-			base = (main(s.dex) + float64(s.str)) * w / 200
-		default:
-			base = (c*main(s.dex) + float64(s.str)) * w / 100
-		}
-	case 47:
-		switch id := constant.SkillID(skill); {
-		case id == constant.SkillLuckySeven, id == constant.SkillTripleThrow, id == constant.SkillLuckySevenCygnus, id == constant.SkillTripleThrowCygnus:
-			base = 5 * roll(0.5*float64(s.luk), float64(s.luk)) * w / 100
-		case !shot && !slices.Contains(clawThrows, id):
-			// A claw swung on its melee path hits as a punch (0x6548E4).
-			base = (main(s.luk) + float64(s.str+s.dex)) * w / 150
-		default:
-			base = (3.6*main(s.luk) + float64(s.str+s.dex)) * w / 100
-		}
-	case 48:
-		base = (4.8*main(s.str) + float64(s.dex)) * w / 100
-	case 49:
-		switch {
-		case shot, slices.Contains(gunShots, constant.SkillID(skill)), slices.Contains(gunShotActions, action):
-			base = (3.6*main(s.dex) + float64(s.str)) * w / 100
-		case action == "somersault" || action == "straight":
-			base = (1.8*main(s.dex) + float64(s.str)) * w / 100
-		default:
-			base = (main(s.dex) + float64(s.str)) * w / 200
-		}
-	default:
-		base = 4.2 * main(s.str) * w / 100
+	base := a.formula(s, skill, shot, action).figure(s, w, main)
+	if traitOf(skill).lucky {
+		base = 5 * roll(0.5*float64(s.luk), float64(s.luk)) * w / 100
 	}
 	if half {
 		base /= 2
@@ -799,48 +660,55 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 	return math.Max(base*mob.kept(false)/100, 1)
 }
 
-// berserk is the Dark Knight's Berserk the bot learned, which adds its damage while HP is at most x percent; nil
-// for any other bot.
-func (a *BotActor) berserk() *wz.SkillLevelData {
-	if a.b.Class != uint16(constant.ClassDarkKnight) {
-		return nil
+// formula is how the client figures a hit of the skill with the weapon the character holds, a shot or a swing
+// (0x6548E4).
+func (a *BotActor) formula(s charStats, skill uint32, shot bool, action string) formula {
+	k := s.weapon
+	t := traitOf(skill)
+	switch {
+	case !k.shoots():
+		if f, ok := k.apt[s.line.main]; ok {
+			return f
+		}
+		return k.hit
+	case t.knockBack:
+		return aimed(3.4, 150)
+	case shot || t.shot:
+		return k.hit
 	}
-	return a.skill(uint32(constant.SkillBerserk))
+	if f, ok := k.moves[action]; ok {
+		return f
+	}
+	return k.swung
 }
 
-// targetFactors are what the client multiplies each hit on the i-th target of these attacks by (0x632A1C: 0x970358,
-// 0x9703D0, 0x970448); a target past the table takes nothing.
-var targetFactors = map[constant.SkillID][]float64{
-	constant.SkillIronArrowCrossbow: {1, .9, .81, .729, .6561, .59049, .531441, .478296, .430467, .38741, .348678, .31381, .282429, .254186, .228767},
-	constant.SkillChainLightning:    {1, .5, .25, .125, .0625, .03125},
-	constant.SkillBarrage:           {1, .5, .25, .125, .0625, .03125},
-	constant.SkillPiercing:          {1, 1.2, 1.44, 1.728, 2.0736, 2.48832},
+// berserk is the Berserk the bot learned, which adds its damage while HP is at most x percent; nil with none.
+func (a *BotActor) berserk() *wz.SkillLevelData {
+	return a.skill(uint32(constant.SkillBerserk))
 }
 
 // targetFactor is what the client multiplies each rolled hit on the i-th target of an attack by. Arrow Bomb's first
 // target takes half and the rest its x percent.
 func (a *BotActor) targetFactor(skill uint32, i int) float64 {
-	if constant.SkillID(skill) == constant.SkillArrowBombBow {
-		if i == 0 {
-			return .5
-		}
+	t := traitOf(skill)
+	switch {
+	case t.burst && i == 0:
+		return .5
+	case t.burst:
 		return float64(a.skill(skill).X) / 100
-	}
-	factors, ok := targetFactors[constant.SkillID(skill)]
-	if !ok {
+	case t.targets == nil:
 		return 1
-	}
-	if i >= len(factors) {
+	case i >= len(t.targets):
 		return 0
 	}
-	return factors[i]
+	return t.targets[i]
 }
 
 // scale multiplies the rolled hits on the i-th target of an attack the way the client does after rolling them, and
 // reports whether the attack ends at this target: an Arrow Bomb whose first hit on its first target missed bursts on
 // nothing, so the client sends that target alone (UserLocal_TryShootAttack 0x7AB2DF).
 func (a *BotActor) scale(skill uint32, i int, damages []dto.DamagePair) bool {
-	stop := constant.SkillID(skill) == constant.SkillArrowBombBow && i == 0 && damages[0].Damage == 0
+	stop := traitOf(skill).burst && i == 0 && damages[0].Damage == 0
 	f := a.targetFactor(skill, i)
 	for j := range damages {
 		damages[j].Damage = uint32(float64(damages[j].Damage) * f)
@@ -865,13 +733,7 @@ func (a *BotActor) summoned(mob *wz.Mob, skill uint32, data *wz.SkillLevelData, 
 		d -= roll(0.5, 0.6) * float64(min(max(mob.MDDamage, 0), 1999))
 		return math.Max(d, 1)
 	}
-	p, second := s.dex, s.str
-	switch {
-	case a.isClass(1), a.isClass(5):
-		p, second = s.str, s.dex
-	case a.isClass(4):
-		p, second = s.luk, s.dex
-	}
+	p, second := s.stat(s.line.calls[0]), s.stat(s.line.calls[1])
 	d := (2.5*roll(0.7*float64(p), float64(p)) + float64(second)) * float64(data.PAD) / 100
 	if sk := a.wz.Skills[skill]; sk != nil {
 		d *= elementFactor(mob, sk.ElemAttr, 1)
@@ -902,23 +764,14 @@ func (a *BotActor) spelled(mob foe, skill uint32, d float64, roll func(lo, hi fl
 	return math.Max(d*mob.kept(true)/100, 1)
 }
 
-// ambushes are the skills the client casts on the mobs in their box rather than swings (Skill_UseOnMobs 0x7BCE88):
-// the server puts Ninja Ambush on each, which takes (level+30)·damage·(STR+LUK)/2000 HP of it, at most 30000, every
-// second of the skill's time and never its last 1 HP (the game's combat.apply_ninja_ambush_skill, MobPoisonTickTimer).
-var ambushes = []constant.SkillID{constant.SkillNinjaAmbush, constant.SkillNinjaAmbush4221004}
-
 // ambushed reports whether the skill is an ambush and mob oid already carries it: another cast adds nothing.
 func (a *BotActor) ambushed(skill, oid uint32) bool {
-	if !slices.Contains(ambushes, constant.SkillID(skill)) {
+	if !traitOf(skill).ambush {
 		return false
 	}
 	_, ok := a.b.MobBuffs[oid][constant.MobBuffNinjaAmbush]
 	return ok
 }
-
-// sparing are the attacks the game's skill script cuts to leave a mob that is no boss 1 HP (script/skill/1221011.lua,
-// Sanctuary): they never kill one, and another attack finishes it.
-var sparing = []constant.SkillID{constant.SkillSanctuary}
 
 // hpLeft is the least HP the mob may have left by the share the server last showed for it, at least 1.
 func (a *BotActor) hpLeft(oid uint32, mob *wz.Mob) float64 {
@@ -936,14 +789,14 @@ func (a *BotActor) hpLeft(oid uint32, mob *wz.Mob) float64 {
 func (s charStats) worth(a *BotActor, mob foe, skill uint32, i, n int, hp float64) float64 {
 	data := a.skill(skill)
 	whole := math.Max(float64(mob.MaxHP), 1)
-	if slices.Contains(ambushes, constant.SkillID(skill)) {
+	if traitOf(skill).ambush {
 		if data == nil {
 			return 0
 		}
 		tick := min((int(a.b.Skills[skill])+30)*data.Damage*(s.str+s.luk)/2000, 30000)
 		return max(math.Min(float64(tick)*data.Time.Seconds(), hp-1), 0)
 	}
-	if slices.Contains(sparing, constant.SkillID(skill)) && !mob.Boss {
+	if traitOf(skill).sparing && !mob.Boss {
 		lo, hi := s.physicalAim(mob.Mob)
 		return landing(lo, hi, mob.Mob) * (hp - 1) / 2
 	}
@@ -1022,15 +875,12 @@ func elementFactor(mob *wz.Mob, element string, strength float64) float64 {
 // Element Composition takes half of each of its two elements at full strength, Inferno and Blizzard theirs at their x
 // percent.
 func (a *BotActor) element(mob *wz.Mob, skill uint32, strength float64) float64 {
-	switch constant.SkillID(skill) {
-	case constant.SkillElementComposition:
-		return (elementFactor(mob, "f", 1) + elementFactor(mob, "s", 1)) / 2
-	case constant.SkillElementComposition2211006:
-		return (elementFactor(mob, "i", 1) + elementFactor(mob, "l", 1)) / 2
-	case constant.SkillInferno, constant.SkillBlizzard3211003:
-		if data := a.skill(skill); data != nil {
-			strength = float64(data.X) * clientPercent
-		}
+	t := traitOf(skill)
+	if t.elements != nil {
+		return (elementFactor(mob, t.elements[0], 1) + elementFactor(mob, t.elements[1], 1)) / 2
+	}
+	if data := a.skill(skill); t.partial && data != nil {
+		strength = float64(data.X) * clientPercent
 	}
 	sk := a.wz.Skills[skill]
 	if sk == nil {
@@ -1039,22 +889,15 @@ func (a *BotActor) element(mob *wz.Mob, skill uint32, strength float64) float64 
 	return elementFactor(mob, sk.ElemAttr, strength)
 }
 
-// charges are the element each weapon charge puts on a weapon hit.
-var charges = map[constant.SkillID]string{
-	constant.SkillFireChargeSword: "f", constant.SkillFireChargeBw: "f",
-	constant.SkillIceChargeSword: "i", constant.SkillBlizzardChargeBw: "i",
-	constant.SkillThunderChargeSword: "l", constant.SkillLightningChargeBw: "l", constant.SkillLightningCharge: "l",
-	constant.SkillHolyChargeSword: "h", constant.SkillDivineChargeMace: "h", constant.SkillRadiantCharge: "h",
-}
-
 // charge is what the charge on the bot's weapon makes of a weapon hit on the mob: its damage percent, then its
 // element at its z percent strength (the server's attack.physical); 1 with no charge.
 func (a *BotActor) charge(mob *wz.Mob) float64 {
-	for id, element := range charges {
-		if _, ok := a.buffs[uint32(id)]; !ok {
+	for id := range a.buffs {
+		element := traitOf(id).charge
+		if element == "" {
 			continue
 		}
-		data := a.skill(uint32(id))
+		data := a.skill(id)
 		if data == nil {
 			return 1
 		}

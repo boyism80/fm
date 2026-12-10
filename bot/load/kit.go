@@ -17,8 +17,8 @@ const kitDrinks = 40
 // cape. A kit wears an overall in place of top and pants when it is the newer gear.
 var armorCategories = []uint32{100, 103, 104, 105, 106, 107, 108, 110}
 
-// The level each advancement comes at, and the first-job level of a magician.
-var advanceLevels = []int{10, 30, 70, 120}
+// advanceLevels are the levels the second, third and fourth advancement come at; the first is the line's (jobLine.first).
+var advanceLevels = []int{30, 70, 120}
 
 // outfit fills what the profile leaves out as a player of its class and level would carry: the newest weapon and armor
 // it can wear, each with the upgrade slots worth of the scroll that adds most for its class, the skills its SP buys,
@@ -62,7 +62,7 @@ func (a *BotActor) outfit() {
 		if d := sk.GetLevelData(level); d != nil && d.ItemCon > 0 && counts[uint32(d.ItemCon)] == 0 {
 			add(uint32(d.ItemCon), 200)
 		}
-		if group, ok := capsules[constant.SkillID(id)]; ok {
+		if group := traitOf(id).capsule; group != 0 {
 			add(group*1000, 800)
 		}
 	}
@@ -79,28 +79,19 @@ func (a *BotActor) outfit() {
 		}
 	}
 	add(2030000, 3)
-	switch a.kitWeaponType() {
-	case 45:
-		add(2060000, 2000)
-	case 46:
-		add(2061000, 2000)
+	weapon := weaponOf(lineOf(int(a.profile.Class)).weapons[0])
+	if weapon.shoots() && !weapon.recharges {
+		add(weapon.plain, 2000)
 	}
 	for _, id := range order {
 		a.profile.Items = append(a.profile.Items, fmt.Sprintf("%d:%d", id, counts[id]))
 	}
 	// Stars and bullets recharge only up to their capacity, each in a slot of its own: the kit fills slots of them, as
 	// many as the bot carries out to the field.
-	var ammo uint32
-	switch a.kitWeaponType() {
-	case 47:
-		ammo = 2070000
-	case 49:
-		ammo = 2330000
-	}
-	if model := a.wz.Items[ammo]; model != nil {
+	if model := a.wz.Items[weapon.plain]; model != nil && weapon.recharges {
 		full := int(model.GetCapacity())
 		for range (kitAmmo + full - 1) / full {
-			a.profile.Items = append(a.profile.Items, fmt.Sprintf("%d:%d", ammo, full))
+			a.profile.Items = append(a.profile.Items, fmt.Sprintf("%d:%d", weapon.plain, full))
 		}
 	}
 }
@@ -108,55 +99,15 @@ func (a *BotActor) outfit() {
 // kitAmmo is how many stars or bullets the kit gives at least.
 const kitAmmo = 1000
 
-// branch is the profile's class line: 1 warrior, 2 magician, 3 bowman, 4 thief, 5 pirate, 0 beginner.
-func (a *BotActor) branch() int {
-	return int(a.profile.Class) % 1000 / 100
-}
-
-// kitWeaponType is the weapon type the profile's class fights with; magicians take a wand or a staff, whichever is
-// better.
-func (a *BotActor) kitWeaponType() int {
-	c := int(a.profile.Class)
-	second := c % 100 / 10
-	switch a.branch() {
-	case 1:
-		switch {
-		case c/100 == 21:
-			return 44
-		case second == 3:
-			return 43
-		case second == 0:
-			return 30
-		}
-		return 40
-	case 3:
-		if second == 2 {
-			return 46
-		}
-		return 45
-	case 4:
-		if second == 2 {
-			return 33
-		}
-		return 47
-	case 5:
-		if second == 2 {
-			return 49
-		}
-		return 48
-	}
-	return 30
-}
-
 // kitWeight is what a stat point of the gear is worth to the class: attack most, then its main and second stat.
 func (a *BotActor) kitWeight(ab wz.AbilityStats) float64 {
-	main, second, _, _ := a.growth()
+	line := lineOf(int(a.profile.Class))
 	stat := map[string]float64{"힘": float64(ab.Str), "덱스": float64(ab.Dex), "인트": float64(ab.Int), "럭": float64(ab.Luk)}
 	attack := float64(ab.PAD)
-	if a.branch() == 2 {
+	if weaponOf(line.weapons[0]).casts {
 		attack = float64(ab.MAD)
 	}
-	return attack*4 + stat[main] + stat[second]*0.4 + float64(ab.ACC)*0.1 + float64(ab.Avoid)*0.05 +
+	return attack*4 + stat[line.main] + stat[line.second]*0.4 + float64(ab.ACC)*0.1 + float64(ab.Avoid)*0.05 +
 		float64(ab.PDD)*0.05 + float64(ab.MDD)*0.03 + float64(ab.MaxHP)*0.02 + float64(ab.Speed)*0.2 + float64(ab.Jump)*0.1
 }
 
@@ -171,25 +122,22 @@ func (a *BotActor) wearable(eq wz.Equipment) bool {
 	if int(req.Level) > level {
 		return false
 	}
-	if flag := 1 << (a.branch() - 1); a.branch() > 0 && req.Class > 0 && req.Class&flag == 0 {
-		return false
-	}
-	if a.branch() == 0 && req.Class > 0 {
+	line := lineOf(int(a.profile.Class))
+	if req.Class > 0 && req.Class&line.wears == 0 {
 		return false
 	}
 	category := eq.GetID() / 10000
 	if gender := eq.GetID() / 1000 % 10; category >= 100 && category <= 110 && gender <= 1 && uint8(gender) != a.b.Gender {
 		return false
 	}
-	main, second, _, _ := a.growth()
 	points := 25 + 5*(level-1)
 	need := map[string]int{"힘": int(req.Str), "덱스": int(req.Dex), "인트": int(req.Int), "럭": int(req.Luk)}
 	for name, value := range need {
-		if name != main && name != second && value > 4 {
+		if name != line.main && name != line.second && value > 4 {
 			return false
 		}
 	}
-	return need[second] <= 4+level+level/2 && need[main]+max(need[second], 4+level)+8 <= points
+	return need[line.second] <= 4+level+level/2 && need[line.main]+max(need[line.second], 4+level)+8 <= points
 }
 
 // newer reports whether equipment p is gear to wear over q: the higher required level, then what it adds for the
@@ -198,15 +146,15 @@ func (a *BotActor) newer(p, q wz.Equipment) bool {
 	if p.GetRequired().Level != q.GetRequired().Level {
 		return p.GetRequired().Level > q.GetRequired().Level
 	}
-	return a.kitWeight(p.GetAbility()) > a.kitWeight(q.GetAbility())
+	if x, y := a.kitWeight(p.GetAbility()), a.kitWeight(q.GetAbility()); x != y {
+		return x > y
+	}
+	return p.GetID() < q.GetID()
 }
 
 // gear is the newest weapon and armor the kit's character can wear, one item each part.
 func (a *BotActor) gear() []wz.Equipment {
-	weapons := []int{a.kitWeaponType()}
-	if a.branch() == 2 {
-		weapons = []int{37, 38}
-	}
+	weapons := lineOf(int(a.profile.Class)).weapons
 	best := make(map[uint32]wz.Equipment)
 	for id, model := range a.wz.Items {
 		eq, ok := model.(wz.Equipment)
@@ -298,7 +246,7 @@ func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 			continue
 		}
 		gain = min(gain, missing)
-		if gain > bestGain || gain == bestGain && price < bestPrice {
+		if gain > bestGain || gain == bestGain && (price < bestPrice || price == bestPrice && id < best) {
 			best, bestGain, bestPrice = id, gain, price
 		}
 	}
@@ -309,16 +257,9 @@ func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 // advancement gives it, on what the skill plan picks. The kit reads every mastery book: it has every fourth-job skill
 // of its line, the ones it put no SP in at level 0.
 func (a *BotActor) learn() []string {
-	weapons := []int{a.kitWeaponType()}
-	if a.branch() == 2 {
-		weapons = []int{37, 38}
-	}
-	line := classLine(int(a.profile.Class))
-	first := advanceLevels[0]
-	if a.branch() == 2 {
-		first = 8
-	}
-	plan := skillPlan{wz: a.wz, weapons: weapons, levels: make(map[uint32]int), casts: a.brain.casts}
+	own := lineOf(int(a.profile.Class))
+	line, first := classLine(int(a.profile.Class)), own.first
+	plan := skillPlan{wz: a.wz, weapons: own.weapons, levels: make(map[uint32]int), casts: a.brain.casts}
 	sp, tier := 0, -1
 	spend := func() {
 		for ; sp > 0; sp-- {
@@ -335,7 +276,7 @@ func (a *BotActor) learn() []string {
 			sp += 3
 			spend()
 		}
-		if next := tier + 1; next < len(line) && (next == 0 && level == first || next > 0 && level == advanceLevels[next]) {
+		if next := tier + 1; next < len(line) && (next == 0 && level == first || next > 0 && level == advanceLevels[next-1]) {
 			tier = next
 			plan.class = constant.ClassType(line[tier])
 			sp++
@@ -375,10 +316,6 @@ func classLine(class int) []int {
 	return line
 }
 
-// criticalBuffs raise the critical chance and damage of every hit of the party by their x and y (the skills' scripts,
-// BuffFlag.SharpEyes).
-var criticalBuffs = []constant.SkillID{constant.SkillSharpEyes, constant.SkillSharpEyes3221002}
-
 // skillTier is how soon SP goes to a kind of skill the skill plan sees no gain in, the higher the sooner.
 type skillTier int
 
@@ -400,7 +337,7 @@ func skillRank(sk *wz.Skill) skillTier {
 	switch {
 	case sk.Attack && sk.SummonMobCount == 0 && !sk.Meso:
 		return rankAttack
-	case sk.Passive && d.Mastery > 0 || !sk.Attack && d.Damage > 0 && d.Prop == 0 || slices.Contains(criticalBuffs, constant.SkillID(sk.ID)):
+	case sk.Passive && d.Mastery > 0 || !sk.Attack && d.Damage > 0 && d.Prop == 0 || traitOf(sk.ID).gives == giftCritical:
 		return rankRaise
 	case !sk.Passive && d.Time > 0:
 		return rankBuff

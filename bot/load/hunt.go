@@ -304,10 +304,6 @@ func (e *huntExec) ambush(a *BotActor, skill uint32, action uint8, targets []uin
 	return status{kind: running}
 }
 
-// areaSpells are the spells the client casts on the mobs in their lt/rb box; any other spell flies as a bolt
-// (UserLocal_TryMagicAttack 0x7AC0CA).
-var areaSpells = []uint32{2201005, healSkill, 2111002, 2211002, 2311004, 2121001, 2221001, 2321001, 4121004, 4221004, 2121007, 2221007, 2321008, 2121003, 2221003, 12111003, 12101006, 12111006}
-
 // A bolt flies from 50 px to 300 px in front of the caster (UserLocal_TryMagicAttack 0x7AC0B3, 0x7AC198).
 const (
 	boltNear = 50
@@ -390,12 +386,12 @@ func (a *BotActor) area(skill uint32, action uint8, me types.Point[int16], left 
 		// Heal looks for undead mobs in its box shrunk to 0.6 (UserLocal_TryMagicAttack 0x7AC644, dbl_8F5250).
 		r := d.Area(0, 0, left)
 		return strikeZone{box: types.Rect[int32]{Left: x + r.Left*3/5, Top: y + r.Top*3/5, Right: x + r.Right*3/5, Bottom: y + r.Bottom*3/5}}, true
-	case d != nil && a.magicSkill(skill) && slices.Contains(areaSpells, skill):
+	case d != nil && a.magicSkill(skill) && traitOf(skill).area:
 		return strikeZone{box: d.Area(x, y, left)}, true
 	case a.magicSkill(skill):
 		return fanZone(me, boltNear, boltFar, left), true
 	case boxed:
-		return strikeZone{box: d.Area(x, y, left), spot: slices.Contains(ambushes, constant.SkillID(skill))}, true
+		return strikeZone{box: d.Area(x, y, left), spot: traitOf(skill).ambush}, true
 	case !a.needsProjectile(skill):
 		box, ok := a.swingBox(action, me, left)
 		return strikeZone{box: box}, ok
@@ -405,7 +401,7 @@ func (a *BotActor) area(skill uint32, action uint8, me types.Point[int16], left 
 		near = a.swingReach()
 	}
 	reach := int32(a.stats().shootRange)
-	if d != nil && slices.Contains(ownRangeShots, skill) {
+	if d != nil && traitOf(skill).ownRange {
 		reach = int32(d.Range)
 	}
 	return fanZone(me, near, reach, left), true
@@ -453,7 +449,7 @@ func (a *BotActor) swingBox(action uint8, me types.Point[int16], left bool) (typ
 		return types.Rect[int32]{}, false
 	}
 	level := s.mastery
-	if _, shoots := shootRanges[s.weaponType]; shoots {
+	if s.weapon.shoots() {
 		level = 0
 	}
 	levels := a.wz.AfterImages[weapon.AfterImage]
@@ -628,10 +624,6 @@ const (
 	inPlaceStep = 16
 )
 
-// uncountedShots are the shots UserLocal_TryShootAttack does not count in place. It counts every other shot and
-// UserLocal_TryMagicAttack every spell; UserLocal_TryNormalAttack counts only a swing that hits nothing.
-var uncountedShots = []constant.SkillID{constant.SkillStormArrow, constant.SkillRapidFire, constant.SkillStormArrowCygnus}
-
 // attack reports whether the client lets one more counted attack go from p, and counts it.
 func (c *inPlace) attack(p types.Point[int16]) bool {
 	if absDiff(c.at.X, p.X) >= 6 || absDiff(c.at.Y, p.Y) >= 150 {
@@ -666,7 +658,7 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, actio
 	}
 
 	magic := a.magicSkill(skill)
-	if (magic || a.needsProjectile(skill)) && !slices.Contains(uncountedShots, constant.SkillID(skill)) && !a.inPlace.attack(me) {
+	if (magic || a.needsProjectile(skill)) && !traitOf(skill).stream && !a.inPlace.attack(me) {
 		step := types.Point[int16]{X: me.X + inPlaceStep, Y: me.Y}
 		if left {
 			step.X = me.X - inPlaceStep
@@ -676,10 +668,10 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, actio
 	}
 
 	e.review(a, me, skill)
-	if _, ok := keyDowns[constant.SkillID(skill)]; ok {
+	if traitOf(skill).hold > 0 {
 		return e.press(a, skill, left)
 	}
-	if slices.Contains(ambushes, constant.SkillID(skill)) {
+	if traitOf(skill).ambush {
 		return e.ambush(a, skill, action, targets)
 	}
 	pkt, st := a.attack(skill, action, me, left, targets, 0)
@@ -788,22 +780,16 @@ func (a *BotActor) actionDelay(action uint8, s charStats) time.Duration {
 	return time.Duration(delay*(s.attackSpeed+10)/16) * time.Millisecond
 }
 
-// magicSkill reports whether the attack goes out as a spell: a magician's attack skill, Heal on the undead included.
+// magicSkill reports whether the attack goes out as a spell: an attack skill of the magicians, Heal on the undead
+// included.
 func (a *BotActor) magicSkill(skill uint32) bool {
-	if skill == 0 {
-		return false
-	}
 	sk := a.wz.Skills[skill]
-	return sk != nil && a.isClass(2) && (sk.Attack || skill == healSkill)
+	return sk != nil && skill/1000000%10 == 2 && (sk.Attack || skill == healSkill)
 }
 
 // ranged reports whether the weapon throws or shoots: bows, crossbows, claws, guns.
 func (a *BotActor) ranged() bool {
-	switch a.stats().weaponType {
-	case 45, 46, 47, 49:
-		return true
-	}
-	return false
+	return a.stats().weapon.shoots()
 }
 
 // needsProjectile reports whether the attack is fired from the ranged weapon: its basic attack and its skills, but for
@@ -819,16 +805,13 @@ func (a *BotActor) needsProjectile(skill uint32) bool {
 // soulArrow reports whether Soul Arrow is on: a bow or crossbow then shoots without arrows.
 func (a *BotActor) soulArrow() bool {
 	_, ok := a.b.Buff(constant.BuffFlagSoulArrow)
-	wt := a.stats().weaponType
-	return ok && (wt == 45 || wt == 46)
+	return ok && a.stats().weapon.free
 }
 
-// capsules are the bullet groups only one skill fires: Flamethrower a Blaze Capsule and Ice Splitter a Glaze Capsule.
-// Any other shot passes over both (UserLocal_FindProjectile 0x7A2103).
-var capsules = map[constant.SkillID]uint32{constant.SkillFlamethrower: 2331, constant.SkillIceSplitter: 2332}
-
+// capsule reports whether only one skill fires the bullet; any other shot passes over it (UserLocal_FindProjectile
+// 0x7A2103).
 func capsule(itemID uint32) bool {
-	return itemID/1000 == 2331 || itemID/1000 == 2332
+	return slices.Contains(capsules, itemID/1000)
 }
 
 // projectile is the use-tab slot, and the item in it, that the client fires for the skill with a weapon of the type
@@ -847,7 +830,7 @@ func (a *BotActor) projectile(weaponType int, skill uint32) (int16, uint32) {
 		}
 		return slot, id
 	}
-	if group, ok := capsules[constant.SkillID(skill)]; ok {
+	if group := traitOf(skill).capsule; group != 0 {
 		if slot, id := first(func(itemID uint32) bool { return itemID/1000 == group }); slot != 0 {
 			return slot, id
 		}
@@ -933,20 +916,6 @@ func (a *BotActor) rechargeTo(itemID uint32) int {
 		return 0
 	}
 	return max(int(model.GetCapacity()), a.fullest[itemID])
-}
-
-func projectileFor(weaponType int, itemID uint32) bool {
-	switch weaponType {
-	case 45:
-		return itemID/1000 == 2060
-	case 46:
-		return itemID/1000 == 2061
-	case 47:
-		return itemID/10000 == 207
-	case 49:
-		return itemID/10000 == 233
-	}
-	return false
 }
 
 func (a *BotActor) freeSlots(typ constant.InventoryType) int {
@@ -1119,7 +1088,7 @@ func (e *huntExec) advance(a *BotActor, me types.Point[int16], o attackOption) b
 // finishes reports whether strike o kills on average every mob it hits (targets, as skip), and leaves no other in reach
 // of the bot's attacks from me. A sparing attack kills none.
 func (e *huntExec) finishes(a *BotActor, me types.Point[int16], o attackOption, targets map[uint32]bool) bool {
-	if slices.Contains(sparing, constant.SkillID(o.skill)) {
+	if traitOf(o.skill).sparing {
 		return false
 	}
 	s := a.stats()

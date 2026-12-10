@@ -1,12 +1,13 @@
 package load
 
 import (
-	"github.com/boyism80/fm/bot"
 	"maps"
 	"math"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/boyism80/fm/bot"
 
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
@@ -83,8 +84,6 @@ const (
 	shoveSlow = 100
 	shoveStop = 10
 )
-
-var skillShoves = map[uint32]int{1121006: shoveRush, 1221007: shoveRush, 1321003: shoveRush, 5101002: shoveBack, 5101004: shoveCork, 15101003: shoveCork}
 
 var mobShoves = map[int]struct{ far, near float64 }{shoveRush: {700, 300}, shoveBack: {-700, -300}, shoveCork: {700, 700}}
 

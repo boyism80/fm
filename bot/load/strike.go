@@ -34,24 +34,16 @@ type strike struct {
 	unhides bool
 }
 
-// groundSwings are the swings the client makes only from a floor (UserLocal_TryNormalAttack 0x7A7945): Dragon Roar,
-// the rushes, Assassinate, Boomerang Step and the pirates' dashes.
-var groundSwings = []uint32{1311006, 1121006, 1221007, 1321003, 4221001, 4221007, 5101002, 5111006, 5121004, 5121005, 5121007, 5221003, 1009, 10001009, 15111003, 15111004}
-
-// airSpells are the spells the client casts in the air (UserLocal_TryMagicAttack 0x7ABDE8): Heal and Explosion.
-var airSpells = []uint32{healSkill, 2111002}
-
-// airStrike reports whether the client makes the attack in the air. A spell wants a floor but for airSpells, a bow
-// or crossbow shot does too (UserLocal_TryShootAttack 0x7A9E43), and a swing only for groundSwings.
+// airStrike reports whether the client makes the attack in the air. A spell wants a floor but for a few (trait.airborne), a bow
+// or crossbow shot does too (UserLocal_TryShootAttack 0x7A9E43), and a few swings (trait.grounded).
 func (a *BotActor) airStrike(skill uint32) bool {
 	switch {
 	case a.magicSkill(skill):
-		return slices.Contains(airSpells, skill)
+		return traitOf(skill).airborne
 	case a.needsProjectile(skill):
-		t := a.stats().weaponType
-		return t != 45 && t != 46
+		return !a.stats().weapon.floored
 	}
-	return !slices.Contains(groundSwings, skill)
+	return !traitOf(skill).grounded
 }
 
 // attack builds the attack the client sends for the skill and action from me, facing left or right, on the targets,
@@ -70,7 +62,7 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 	}
 	// A held stream's shots play no action of their own: the character stays in its keydown pose (UserLocal_TryShootAttack
 	// 0x7AA873), and the stream times them.
-	if isStream(skill) {
+	if traitOf(skill).stream {
 		st.delay, st.hit = 0, 0
 	}
 	charged := chargeFactor(skill, charge)
@@ -134,12 +126,12 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 		if w, ok := a.wz.Items[s.weaponID].(*wz.Weapon); ok {
 			st.odds.chance = w.Knockback
 		}
-		if (skill == uint32(constant.SkillPowerKnockBack) || skill == uint32(constant.SkillPowerKnockBack3201003)) && data != nil {
+		if traitOf(skill).knockBack && data != nil {
 			st.odds.chance += data.Prop
 			st.odds.skill = data.Prop
 		}
 	}
-	if kind, ok := skillShoves[skill]; ok && data != nil {
+	if kind := traitOf(skill).shove; kind != 0 && data != nil {
 		st.shove = shove{kind: kind, x: float64(me.X), front: data.LT.X, back: data.RB.X}
 	}
 	switch {
@@ -166,10 +158,8 @@ func (a *BotActor) immune(oid uint32, magic bool) bool {
 
 // shadowPartner is the level data of the Shadow Partner on the bot, nil when none is.
 func (a *BotActor) shadowPartner() *wz.SkillLevelData {
-	for _, id := range partners {
-		if _, ok := a.buffs[uint32(id)]; ok {
-			return a.skill(uint32(id))
-		}
+	if d, id := a.given(giftPartner); d != nil && a.buffs[id] != nil {
+		return d
 	}
 	return nil
 }
@@ -241,7 +231,7 @@ func (a *BotActor) kills(skill uint32, mob foe) bool {
 	lowest := func(lo, hi float64) float64 { return lo }
 	var damage float64
 	switch {
-	case skill == healSkill, slices.Contains(sparing, constant.SkillID(skill)) && !mob.Boss, slices.Contains(ambushes, constant.SkillID(skill)):
+	case skill == healSkill, traitOf(skill).sparing && !mob.Boss, traitOf(skill).ambush:
 		return false
 	case a.magicSkill(skill):
 		damage = s.magic(a, mob, skill, lowest)
@@ -312,7 +302,7 @@ func (a *BotActor) passing(skills []attackChoice) strikeChoice {
 		var best []uint32
 		for _, choice := range skills {
 			skill := choice.ID
-			if _, held := keyDowns[constant.SkillID(skill)]; held || skill == healSkill || !a.swings(skill, mp, air) {
+			if traitOf(skill).hold > 0 || skill == healSkill || !a.swings(skill, mp, air) {
 				continue
 			}
 			action := a.attackAction(skill, s)

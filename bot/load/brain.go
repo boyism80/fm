@@ -705,7 +705,6 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "mp", float64(b.MP))
 	set(s, "max_mp", float64(b.MaxMP))
 	set(s, "level", float64(b.Level))
-	set(s, "class", float64(b.Class))
 	set(s, "meso", float64(b.Meso))
 	set(s, "wealth", float64(a.ledger.takings+a.ledger.supplies))
 	set(s, "loot", float64(a.ledger.takings-int64(b.Meso)))
@@ -718,7 +717,6 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "pdd", float64(st.pdd))
 	set(s, "acc", float64(st.acc))
 	set(s, "eva", float64(st.eva))
-	set(s, "weapon_type", float64(st.weaponType))
 	set(s, "projectiles", float64(min(a.projectiles(), 1<<30)))
 	recharges := L.NewTable()
 	for id, room := range a.recharges() {
@@ -730,7 +728,13 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "free_equip", float64(a.freeSlots(constant.InventoryTypeEquipment)))
 	set(s, "mobs", float64(len(b.Mobs)))
 	s.RawSetString("town", lua.LBool(a.wz.Maps[b.Map] != nil && a.wz.Maps[b.Map].IsTown))
-	s.RawSetString("ranged", lua.LBool(a.ranged()))
+	if k := st.weapon; k.shoots() {
+		ammo := L.NewTable()
+		set(ammo, "kind", float64(k.ammo))
+		set(ammo, "of", float64(k.ammoOf))
+		ammo.RawSetString("recharges", lua.LBool(k.recharges))
+		s.RawSetString("ammo", ammo)
+	}
 	s.RawSetString("soul_arrow", lua.LBool(a.soulArrow()))
 	s.RawSetString("dead", lua.LBool(b.HP == 0))
 	set(s, "now", float64(a.now.UnixMilli())/1000)

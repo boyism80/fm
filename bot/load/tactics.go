@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/boyism80/fm/bot"
-	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/types"
@@ -20,10 +19,6 @@ const (
 	// sameFloor is how far up or down a mob may stand and still count as on the bot's floor.
 	sameFloor = 40
 )
-
-// teleports are the skills Skill_Dispatch hands to UserLocal_TeleportInField with no check of the action under way
-// (0x7BC081), so the character teleports while a spell plays.
-var teleports = []uint32{2101002, 2201002, 2301001}
 
 // choose is what a walk of the hunt strikes on its way: whatever pick finds in front of the bot.
 func (e *huntExec) choose(a *BotActor) strikeChoice {
@@ -52,7 +47,7 @@ func (e *huntExec) aim(a *BotActor) strikeChoice {
 func (e *huntExec) walkAttacks() []attackChoice {
 	var list []attackChoice
 	for _, choice := range e.attacks() {
-		if _, held := keyDowns[constant.SkillID(choice.ID)]; !held && !slices.Contains(ambushes, constant.SkillID(choice.ID)) {
+		if t := traitOf(choice.ID); t.hold == 0 && !t.ambush {
 			list = append(list, choice)
 		}
 	}
@@ -413,8 +408,8 @@ func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 
 // teleport is the teleport skill the bot has learned, or 0.
 func (e *huntExec) teleport(a *BotActor) uint32 {
-	for _, skill := range teleports {
-		if a.skill(skill) != nil {
+	for skill, level := range a.b.Skills {
+		if level > 0 && traitOf(skill).teleport {
 			return skill
 		}
 	}
