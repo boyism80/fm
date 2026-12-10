@@ -98,7 +98,8 @@ func (p *UpdateSelfBuff) Serialize(writer *stream.StreamWriter) error {
 	}
 }
 
-// Deserialize reads the common layout; the energy charge, dash, and wind booster layouts are not decoded.
+// Deserialize reads each layout by its flag. The energy charge names no skill, so it leaves BuffID 0, and no flag tells
+// a Time Leap.
 func (p *UpdateSelfBuff) Deserialize(reader *stream.StreamReader) {
 	var flags []constant.BuffFlag
 	for i := 0; i < constant.MaxBuffFlag; i++ {
@@ -109,7 +110,31 @@ func (p *UpdateSelfBuff) Deserialize(reader *stream.StreamReader) {
 			}
 		}
 	}
-	for _, flag := range flags {
+	for i, flag := range flags {
+		// The bytes between the skill and the seconds of a buff the client keeps as a two-state stat.
+		var gap int
+		switch flag {
+		case constant.BuffFlagEnergyCharge:
+			reader.ReadU16()
+			p.Buffs = append(p.Buffs, dto.BuffEntry{Buff: flag, Value: reader.Read32()})
+			reader.Skip(9)
+			p.Duration = time.Duration(reader.Read32()) * time.Second
+			return
+		case constant.BuffFlagDashSpeed, constant.BuffFlagDashJump:
+			gap = 1
+		case constant.BuffFlagWindBooster:
+			gap = 6
+		}
+		if gap > 0 {
+			if i == 0 {
+				reader.ReadU16()
+			}
+			p.Buffs = append(p.Buffs, dto.BuffEntry{Buff: flag, Value: reader.Read32()})
+			p.BuffID = int32(reader.Read64())
+			reader.Skip(gap)
+			p.Duration = time.Duration(reader.ReadU16()) * time.Second
+			continue
+		}
 		if reader.Remaining() < 10 {
 			return
 		}

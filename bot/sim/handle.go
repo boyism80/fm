@@ -128,7 +128,9 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 		}
 	}
 	var damaged []*mob
+	hits := 0
 	for _, pair := range info.Damages {
+		hits += len(pair.DamagePairs)
 		m, ok := w.here.mobs[pair.OID]
 		if !ok {
 			continue
@@ -148,6 +150,7 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 
 	if len(damaged) > 0 {
 		w.addOrb(info.Skill)
+		w.addEnergy(hits)
 	}
 	if info.Skill == uint32(constant.SkillChargedBlow) {
 		w.releaseCharge(len(damaged))

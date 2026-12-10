@@ -13,6 +13,9 @@ var comboFinishers = map[uint32]int32{
 	1111003: 0, 1111004: 0, 1111005: 0, 1111006: 0, 11111002: 0, 11111003: 0, 1121010: 10,
 }
 
+// fullEnergy is a full Energy Charge.
+const fullEnergy = 10000
+
 // addOrb adds a combo orb for an attack that damaged a mob, two now and then with Advanced Combo, up to the orbs the
 // combo skill allows; Shout adds none (script/lib/combat.lua increment_combo_orbs).
 func (w *World) addOrb(skill uint32) {
@@ -41,6 +44,30 @@ func (w *World) addOrb(skill uint32) {
 			orbs++
 		}
 		w.setBuffValue(constant.BuffFlagCombo, min(orbs, most))
+		return
+	}
+}
+
+// addEnergy adds the energy of the hits of an attack that damaged a mob, x each, up to a full charge, which holds for
+// the skill's time (script/skill/hook.lua on_energy_charge).
+func (w *World) addEnergy(hits int) {
+	energy, _ := w.me.Buff(constant.BuffFlagEnergyCharge)
+	if energy >= fullEnergy {
+		return
+	}
+	for _, skill := range []constant.SkillID{constant.SkillEnergyCharge, constant.SkillEnergyChargeCygnus} {
+		data := w.levelData(uint32(skill))
+		if data == nil {
+			continue
+		}
+		charge := &response.UpdateSelfBuff{BuffID: int32(skill), Buffs: []dto.BuffEntry{{Buff: constant.BuffFlagEnergyCharge, Value: min(energy+int32(data.X*hits), fullEnergy)}}}
+		if charge.Buffs[0].Value == fullEnergy {
+			charge.Duration = data.Time
+			w.At(w.now.Add(data.Time), func() {
+				w.send(&response.CancelSelfBuff{Buffs: []constant.BuffFlag{constant.BuffFlagEnergyCharge}})
+			})
+		}
+		w.send(charge)
 		return
 	}
 }
