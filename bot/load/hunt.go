@@ -133,7 +133,7 @@ func (e *huntExec) tick(a *BotActor) status {
 	// and the rest once nothing is left to hit. Weighing drops only once nothing was in reach left two thirds of the
 	// meso on a ground that always held a mob to strike (docs/bot-history.ko.md 2026-12-10).
 	if dropID, drop, ok := e.drop(a, me, false); ok {
-		return e.pickUp(a, me, dropID, drop)
+		return e.pickUp(a, dropID, drop)
 	}
 	facing := a.b.Stance%2 != 0
 	if o := e.pick(a, me, e.attacks(), []bool{facing, !facing}, false, nil, a.spare()); len(o.targets) > 0 {
@@ -157,7 +157,7 @@ func (e *huntExec) tick(a *BotActor) status {
 			return status{kind: running}
 		}
 		if walking {
-			e.walk.stop(a)
+			e.walk.cut()
 			return status{kind: running}
 		}
 		e.pace = here
@@ -200,7 +200,7 @@ func (e *huntExec) tick(a *BotActor) status {
 	a.chase.key = ""
 
 	if dropID, drop, ok := e.drop(a, me, true); ok {
-		return e.pickUp(a, me, dropID, drop)
+		return e.pickUp(a, dropID, drop)
 	}
 
 	if e.walk != nil && e.walk.moving(a) {
@@ -250,19 +250,30 @@ func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) bool {
 // when nothing else is left to the hunt, as standing where nothing is in reach earns nothing at all.
 func (e *huntExec) walkTo(a *BotActor, p types.Point[int16]) {
 	if e.walk != nil && e.walk.moving(a) {
-		if absDiff(e.walkGoal.X, p.X) < 60 && absDiff(e.walkGoal.Y, p.Y) < 30 {
+		// A goal a little farther the same way is walked on to: kept for later, it is a step of its own after a stop.
+		me, _ := a.b.Position(a.wz)
+		farther := a.b.Foothold > 0 && absDiff(me.X, p.X) >= absDiff(me.X, e.walkGoal.X)+spotStep && (p.X > me.X) == (e.walkGoal.X > me.X)
+		if absDiff(e.walkGoal.X, p.X) < 60 && absDiff(e.walkGoal.Y, p.Y) < 30 && !farther {
 			return
 		}
 		// A walk to another floor goes on while its goal stays on that floor: a mob there moves along it, and a route
 		// for each of its steps turns the bot back and forth under it.
 		m := a.wz.Maps[a.b.Map]
-		me, _ := a.b.Position(a.wz)
 		if to := lanes.find(m, p); to != nil && to == lanes.find(m, e.walkGoal) && to != lanes.find(m, me) {
 			return
 		}
-		e.walk.stop(a)
-		return
+		// A character in the air or on a rope ends that first; one on a floor turns or goes on from its stride.
+		if a.b.Foothold <= 0 {
+			e.walk.stop(a)
+			return
+		}
 	}
+	e.redirect(a, p)
+}
+
+// redirect walks to p from where the moves sent leave the character, at the pace it has there, in place of the rest of
+// the walk under way: a player changes its mind without letting go of the arrow keys first.
+func (e *huntExec) redirect(a *BotActor, p types.Point[int16]) {
 	e.walk, e.walkGoal = newMoveExec(a, p, e.choose(a)), p
 	if st := e.walk.tick(a); st.kind == failed {
 		e.walk = nil
@@ -683,9 +694,13 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, actio
 	return status{kind: running}
 }
 
-// pickUp walks onto the drop for the looter to pick it up.
-func (e *huntExec) pickUp(a *BotActor, me types.Point[int16], oid uint32, drop types.Point[int16]) status {
-	if !a.loot.reaches(me, drop) && !e.goTo(a, drop) {
+// pickUp walks to the drop for the looter to pick it up, and what lies on the way.
+func (e *huntExec) pickUp(a *BotActor, oid uint32, drop types.Point[int16]) status {
+	if e.walk != nil && e.walk.moving(a) && a.b.Foothold > 0 {
+		if !a.loot.reaches(e.walkGoal, drop) {
+			e.redirect(a, drop)
+		}
+	} else if !e.goTo(a, drop) {
 		a.fail(dropKey(oid), "EXPOSED")
 	}
 	return status{kind: running}
@@ -1187,12 +1202,14 @@ func (e *huntExec) reach(a *BotActor) int16 {
 	return int16(float64(area.box.Right) * 0.6)
 }
 
-// drop is the bot's own drop in the zone, one it keeps (keeps), that gains the hunt the most time picked up now: the
-// hunting a drop left behind costs is the time it takes to earn its worth again. The bot keeps its hunting in profit
+// drop is the bot's own drop in the zone, one it keeps (keeps), whose walk gains the hunt the most time now: the
+// hunting a drop left behind costs is the time it takes to earn its worth again, and a walk earns every drop it passes
+// (looter.passing), as a player runs through what lies on a floor rather than from one piece to the next. What the bot
+// stands at or is about to pass needs no walk: the looter has it. The bot keeps its hunting in profit
 // as a player does (travel.money_time) and no more: what it spends past what it picks up here it earns back at what
 // it picks up here, and while that pays for the supplies it used up here, a drop is worth no hunting and it leaves the
 // drops for the mobs. With mobs to hit (idle false) a drop comes first only when its walk takes less than that; with
-// none, the walk costs no hunting.
+// none, the walk costs no hunting: it goes by the nearest drop to the last one that way.
 func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, types.Point[int16], bool) {
 	var best uint32
 	var pos types.Point[int16]
@@ -1206,8 +1223,10 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, 
 		earn float64
 	}
 	var list []loot
+	now, _ := a.place()
+	picked := a.loot.passing(now, me)
 	for oid, d := range a.b.Drops {
-		if !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
+		if picked(d.Position) || !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
 			continue
 		}
 		earn := math.Inf(1)
@@ -1223,23 +1242,44 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, 
 	if !ok {
 		return best, pos, false
 	}
-	// The walk only takes from what a drop earns: past the drop that earns no more than the best gain found, none
+	piles := make([]loot, len(list))
+	for i, l := range list {
+		piles[i] = loot{oid: l.oid, pos: l.pos}
+		passes := a.loot.passing(me, l.pos)
+		for _, o := range list {
+			if passes(o.pos) {
+				piles[i].earn += o.earn
+			}
+		}
+	}
+	// The walk only takes from what a pile earns: past the pile that earns no more than the best gain found, none
 	// gains more.
-	slices.SortFunc(list, func(p, q loot) int { return cmp.Compare(q.earn, p.earn) })
+	slices.SortFunc(piles, func(p, q loot) int { return cmp.Compare(q.earn, p.earn) })
 	bestGain, found := 0.0, false
-	for _, l := range list {
-		if !idle && found && l.earn <= bestGain {
+	if idle {
+		near, far := loot{}, time.Duration(0)
+		for _, l := range piles {
+			if walk, exposed, ok := travel(l.pos); ok && !exposed && (!found || walk < far) {
+				near, far, found = l, walk, true
+			}
+		}
+		best, pos = near.oid, near.pos
+		for _, l := range piles {
+			if walk, exposed, ok := travel(l.pos); ok && !exposed && walk > far && a.loot.passing(me, l.pos)(near.pos) {
+				best, pos, far = l.oid, l.pos, walk
+			}
+		}
+		return best, pos, found
+	}
+	for _, l := range piles {
+		if found && l.earn <= bestGain {
 			break
 		}
 		walk, exposed, ok := travel(l.pos)
 		if !ok || exposed {
 			continue
 		}
-		gain := l.earn - walk.Seconds()
-		if idle {
-			gain = -walk.Seconds()
-		}
-		if (idle || gain > 0) && (!found || gain > bestGain) {
+		if gain := l.earn - walk.Seconds(); gain > bestGain {
 			best, pos, bestGain, found = l.oid, l.pos, gain, true
 		}
 	}

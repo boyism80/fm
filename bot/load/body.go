@@ -396,7 +396,7 @@ func (bd *body) clears(packets []bot.Outbound) bool {
 		from, to int
 	}
 	var flight []stay
-	plays := 0
+	plays, on := 0, a.b.Foothold
 	if a.played.After(a.now) {
 		plays = int(a.played.Sub(a.now) / time.Millisecond)
 	}
@@ -406,7 +406,7 @@ func (bd *body) clears(packets []bot.Outbound) bool {
 		if !ok {
 			continue
 		}
-		sent := max(0, plays-int(moveLead/time.Millisecond))
+		sent := max(0, plays-int(moveLead(on)/time.Millisecond))
 		if n := len(flight); n > 0 && flight[n-1].to < 0 {
 			flight[n-1].to = sent
 		}
@@ -415,11 +415,11 @@ func (bd *body) clears(packets []bot.Outbound) bool {
 			switch f := frag.(type) {
 			case *dto.AbsoluteLifeMovement:
 				plays += int(f.Duration)
-				end = f
+				end, on = f, f.Foothold
 				span = max(span, math.Abs(float64(f.Position.X-me.X)), math.Abs(float64(f.Position.Y-me.Y)))
 			case *dto.JumpDownMovement:
 				plays += int(f.Duration)
-				end = nil
+				end, on = nil, 0
 			}
 		}
 		if end != nil && end.Foothold == 0 {

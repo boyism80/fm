@@ -474,7 +474,7 @@ func (c *controlled) position() types.Point[int16] {
 
 // fireAhead is how long after a move is sent the character can stand where it goes: the bot sends it up to moveLead
 // before it plays, and it plays up to a flush (MovePath_ShouldFlush 0x5C7864).
-const fireAhead = moveLead + 500*time.Millisecond
+const fireAhead = offFloorLead + 500*time.Millisecond
 
 // assailant is a provoked mob free to act as a search starts: where it stands, the floor it walks along chasing the
 // character (nil for one that keeps its place), how fast, and the attacks it has the MP for.

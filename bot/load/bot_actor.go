@@ -36,6 +36,8 @@ type disconnected struct {
 
 type ticked struct{}
 
+type lootTicked struct{}
+
 // BotActor plays one bot: it owns the bot state, runs one action at a time, and keeps the routines a client runs
 // on its own (mob control, hit reports, regeneration) going beside it.
 type BotActor struct {
@@ -70,10 +72,15 @@ type BotActor struct {
 	body     *body
 	loot     *looter
 	// held is the keydown attack the bot holds (UserLocal +0x1C40), nil when none.
-	held      *keyDown
+	held *keyDown
+	// exclusive is when the last request the client sends one at a time went, and locked is whether the server has yet
+	// to answer it; claimed is whether one was refused since the last tick and waits for its turn (lockExclusive).
 	exclusive time.Time
 	locked    bool
-	inPlace   inPlace
+	claimed   bool
+	// drank is when the bot last used an item.
+	drank   time.Time
+	inPlace inPlace
 	// acting is when the action of the last attack sent ends; the client starts no attack or jump before it, whatever
 	// order made the attack (Avatar_GetOneTimeAction 0x44364A).
 	acting time.Time
@@ -81,6 +88,8 @@ type BotActor struct {
 	// play them in turn (MovePath_Decode 0x5C8396), so a move sent now plays from then on, and the character is where
 	// the last one ends only from then.
 	played time.Time
+	// trail is where the moves sent put the character and when, up to played (place).
+	trail []footstep
 
 	activity    activity
 	activityLog *runLog
@@ -161,6 +170,8 @@ func (a *BotActor) Receive(ctx actor.Context) {
 		start := time.Now()
 		a.tick()
 		a.metrics.spent(&a.metrics.TickTime, start)
+	case *lootTicked:
+		a.loot.tick()
 	case *actor.Stopping:
 		a.close()
 	}
@@ -180,14 +191,17 @@ func (a *BotActor) enter(err error) {
 	})
 	a.prepare()
 	go func() {
-		t := time.NewTicker(tickInterval)
+		t, loot := time.NewTicker(tickInterval), time.NewTicker(lootInterval)
 		defer t.Stop()
+		defer loot.Stop()
 		for {
 			select {
 			case <-a.stop:
 				return
 			case <-t.C:
 				a.root.Send(a.self, &ticked{})
+			case <-loot.C:
+				a.root.Send(a.self, &lootTicked{})
 			}
 		}
 	}()
@@ -290,6 +304,7 @@ func (a *BotActor) tick() {
 	if !a.ready {
 		return
 	}
+	a.claimed = false
 	a.account()
 	a.publish()
 	a.list()
@@ -317,10 +332,9 @@ func (a *BotActor) tick() {
 			reconsider = reconsider || r.reflex
 		}
 	}
-	// What the bot does besides its order, spending points and picking up its drops, takes the client's one request
-	// at a time only when the order left it free: a potion goes before a pick-up.
+	a.rest()
+	// Spending points takes the client's one request at a time only when the order left it free.
 	a.spendPoints()
-	a.loot.tick()
 	if !reconsider && r != nil && a.orders.running != nil && len(a.events) == 0 {
 		return
 	}
@@ -445,16 +459,20 @@ func (a *BotActor) event(name string) {
 	a.events = append(a.events, name)
 }
 
-// lockExclusive starts a request the client allows one at a time: the next waits for the server's answer and gap.
+// lockExclusive starts a request the client allows one at a time, gap after the last one at the earliest. One refused
+// claims the next turn until the bot's next tick, when it is tried again.
 func (a *BotActor) lockExclusive(gap time.Duration) bool {
-	if !a.exclusiveFree() {
+	if !a.exclusiveFree(gap) {
+		a.claimed = true
 		return false
 	}
-	a.locked, a.exclusive = true, a.now.Add(gap)
+	a.locked, a.exclusive = true, a.now
 	return true
 }
 
-// exclusiveFree reports whether a request the client allows one at a time may start now.
-func (a *BotActor) exclusiveFree() bool {
-	return !a.locked && !a.now.Before(a.exclusive) && a.b.HP != 0
+// exclusiveFree reports whether a request the client allows one at a time may start now: the server answered the last,
+// which went at least gap ago. The gap is that of the request to start, whatever the last one was
+// (UserLocal_CanSendExclusiveRequest 0x4C76DD).
+func (a *BotActor) exclusiveFree(gap time.Duration) bool {
+	return !a.locked && a.now.Sub(a.exclusive) >= gap && a.b.HP != 0
 }

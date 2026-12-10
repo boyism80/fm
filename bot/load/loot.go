@@ -12,6 +12,10 @@ import (
 // 0x4C76DD).
 const lootGap = 30 * time.Millisecond
 
+// A player who holds the pick-up key picks a drop up every 60 ms: the recorded hunts ask at 60 ms, or at a multiple of
+// it where a try found nothing.
+const lootInterval = 60 * time.Millisecond
+
 // The client tries a drop again only 3 s after it last tried it (DropPool_TryPickUp 0x4D2388).
 const lootRetry = 3 * time.Second
 
@@ -23,7 +27,8 @@ var lootBox = types.Rect[int16]{Left: -25, Top: -50, Right: 25, Bottom: 10}
 
 // looter picks up the bot's drops as a player holding the pick-up key does: the client lets the key through while
 // the character attacks or walks, and stops it only for a held keydown attack, Dark Sight and death
-// (UserLocal_OnFuncKey 0x7A6703). Orders walk the bot to its drops; the looter picks up what comes in its box.
+// (UserLocal_OnFuncKey 0x7A6703). Orders walk the bot to its drops; the looter picks up what comes in its box, at
+// the pace of the key (lootInterval) rather than the bot's tick, and lets a request an order waits to send go first.
 type looter struct {
 	a     *BotActor
 	mapID uint32
@@ -45,9 +50,29 @@ func (l *looter) reaches(me, at types.Point[int16]) bool {
 	return lootBox.AtOrigin(me).ContainsPoint(at)
 }
 
+// passing tells which drops the character picks up on its walk from from to to: those along the floor both lie on, or
+// else those where the walk ends.
+func (l *looter) passing(from, to types.Point[int16]) func(at types.Point[int16]) bool {
+	m := l.a.wz.Maps[l.a.b.Map]
+	floor := lanes.find(m, to)
+	if floor == nil || floor != lanes.find(m, from) {
+		return func(at types.Point[int16]) bool { return l.reaches(to, at) }
+	}
+	lo, hi := min(from.X, to.X), max(from.X, to.X)
+	return func(at types.Point[int16]) bool {
+		x := min(max(at.X, lo), hi)
+		_, y := floor.at(float64(x))
+		return l.reaches(types.Point[int16]{X: x, Y: int16(y)}, at)
+	}
+}
+
 // tick tries the first of the bot's drops in its box that is due, and gives up on one that lies on after its tries.
 func (l *looter) tick() {
 	a := l.a
+	a.now = a.b.Now()
+	if !a.ready {
+		return
+	}
 	if a.b.Map != l.mapID {
 		l.mapID = a.b.Map
 		clear(l.tries)
@@ -57,10 +82,14 @@ func (l *looter) tick() {
 			delete(l.tries, oid)
 		}
 	}
-	if hidden, _ := a.b.Buff(constant.BuffFlagDarksight); a.held != nil || hidden != 0 {
+	if hidden, _ := a.b.Buff(constant.BuffFlagDarksight); a.held != nil || hidden != 0 || a.claimed || !a.exclusiveFree(lootGap) {
 		return
 	}
-	me, ok := a.b.Position(a.wz)
+	// A drink often takes another, and a pick-up between the two would put the second off by its whole gap again.
+	if a.now.Sub(a.drank) < useGap {
+		return
+	}
+	me, ok := a.place()
 	if !ok {
 		return
 	}

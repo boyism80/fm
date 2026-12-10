@@ -80,7 +80,8 @@ func (a *BotActor) spendPoints() {
 	}
 	// The plan weighs every raise the class can make, too much to work out on each tick the last point is still on
 	// its way.
-	if !a.exclusiveFree() {
+	if !a.exclusiveFree(pointGap) {
+		a.claimed = true
 		return
 	}
 	if skill, ok := a.nextSkill(); ok && a.lockExclusive(pointGap) {

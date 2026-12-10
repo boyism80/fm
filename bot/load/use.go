@@ -62,7 +62,7 @@ func (e *useExec) tick(a *BotActor) status {
 	if err := a.b.Send(&request.UseItem{Tick: a.tick32(), Slot: uint16(slot), ItemID: e.item}); err != nil {
 		return failWith("SEND")
 	}
-	e.sentAt = a.now
+	e.sentAt, a.drank = a.now, a.now
 	a.metrics.add(&a.metrics.Potions, 1)
 	return status{kind: running}
 }

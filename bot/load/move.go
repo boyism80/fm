@@ -1,6 +1,7 @@
 package load
 
 import (
+	"slices"
 	"time"
 
 	"github.com/boyism80/fm/bot"
@@ -91,7 +92,7 @@ func (e *moveExec) tick(a *BotActor) status {
 	for e.next < len(e.packets) {
 		pkt := e.packets[e.next]
 		move, moves := pkt.(*request.MovePlayer)
-		if due := e.at; moves && a.now.Before(due.Add(-moveLead)) || !moves && a.now.Before(due) {
+		if due := e.at; moves && a.now.Before(due.Add(-moveLead(a.b.Foothold))) || !moves && a.now.Before(due) {
 			break
 		}
 		// A walk goes on from where the character is: one knocked or put elsewhere since the route was planned walks
@@ -159,7 +160,19 @@ func (e *moveExec) prepare(a *BotActor) bool {
 // end (MovePath_Decode 0x5C8396); a queue that runs dry leaves the character on its last fragment, in the air or on
 // a ladder, and every such wait delays the rest of the walk. A packet one flush ahead keeps the queue from running
 // dry; an attack still goes out when the walk reaches it.
-const moveLead = 500 * time.Millisecond
+//
+// A walk on a floor goes out a tick ahead alone: what is sent is walked, and a player breaks a walk off to strike or
+// to turn at any moment. The half second ahead had the bot walk on up to a second past each choice, find the mobs
+// elsewhere by then and choose again, in steps of 30 px with a stop between (docs/bot-history.ko.md 2026-12-10). Off
+// the floor there is nothing to break off.
+func moveLead(on int16) time.Duration {
+	if on > 0 {
+		return tickInterval
+	}
+	return offFloorLead
+}
+
+const offFloorLead = 500 * time.Millisecond
 
 // sent returns how long the client takes to play the move packet it sent, and queues that after the moves sent
 // before.
@@ -169,20 +182,55 @@ func sent(a *BotActor, pkt bot.Outbound) time.Duration {
 		return 0
 	}
 	a.metrics.add(&a.metrics.Moves, 1)
-	var total time.Duration
-	for _, frag := range move.Fragments {
-		switch f := frag.(type) {
-		case *dto.AbsoluteLifeMovement:
-			total += time.Duration(f.Duration) * time.Millisecond
-		case *dto.JumpDownMovement:
-			total += time.Duration(f.Duration) * time.Millisecond
-		}
-	}
 	if a.played.Before(a.now) {
 		a.played = a.now
 	}
-	a.played = a.played.Add(total)
-	return total
+	start := a.played
+	for i, step := range a.trail {
+		if step.at.After(a.now) {
+			a.trail = a.trail[max(i-1, 0):]
+			break
+		}
+	}
+	a.trail = append(a.trail, footstep{at: start, pos: move.Position})
+	for _, frag := range move.Fragments {
+		switch f := frag.(type) {
+		case *dto.AbsoluteLifeMovement:
+			a.played = a.played.Add(time.Duration(f.Duration) * time.Millisecond)
+			a.trail = append(a.trail, footstep{at: a.played, pos: f.Position})
+		case *dto.JumpDownMovement:
+			a.played = a.played.Add(time.Duration(f.Duration) * time.Millisecond)
+			a.trail = append(a.trail, footstep{at: a.played, pos: f.Position})
+		}
+	}
+	return a.played.Sub(start)
+}
+
+// footstep is where a move puts the character at a time.
+type footstep struct {
+	at  time.Time
+	pos types.Point[int16]
+}
+
+// place is where the character is now on the moves the bot sent, which go out ahead of their play (moveLead): the
+// server has it at the end of the last one.
+func (a *BotActor) place() (types.Point[int16], bool) {
+	end, ok := a.b.Position(a.wz)
+	n := len(a.trail)
+	if !ok || n == 0 || a.trail[n-1].pos != end || !a.now.Before(a.trail[n-1].at) {
+		return end, ok
+	}
+	i := slices.IndexFunc(a.trail, func(s footstep) bool { return s.at.After(a.now) })
+	to := a.trail[i]
+	if i == 0 {
+		return to.pos, true
+	}
+	from := a.trail[i-1]
+	part := float64(a.now.Sub(from.at)) / float64(to.at.Sub(from.at))
+	return types.Point[int16]{
+		X: from.pos.X + int16(part*float64(to.pos.X-from.pos.X)),
+		Y: from.pos.Y + int16(part*float64(to.pos.Y-from.pos.Y)),
+	}, true
 }
 
 // moving reports whether a walk is still being played; the client neither regenerates nor attacks meanwhile.
@@ -191,6 +239,29 @@ func (e *moveExec) moving(a *BotActor) bool {
 }
 
 func (e *moveExec) receive(a *BotActor, pkt any) {}
+
+// cut drops the packets not yet sent and leaves the character in its stride, for what comes next to go on from; one
+// that comes to nothing rests (rest).
+func (e *moveExec) cut() {
+	e.packets = e.packets[:e.next]
+}
+
+// rest lets a character left in its stride on a floor come to a stop, as one whose player lets go of the keys.
+func (a *BotActor) rest() {
+	if a.b.Foothold <= 0 || a.b.Pace == 0 || a.now.Before(a.played) {
+		return
+	}
+	packets, _, ok := a.b.Halt(a.wz)
+	if !ok {
+		return
+	}
+	for _, pkt := range packets {
+		if err := a.b.Send(pkt); err != nil {
+			return
+		}
+		sent(a, pkt)
+	}
+}
 
 // holds reports whether the character is where the walk's packets left it, so the rest of the walk goes on from there.
 // Another move sent since, as the flight of a hit, put it elsewhere: that move has the character now.

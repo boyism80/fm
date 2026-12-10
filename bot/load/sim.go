@@ -140,6 +140,7 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 		return simRun{}, err
 	}
 	w.Every(tickInterval, a.tick)
+	w.Every(lootInterval, a.loot.tick)
 	opening := newWealth(b, resources)
 
 	end := simStart.Add(time.Duration(cfg.Sim.DurationSec) * time.Second)

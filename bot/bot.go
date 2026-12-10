@@ -51,6 +51,8 @@ type Bot struct {
 	// Stood is the floor the character's moves last stood on, 0 once one holds a rope and before the first in a map:
 	// the client keeps the walls and ceilings of its group in the way of a character in the air.
 	Stood int16
+	// Pace is how fast along X the character's last move left it going: a walk that goes on from there keeps it.
+	Pace int16
 	// routes is the route graph the bot walks its map by; holding it keeps it in routeMaps for the bot's next
 	// route and for every bot of the same key.
 	routes        *routeMap
@@ -209,7 +211,7 @@ func (b *Bot) Send(pkt Outbound) error {
 	if move, ok := pkt.(*request.MovePlayer); ok {
 		pos, stance, fh := MoveEnd(move.Position, b.Stance, b.Foothold, move.Fragments)
 		b.Moved, b.Stance, b.Foothold = &pos, stance, fh
-		b.Stood = stoodOn(b.Stood, move.Fragments)
+		b.Stood, b.Pace = stoodOn(b.Stood, move.Fragments), paceOf(move.Fragments)
 	}
 	return nil
 }
@@ -607,6 +609,16 @@ func stoodOn(stood int16, fragments []dto.MoveFragment) int16 {
 	return stood
 }
 
+// paceOf is how fast along X the fragments leave the character going.
+func paceOf(fragments []dto.MoveFragment) int16 {
+	if len(fragments) > 0 {
+		if last, ok := fragments[len(fragments)-1].(*dto.AbsoluteLifeMovement); ok {
+			return last.Velocity.X
+		}
+	}
+	return 0
+}
+
 // storeMobBuffs keeps the buffs a mob shows when the bot sees it, its x for each, in place of any it knew.
 func (b *Bot) storeMobBuffs(mob *dto.Mob) {
 	delete(b.MobBuffs, mob.OID)
@@ -758,7 +770,7 @@ func (b *Bot) Move(resources *wz.Resources, pos types.Point[int16]) error {
 	return nil
 }
 
-// Face turns the bot where it stands, as the client does when the player presses the other direction.
+// Face turns the bot where it is, in its stride or not, as the client does when the player presses the other direction.
 func (b *Bot) Face(resources *wz.Resources, left bool) Outbound {
 	pos, _ := b.Position(resources)
 	stance := uint8(constant.StanceStandingRight)
@@ -766,7 +778,7 @@ func (b *Bot) Face(resources *wz.Resources, left bool) Outbound {
 		stance++
 	}
 	return &request.MovePlayer{Position: pos, Bounds: types.Rect[int16]{Left: pos.X, Top: pos.Y, Right: pos.X, Bottom: pos.Y}, Fragments: []dto.MoveFragment{
-		&dto.AbsoluteLifeMovement{BasicMovement: &dto.BasicMovement{Stance: stance}, Position: pos, Foothold: b.Foothold, Duration: 30},
+		&dto.AbsoluteLifeMovement{BasicMovement: &dto.BasicMovement{Stance: stance}, Position: pos, Velocity: types.Vector2[int16]{X: b.Pace}, Foothold: b.Foothold, Duration: 30},
 	}}
 }
 
@@ -1196,7 +1208,12 @@ func (b *Bot) walker(g *routeMap, from types.Point[int16]) *walker {
 	if b.Moved == nil {
 		return walkerAt(g, from)
 	}
-	return newWalker(g, from, b.Foothold, b.Stood)
+	w := newWalker(g, from, b.Foothold, b.Stood)
+	if fh, ok := g.footholds[w.fh]; ok && w.fh != 0 {
+		w.speed = float64(b.Pace) * math.Hypot(float64(fh.X2-fh.X1), float64(fh.Y2-fh.Y1)) / float64(fh.X2-fh.X1)
+		w.stand(fh)
+	}
+	return w
 }
 
 func (b *Bot) walkFrom(resources *wz.Resources, place func(g *routeMap) *walker, to func(w *walker) bool) ([]Outbound, types.Point[int16], bool) {
