@@ -770,7 +770,7 @@ func (b *Bot) FindNPC(templateID uint32) (uint32, bool) {
 
 // Move walks the bot to pos the way the client moves; where the map leaves no walk there, it steps straight onto pos.
 func (b *Bot) Move(resources *wz.Resources, pos types.Point[int16]) error {
-	packets, _, ok := b.Route(resources, pos, 0, nil, nil)
+	packets, _, ok := b.Route(resources, pos, Strike{}, nil, nil)
 	if !ok {
 		from, _ := b.Position(resources)
 		packets = []Outbound{&request.MovePlayer{Position: from, Fragments: []dto.MoveFragment{
@@ -798,12 +798,12 @@ func (b *Bot) Face(resources *wz.Resources, left bool) Outbound {
 }
 
 // Route plans the walk to pos and returns the packets the client sends on the way, without sending them. A striker
-// puts the attacks it makes on the way among them; the walk climbs no rope where fire strikes. busy is what is left of
-// the action of the attack before the walk: the client holds the keys off and the next attack back until it ends.
-func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16], busy time.Duration, strike Striker, fire Fire) ([]Outbound, types.Point[int16], bool) {
+// puts the attacks it makes on the way among them; the walk climbs no rope where fire strikes. last is what is left of
+// the attack before the walk: the client holds the keys off and the next attack back until its action ends.
+func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16], last Strike, strike Striker, fire Fire) ([]Outbound, types.Point[int16], bool) {
 	return b.walk(resources, func(w *walker) bool {
 		w.strike, w.fire = strike, fire
-		w.act(busy)
+		w.act(last)
 		return w.moveTo(pos)
 	})
 }
@@ -925,10 +925,10 @@ func (g *routeMap) way(labels map[int]*routeLabel, pos types.Point[int16]) (time
 }
 
 // RouteToPortal is Route to a portal of the bot's map, ending where the client takes it.
-func (b *Bot) RouteToPortal(resources *wz.Resources, p wz.Portal, busy time.Duration, strike Striker, fire Fire) ([]Outbound, types.Point[int16], bool) {
+func (b *Bot) RouteToPortal(resources *wz.Resources, p wz.Portal, last Strike, strike Striker, fire Fire) ([]Outbound, types.Point[int16], bool) {
 	return b.walk(resources, func(w *walker) bool {
 		w.strike, w.fire = strike, fire
-		w.act(busy)
+		w.act(last)
 		return w.enter(p)
 	})
 }
@@ -936,9 +936,9 @@ func (b *Bot) RouteToPortal(resources *wz.Resources, p wz.Portal, busy time.Dura
 // Leap plans a jump off the floor the bot stands on toward dir (-1 left, 1 right) with the striker asked in the air
 // only, holding the key until it strikes. With turn the other key goes down for one tick after the takeoff, so the
 // character faces back while the jump carries it on. It ends standing where it lands.
-func (b *Bot) Leap(resources *wz.Resources, dir int, turn bool, busy time.Duration, strike Striker) ([]Outbound, types.Point[int16], bool) {
+func (b *Bot) Leap(resources *wz.Resources, dir int, turn bool, last Strike, strike Striker) ([]Outbound, types.Point[int16], bool) {
 	return b.walk(resources, func(w *walker) bool {
-		w.act(busy)
+		w.act(last)
 		if w.fh == 0 || !w.step(dir, 0, true) {
 			return false
 		}
@@ -1016,9 +1016,9 @@ func (b *Bot) Halt(resources *wz.Resources) ([]Outbound, types.Point[int16], boo
 // rope (UserLocal_SetDamaged 0x7ADF5D, VecCtrl_TakeImpact 0x7F6F26) and it falls to the floor it comes down on, or
 // into a touched portal on the way, which takes it out of the map. The client takes the player's attacks in that
 // flight as in a jump; strike makes them.
-func (b *Bot) Knock(resources *wz.Resources, vx, vy float64, busy time.Duration, strike Striker) ([]Outbound, types.Point[int16], bool) {
+func (b *Bot) Knock(resources *wz.Resources, vx, vy float64, last Strike, strike Striker) ([]Outbound, types.Point[int16], bool) {
 	return b.walk(resources, func(w *walker) bool {
-		w.act(busy)
+		w.act(last)
 		w.knock(vx, vy)
 		w.strike = strike
 		landed := w.land()

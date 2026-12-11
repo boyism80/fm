@@ -173,7 +173,7 @@ func (e *huntExec) evade(a *BotActor, me types.Point[int16]) bool {
 // jump starts the leap planned where it lands well (lands), meets no hit on its way, and where strike is asked, strikes
 // on the way.
 func (e *huntExec) jump(a *BotActor, me types.Point[int16], leap *moveExec, strike bool) bool {
-	if !e.lands(a, me, leap) || strike && leap.struck() == 0 || !a.body.clears(leap.packets) {
+	if !e.lands(a, me, leap) || strike && !leap.struck() || !a.body.clears(leap.packets) {
 		return false
 	}
 	a.metrics.add(&a.metrics.Leaps, 1)
@@ -381,7 +381,7 @@ func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 	}
 	for _, dir := range dirs {
 		jump := &moveExec{mapID: a.b.Map}
-		jump.route = func(time.Duration) ([]bot.Outbound, types.Point[int16], bool) {
+		jump.route = func(time.Time) ([]bot.Outbound, types.Point[int16], bool) {
 			packets, end, ok := a.b.Teleport(a.wz, dir, d.Range)
 			if !ok {
 				return nil, end, false

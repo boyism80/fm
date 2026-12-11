@@ -1279,6 +1279,9 @@ type walker struct {
 	strike Striker
 	fire   Fire
 	busy   int
+	// final makes the Final Attack of the last attack, finalIn ms from now; nil where none follows it.
+	final   Striker
+	finalIn int
 	// held is the foothold, or the rope's id negated, the last recorded fragment has the character on.
 	held int16
 	// misled are the actions of the move under way that did not take the bot where their trials did, from the node
@@ -1297,10 +1300,19 @@ type routeAttempt struct {
 type Fire func(at types.Point[int16], after float64) bool
 
 // Striker decides at a tick of a planned walk whether the character attacks from where it stands then, facing the
-// way it faces, on a floor or in the air; it returns the attack packet and the action's time. The client gives the
-// action the arrow keys' place, so the character stops on a floor and flies on in the air (VecCtrlUser_ReadInput
-// 0x809EF5), and starts no jump until the action ends (UserLocal_TryJump 0x7A3EC6).
-type Striker func(at types.Point[int16], left, air bool) (Outbound, time.Duration, bool)
+// way it faces, on a floor or in the air.
+type Striker func(at types.Point[int16], left, air bool) (Strike, bool)
+
+// Strike is an attack a walk makes: its packet and the action's time. The client gives the action the arrow keys'
+// place, so the character stops on a floor and flies on in the air (VecCtrlUser_ReadInput 0x809EF5), and starts no jump
+// until the action ends (UserLocal_TryJump 0x7A3EC6). Final makes the Final Attack that follows it after FinalAfter,
+// wherever the character is by then; it is nil where none does.
+type Strike struct {
+	Packet     Outbound
+	Action     time.Duration
+	Final      Striker
+	FinalAfter time.Duration
+}
 
 // newWalker starts a walk at from on what the character holds there as its last move sent it: the floor on, the rope
 // -on, or nothing in the air. A rope crosses floors, so where it stands does not tell which it holds. In the air the
@@ -1890,9 +1902,10 @@ func (w *walker) land() bool {
 
 // settle holds the keys until the character rests on a floor or holds a rope, and sends the path walked up to there. A
 // character still sliding when it lands, as after a knock, is braked as a player does (brake), and can slide off the
-// floor's edge still and fall on, which the client plays too. The client goes on recording while the character does what comes next and sends
-// the path on its flush time (MovePath_ShouldFlush 0x5C7864); the bot plans that next thing apart, so it ends the
-// walk where the character comes to rest instead of standing out the flush time.
+// floor's edge still and fall on, which the client plays too. A Final Attack still to come goes out first. The client
+// goes on recording while the character does what comes next and sends the path on its flush time
+// (MovePath_ShouldFlush 0x5C7864); the bot plans that next thing apart, so it ends the walk where the character comes
+// to rest instead of standing out the flush time.
 func (w *walker) settle() bool {
 	for w.fh == 0 && w.rope == 0 || w.fh != 0 && w.speed != 0 && w.g.footholds[w.fh].Force == 0 {
 		if !w.step(w.brake(), 0, false) {
@@ -1907,6 +1920,11 @@ func (w *walker) settle() bool {
 	}
 	if w.held != on && !w.step(0, 0, false) {
 		return false
+	}
+	for w.final != nil {
+		if !w.tick(0, 0, false) {
+			return false
+		}
 	}
 	if len(w.path) > 0 {
 		w.flush()
@@ -1929,7 +1947,7 @@ func (w *walker) brake() int {
 // time or falls out of the map. An attack's action holds the keys off, and a jump waits for it to end.
 func (w *walker) step(x, y int, jump bool) bool {
 	if w.busy <= 0 {
-		w.attack()
+		w.attack(w.strike)
 	}
 	for jump && w.busy > 0 {
 		if !w.tick(0, 0, false) {
@@ -1942,31 +1960,40 @@ func (w *walker) step(x, y int, jump bool) bool {
 	return w.tick(x, y, jump)
 }
 
-// attack asks the striker whether the character attacks now. The client holds no attack on a rope
-// (UserLocal_TryNormalAttack 0x7A792A). The path walked so far goes out first, so the server and the other clients
-// have the character where it attacks from.
-func (w *walker) attack() {
-	if w.strike == nil || w.rope != 0 {
+// attack asks by whether the character attacks now. The client holds no attack on a rope (UserLocal_TryNormalAttack
+// 0x7A792A). The path walked so far goes out first, so the server and the other clients have the character where it
+// attacks from.
+func (w *walker) attack(by Striker) {
+	if by == nil || w.rope != 0 {
 		return
 	}
-	pkt, action, ok := w.strike(types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, w.left, w.fh == 0)
+	s, ok := by(types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, w.left, w.fh == 0)
 	if !ok {
 		return
 	}
 	if len(w.path) > 0 {
 		w.flush()
 	}
-	w.packets = append(w.packets, pkt)
-	w.act(action)
+	w.packets = append(w.packets, s.Packet)
+	w.act(s)
 }
 
-// act holds the keys off and the next attack back for the action of an attack, as the client does.
-func (w *walker) act(action time.Duration) {
-	w.busy = int(action / time.Millisecond)
+// act holds the keys off and the next attack back for the action of an attack, as the client does, and has its Final
+// Attack follow it.
+func (w *walker) act(s Strike) {
+	w.busy = int(s.Action / time.Millisecond)
+	w.final, w.finalIn = s.Final, int(s.FinalAfter/time.Millisecond)
 }
 
 func (w *walker) tick(x, y int, jump bool) bool {
 	w.busy -= MoveTick
+	if w.final != nil {
+		if w.finalIn -= MoveTick; w.finalIn <= 0 {
+			final := w.final
+			w.final = nil
+			w.attack(final)
+		}
+	}
 	px, py := w.x, w.y
 	var key uint8
 	if x < 0 {

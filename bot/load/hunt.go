@@ -47,10 +47,7 @@ type huntExec struct {
 	walkGoal  types.Point[int16]
 	nextSwing time.Time
 	// low is whether HP or MP was under its ratio when the hunt last looked.
-	low bool
-	// final is the Final Attack the last skill rolled and when it goes.
-	final     uint32
-	finalAt   time.Time
+	low       bool
 	waypoints []types.Point[int16]
 	way       int
 	laps      int
@@ -95,8 +92,8 @@ func (e *huntExec) tick(a *BotActor) status {
 	if e.walk != nil {
 		e.walk.tick(a)
 	}
-	if e.final != 0 && !a.now.Before(e.finalAt) {
-		if st := e.finalAttack(a); st.kind == failed {
+	if f := a.following(); f != nil && !a.now.Before(f.at) && !e.walk.follows(a, f) && !a.body.fall.follows(a, f) {
+		if st := e.finalAttack(a, f); st.kind == failed {
 			return st
 		}
 	}
@@ -526,29 +523,23 @@ func (a *BotActor) dearest() int {
 	return most
 }
 
-// finalAttack makes the Final Attack rolled after the last skill: the client attacks once more with it, the way the
-// character faces, on what it finds then, and holds the character for its action (UserLocal_FireFinalAttack 0x7BF751).
-func (e *huntExec) finalAttack(a *BotActor) status {
-	skill := e.final
-	e.final = 0
+// finalAttack makes the Final Attack that follows the last attack of a character no walk has: the client attacks once
+// more with it, the way the character faces, on what it finds then, and holds the character for its action
+// (UserLocal_FireFinalAttack 0x7BF751).
+func (e *huntExec) finalAttack(a *BotActor, f *finalSwing) status {
+	a.final = nil
+	if a.b.OnRope() {
+		return status{kind: running}
+	}
 	me, _ := a.b.Position(a.wz)
-	left := a.b.Stance%2 != 0
-	o := e.pick(a, me, arrival{}, []uint32{skill}, []bool{left}, false, nil, purse{hp: int(a.b.HP), mp: int(a.b.MP)})
-	action, targets := o.action, o.targets
-	// The client attacks even where it finds no mob, a swing or a shot at the air (UserLocal_TryNormalAttack
-	// 0x7A8060, UserLocal_TryShootAttack 0x7AA697), and counts it in place as it counts a swing that hits nothing
-	// and every shot.
-	shot := a.needsProjectile(skill)
-	if shot && a.projectileSlot(skill) == 0 && !a.soulArrow() {
+	pkt, st, ok := a.swingFinal(f, me, a.b.Stance%2 != 0, a.b.Foothold == 0, nil)
+	if !ok {
 		return status{kind: running}
 	}
-	if (len(targets) == 0 || shot) && !a.inPlace.attack(me) {
+	// The client counts in place a swing that hits nothing and every shot.
+	if (len(st.targets) == 0 || a.needsProjectile(f.skill)) && !a.inPlace.attack(me) {
 		return status{kind: running}
 	}
-	if len(targets) == 0 {
-		action = a.attackAction(skill, a.stats())
-	}
-	pkt, st := a.attack(skill, action, me, left, targets, 0)
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}
@@ -625,11 +616,17 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 
 // reached are the mobs of the hunt an attack of the skill in area from me reaches, nearest first, past those in skip.
 func (e *huntExec) reached(a *BotActor, skill uint32, area strikeZone, me types.Point[int16], mobs arrival, skip map[uint32]bool) []uint32 {
+	hits := a.reached(skill, area, me, mobs, skip)
+	return slices.DeleteFunc(hits, func(oid uint32) bool { return !e.inZone(a, a.b.Mobs[oid].Position) })
+}
+
+// reached are the mobs an attack of the skill in area from me reaches, nearest first, past those in skip.
+func (a *BotActor) reached(skill uint32, area strikeZone, me types.Point[int16], mobs arrival, skip map[uint32]bool) []uint32 {
 	var hits []uint32
 	across := make(map[uint32]int16)
 	for oid, mob := range a.b.Mobs {
 		model := a.wz.Monsters[mob.MobId]
-		if model == nil || model.Invincible || !e.inZone(a, mob.Position) || skip[oid] || a.ambushed(skill, oid) {
+		if model == nil || model.Invincible || skip[oid] || a.ambushed(skill, oid) {
 			continue
 		}
 		if skill == healSkill && !model.Undead {
@@ -728,7 +725,6 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, actio
 		return failWith("SEND")
 	}
 	a.strikeSent(st)
-	e.final, e.finalAt = a.rollFinal(skill, st)
 	if magic {
 		e.blink(a, me, st.cost.mp)
 	}

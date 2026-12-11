@@ -15,7 +15,7 @@ import (
 // moveExec sends the walk the client would send, each packet when the time of the one before has passed; the
 // server and the bot both take the end of the last packet sent as where the bot is.
 type moveExec struct {
-	route   func(busy time.Duration) ([]bot.Outbound, types.Point[int16], bool)
+	route   func(start time.Time) ([]bot.Outbound, types.Point[int16], bool)
 	packets []bot.Outbound
 	next    int
 	at      time.Time
@@ -30,8 +30,9 @@ type moveExec struct {
 // newMoveExec walks to target, making on the way the attacks choose picks, if any.
 func newMoveExec(a *BotActor, target types.Point[int16], choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map}
-	e.route = func(busy time.Duration) ([]bot.Outbound, types.Point[int16], bool) {
-		return a.b.Route(a.wz, target, busy, e.plan(a, choose), a.mobs.fire())
+	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
+		last, strike := e.plan(a, choose, start)
+		return a.b.Route(a.wz, target, last, strike, a.mobs.fire())
 	}
 	return e
 }
@@ -39,8 +40,9 @@ func newMoveExec(a *BotActor, target types.Point[int16], choose strikeChoice) *m
 // newPortalWalk walks to where the client takes portal p.
 func newPortalWalk(a *BotActor, p wz.Portal, choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map}
-	e.route = func(busy time.Duration) ([]bot.Outbound, types.Point[int16], bool) {
-		return a.b.RouteToPortal(a.wz, p, busy, e.plan(a, choose), a.mobs.fire())
+	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
+		last, strike := e.plan(a, choose, start)
+		return a.b.RouteToPortal(a.wz, p, last, strike, a.mobs.fire())
 	}
 	return e
 }
@@ -48,8 +50,9 @@ func newPortalWalk(a *BotActor, p wz.Portal, choose strikeChoice) *moveExec {
 // newLeap jumps toward dir and attacks in the air with what choose picks; turn faces back after the takeoff.
 func newLeap(a *BotActor, dir int, turn bool, choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map}
-	e.route = func(busy time.Duration) ([]bot.Outbound, types.Point[int16], bool) {
-		return a.b.Leap(a.wz, dir, turn, busy, e.plan(a, choose))
+	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
+		last, strike := e.plan(a, choose, start)
+		return a.b.Leap(a.wz, dir, turn, last, strike)
 	}
 	return e
 }
@@ -57,28 +60,35 @@ func newLeap(a *BotActor, dir int, turn bool, choose strikeChoice) *moveExec {
 // newKnock plays the flight of a hit's push (vx, vy) and attacks in the air with what choose picks, if any.
 func newKnock(a *BotActor, vx, vy float64, choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map}
-	e.route = func(busy time.Duration) ([]bot.Outbound, types.Point[int16], bool) {
-		return a.b.Knock(a.wz, vx, vy, busy, e.plan(a, choose))
+	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
+		last, strike := e.plan(a, choose, start)
+		return a.b.Knock(a.wz, vx, vy, last, strike)
 	}
 	return e
 }
 
-// plan starts the strikes of a new route; a walk with nothing to choose from strikes nothing.
-func (e *moveExec) plan(a *BotActor, choose strikeChoice) bot.Striker {
-	if choose == nil {
-		e.strikes = nil
-		return nil
-	}
+// plan starts the strikes of a new route that goes at start, and gives what is left then of the last attack; a walk with
+// nothing to choose from makes the Final Attack still to come alone.
+func (e *moveExec) plan(a *BotActor, choose strikeChoice, start time.Time) (bot.Strike, bot.Striker) {
 	e.strikes = a.newStriker(choose)
-	return e.strikes.strike
+	last := bot.Strike{Action: max(a.acting.Sub(start), 0)}
+	if f := a.following(); f != nil {
+		last.Final, last.FinalAfter = e.strikes.follow(f), max(f.at.Sub(start), 0)
+	}
+	if choose == nil {
+		return last, nil
+	}
+	return last, e.strikes.strike
 }
 
-// struck reports how many attacks the planned route holds.
-func (e *moveExec) struck() int {
-	if e.strikes == nil {
-		return 0
-	}
-	return len(e.strikes.planned)
+// struck reports whether the planned route holds an attack the bot chose on it.
+func (e *moveExec) struck() bool {
+	return e.strikes != nil && len(e.strikes.hit) > 0
+}
+
+// follows reports whether the walk under way makes Final Attack f.
+func (e *moveExec) follows(a *BotActor, f *finalSwing) bool {
+	return e != nil && e.moving(a) && e.strikes != nil && e.strikes.finals[f]
 }
 
 func (e *moveExec) tick(a *BotActor) status {
@@ -141,7 +151,7 @@ func (e *moveExec) prepare(a *BotActor) bool {
 	if a.played.After(start) {
 		start = a.played
 	}
-	packets, end, ok := e.route(max(a.acting.Sub(start), 0))
+	packets, end, ok := e.route(start)
 	if !ok {
 		return false
 	}

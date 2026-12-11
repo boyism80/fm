@@ -29,6 +29,8 @@ type strike struct {
 	delay, hit time.Duration
 	// cost is the HP and MP the client took for it.
 	cost purse
+	// final is the Final Attack the client rolled to follow it, nil for none.
+	final *finalSwing
 	// walk and air tell an attack planned into a walk and one made in the air.
 	walk, air bool
 	// unhides tells an attack after which the client takes the character out of Dark Sight.
@@ -132,6 +134,7 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 			st.odds.skill = data.Prop
 		}
 	}
+	st.final = a.rollFinal(st)
 	if kind := traitOf(skill).shove; kind != 0 && data != nil {
 		st.shove = shove{kind: kind, x: float64(me.X), front: data.LT.X, back: data.RB.X}
 	}
@@ -165,13 +168,20 @@ func (a *BotActor) shadowPartner() *wz.SkillLevelData {
 	return nil
 }
 
-// rollFinal rolls the Final Attack that may follow the skill sent: the first of the skill's list the bot learned for
-// the weapon it holds goes on its prop out of 101 (UserLocal_RollFinalAttack 0x7AD69C). The client sends it a third
-// of the way from the hit to the end of the action (UserLocal_TryNormalAttack 0x7A93AD). A basic attack has no list.
-func (a *BotActor) rollFinal(skill uint32, st *strike) (uint32, time.Time) {
-	sk := a.wz.Skills[skill]
+// finalSwing is a Final Attack that follows another attack after the time after, and once that one went out, at at.
+type finalSwing struct {
+	skill uint32
+	after time.Duration
+	at    time.Time
+}
+
+// rollFinal rolls the Final Attack that may follow st: the first of the skill's list the bot learned for the weapon it
+// holds goes on its prop out of 101 (UserLocal_RollFinalAttack 0x7AD69C). The client sends it a third of the way from
+// the hit to the end of the action (UserLocal_TryNormalAttack 0x7A93AD). A basic attack has no list.
+func (a *BotActor) rollFinal(st *strike) *finalSwing {
+	sk := a.wz.Skills[st.skill]
 	if sk == nil {
-		return 0, time.Time{}
+		return nil
 	}
 	weapon := a.stats().weaponType
 	for fa, weapons := range sk.FinalAttacks {
@@ -180,10 +190,36 @@ func (a *BotActor) rollFinal(skill uint32, st *strike) (uint32, time.Time) {
 			continue
 		}
 		if a.rng.IntN(101) <= d.Prop {
-			return fa, a.now.Add(st.hit + (st.delay-st.hit)/3)
+			return &finalSwing{skill: fa, after: st.hit + (st.delay-st.hit)/3}
 		}
 	}
-	return 0, time.Time{}
+	return nil
+}
+
+// following is the Final Attack still to come of the attack whose action the character plays, nil for none.
+func (a *BotActor) following() *finalSwing {
+	if !a.now.Before(a.acting) {
+		return nil
+	}
+	return a.final
+}
+
+// swingFinal builds Final Attack f from at, the way the character faces, on the mobs it finds there past those in gone.
+// The client attacks even where it finds none, a swing or a shot at the air (UserLocal_TryNormalAttack 0x7A8060,
+// UserLocal_TryShootAttack 0x7AA697); it reports false where the client makes none, without a projectile or in the air
+// with a weapon that wants a floor.
+func (a *BotActor) swingFinal(f *finalSwing, at types.Point[int16], left, air bool, gone map[uint32]bool) (bot.Outbound, *strike, bool) {
+	if air && !a.airStrike(f.skill) || a.needsProjectile(f.skill) && a.projectileSlot(f.skill) == 0 && !a.soulArrow() {
+		return nil, nil, false
+	}
+	action := a.attackAction(f.skill, a.stats())
+	var targets []uint32
+	if area, ok := a.area(f.skill, action, at, left); ok {
+		targets = a.reached(f.skill, area, at, arrival{}, gone)
+		targets = targets[:min(len(targets), a.mobCount(f.skill))]
+	}
+	pkt, st := a.attack(f.skill, action, at, left, targets, 0)
+	return pkt, st, true
 }
 
 // strikeSent notes an attack that went out: the mobs it hit and the push its hits give the mobs the bot moves, and in
@@ -191,6 +227,9 @@ func (a *BotActor) rollFinal(skill uint32, st *strike) (uint32, time.Time) {
 func (a *BotActor) strikeSent(st *strike) {
 	a.metrics.add(&a.metrics.Attacks, 1)
 	a.acting = a.now.Add(st.delay)
+	if a.final = st.final; a.final != nil {
+		a.final.at = a.now.Add(a.final.after)
+	}
 	if st.walk {
 		a.metrics.add(&a.metrics.WalkStrikes, 1)
 	}
@@ -254,25 +293,61 @@ type striker struct {
 	spare   purse
 	hit     map[uint32]bool
 	planned map[bot.Outbound]*strike
+	// felled are the mobs the planned attacks kill, taken the damage they rolled of their HP (left), and finals the
+	// Final Attacks planned.
+	felled map[uint32]bool
+	left   map[uint32]float64
+	finals map[*finalSwing]bool
 }
 
 func (a *BotActor) newStriker(choose strikeChoice) *striker {
-	return &striker{a: a, choose: choose, spare: a.spare(), hit: make(map[uint32]bool), planned: make(map[bot.Outbound]*strike)}
+	return &striker{a: a, choose: choose, spare: a.spare(), hit: make(map[uint32]bool), planned: make(map[bot.Outbound]*strike),
+		felled: make(map[uint32]bool), left: make(map[uint32]float64), finals: make(map[*finalSwing]bool)}
 }
 
-func (s *striker) strike(at types.Point[int16], left, air bool) (bot.Outbound, time.Duration, bool) {
+func (s *striker) strike(at types.Point[int16], left, air bool) (bot.Strike, bool) {
 	skill, action, targets := s.choose(at, left, air, s.hit, s.spare)
 	if len(targets) == 0 {
-		return nil, 0, false
+		return bot.Strike{}, false
 	}
 	pkt, st := s.a.attack(skill, action, at, left, targets, 0)
-	st.walk, st.air = true, air
-	s.spare.hp, s.spare.mp = s.spare.hp-st.cost.hp, s.spare.mp-st.cost.mp
 	for _, oid := range st.targets {
 		s.hit[oid] = true
 	}
+	return s.plan(pkt, st, air), true
+}
+
+// follow makes Final Attack f on the walk when its time comes.
+func (s *striker) follow(f *finalSwing) bot.Striker {
+	s.finals[f] = true
+	return func(at types.Point[int16], left, air bool) (bot.Strike, bool) {
+		pkt, st, ok := s.a.swingFinal(f, at, left, air, s.felled)
+		if !ok {
+			return bot.Strike{}, false
+		}
+		return s.plan(pkt, st, air), true
+	}
+}
+
+// plan keeps the attack until the walk sends it, and takes what it costs and does off what the next ones find.
+func (s *striker) plan(pkt bot.Outbound, st *strike, air bool) bot.Strike {
+	st.walk, st.air = true, air
+	s.spare.hp, s.spare.mp = s.spare.hp-st.cost.hp, s.spare.mp-st.cost.mp
+	for _, p := range st.pairs {
+		if _, seen := s.left[p.OID]; !seen {
+			s.left[p.OID] = s.a.hpLeft(p.OID, s.a.wz.Monsters[s.a.b.Mobs[p.OID].MobId])
+		}
+		for _, d := range p.DamagePairs {
+			s.left[p.OID] -= float64(d.Damage)
+		}
+		s.felled[p.OID] = s.left[p.OID] <= 0
+	}
 	s.planned[pkt] = st
-	return pkt, st.delay, true
+	out := bot.Strike{Packet: pkt, Action: st.delay}
+	if st.final != nil {
+		out.Final, out.FinalAfter = s.follow(st.final), st.final.after
+	}
+	return out
 }
 
 // pays reports whether the bot can still spend a planned attack's HP and MP (BotActor.spare): the walk planned its

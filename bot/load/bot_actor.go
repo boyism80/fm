@@ -89,6 +89,8 @@ type BotActor struct {
 	// acting is when the action of the last attack sent ends; the client starts no attack or jump before it, whatever
 	// order made the attack (Avatar_GetOneTimeAction 0x44364A).
 	acting time.Time
+	// final is the Final Attack the last attack rolled, until it goes out (following); nil for none.
+	final *finalSwing
 	// played is when the other clients finish playing the moves the bot sent. They queue a character's paths and
 	// play them in turn (MovePath_Decode 0x5C8396), so a move sent now plays from then on, and the character is where
 	// the last one ends only from then.

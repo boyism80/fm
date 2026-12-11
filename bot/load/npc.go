@@ -3,6 +3,7 @@ package load
 import (
 	"slices"
 
+	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
 )
@@ -103,7 +104,7 @@ func (a *BotActor) standNear(npc types.Point[int16]) (types.Point[int16], bool) 
 		return int(absDiff(p.X, npc.X)) + int(absDiff(p.Y, npc.Y)) - int(absDiff(q.X, npc.X)) - int(absDiff(q.Y, npc.Y))
 	})
 	for _, spot := range spots {
-		if _, _, ok := a.b.Route(a.wz, spot, 0, nil, a.mobs.fire()); ok {
+		if _, _, ok := a.b.Route(a.wz, spot, bot.Strike{}, nil, a.mobs.fire()); ok {
 			return spot, true
 		}
 	}

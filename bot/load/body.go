@@ -60,7 +60,7 @@ func (bd *body) placed() {
 	bd.invincible = time.Time{}
 	bd.blows, bd.braced = nil, nil
 	a := bd.a
-	bd.fall = &moveExec{route: func(time.Duration) ([]bot.Outbound, types.Point[int16], bool) { return a.b.Land(a.wz) }, mapID: a.b.Map}
+	bd.fall = &moveExec{route: func(time.Time) ([]bot.Outbound, types.Point[int16], bool) { return a.b.Land(a.wz) }, mapID: a.b.Map}
 }
 
 // footing is what holds the character now. One whose climb has played out holds the rope still.
@@ -544,7 +544,7 @@ func (bd *body) brace() {
 		}
 	}
 	bd.blows = left
-	bd.fall = &moveExec{route: func(time.Duration) ([]bot.Outbound, types.Point[int16], bool) { return best.Packets, best.End, true }, mapID: a.b.Map}
+	bd.fall = &moveExec{route: func(time.Time) ([]bot.Outbound, types.Point[int16], bool) { return best.Packets, best.End, true }, mapID: a.b.Map}
 	if best.Struck {
 		th := list[by]
 		bd.braced = append(bd.braced, braced{threat: th, at: best.At, when: from.Add(time.Duration(best.After) * time.Millisecond)})
