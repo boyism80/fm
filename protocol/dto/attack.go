@@ -22,6 +22,9 @@ type AttackHeader struct {
 	Hits     uint8
 	Skill    uint32
 	Charge   uint32
+	// Flags are the client's states the attack goes out under (UserLocal_TryShootAttack 0x7AB6F2): spiritClaw for
+	// Shadow Stars among them.
+	Flags    uint8
 	Unk      uint8
 	Speed    uint8
 	Display  uint8
@@ -74,7 +77,7 @@ func (header *AttackHeader) deserialize(sr *stream.StreamReader) {
 		header.Charge = sr.ReadU32()
 	}
 
-	sr.Skip(1)
+	header.Flags = sr.ReadU8()
 	header.Unk = sr.ReadU8()
 	header.Speed = sr.ReadU8()
 	header.Display = sr.ReadU8()
@@ -104,7 +107,7 @@ func (header *AttackHeader) serialize(sw *stream.StreamWriter) {
 		sw.WriteU32(header.Charge)
 	}
 
-	sw.WriteU8(0)
+	sw.WriteU8(header.Flags)
 	sw.WriteU8(header.Unk)
 	sw.WriteU8(header.Speed)
 	sw.WriteU8(header.Display)
