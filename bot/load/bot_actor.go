@@ -419,11 +419,21 @@ func (b *buff) left(now time.Time) time.Duration {
 	return b.ends.Sub(now)
 }
 
-// buffed notes the buff the server put on the bot for the skill.
+// buffed notes the buff the server put on the bot for the skill. A stat holds one value, as the client keeps it: the
+// buff takes its stats over from another skill's that set them, as a charge does from the charge before it, and one
+// left with none no longer holds.
 func (a *BotActor) buffed(skill uint32, stats []dto.BuffEntry, ends time.Time) {
 	b := &buff{since: a.now, ends: ends}
 	for _, st := range stats {
 		b.flags = append(b.flags, st.Buff)
+	}
+	for id, other := range a.buffs {
+		if id == skill {
+			continue
+		}
+		if other.flags = slices.DeleteFunc(other.flags, func(f constant.BuffFlag) bool { return slices.Contains(b.flags, f) }); len(other.flags) == 0 {
+			delete(a.buffs, id)
+		}
 	}
 	a.buffs[skill] = b
 }
