@@ -45,6 +45,9 @@ const (
 // (Mob_CanUseSkill 0x5AEA31, Mob_UseGrantedSkill 0x5B1992).
 const mobAttackAction = 12
 
+// mobMotion is the ms a mob's action holds it at least.
+const mobMotion = 100
+
 // A hit of the bot pushes a mob it controls: plainly when the damage reaches the mob's pushed, or hard on the
 // weapon's knockback roll (UserLocal_TryNormalAttack 0x7A8B43, Mob_QueueHit 0x5AEC9A). The mob slides away the way
 // the attacker faces from a speed that its mass of 100 brakes by a force, in 30 ms steps for the time of its hit
@@ -458,7 +461,7 @@ func (mc *mobControl) perform(c *controlled, action int, skill, level uint8, dur
 	}
 	mc.post(c, split, skill, level)
 	a.metrics.add(&a.metrics.MobActions, 1)
-	c.busy = a.now.Add(time.Duration(max(duration, 100)) * time.Millisecond)
+	c.busy = a.now.Add(time.Duration(max(duration, mobMotion)) * time.Millisecond)
 }
 
 // asks is the flag that asks the server for a skill to use next: a chasing mob sets it when it faces left or on
@@ -531,10 +534,11 @@ type assailant struct {
 	attacks []*wz.MobAttack
 }
 
-// fire is what the provoked mobs free to act strike now, for a whole search: one the bot controls as it chases the
+// fire is how often the provoked mobs free to act strike now, for a whole search: one the bot controls as it chases the
 // bot and has the MP for (act), another as its controller's client attacks with it. A mob strikes the character at
 // at, after ms, from where it walked meanwhile toward at along its floor (closing), till the character gets there and
-// stands there, whichever way it faces as it turns to the one it chases.
+// stands there, whichever way it faces as it turns to the one it chases. It strikes again each time the motion of an
+// attack that reaches the character ends, of those it picks from at random (act).
 func (mc *mobControl) fire() bot.Fire {
 	var assailants []assailant
 	for oid, mob := range mc.a.b.Mobs {
@@ -565,17 +569,22 @@ func (mc *mobControl) fire() bot.Fire {
 		}
 		assailants = append(assailants, t)
 	}
-	return func(at types.Point[int16], after float64) bool {
+	return func(at types.Point[int16], after float64) float64 {
 		walk := fireAhead + time.Duration(after*float64(time.Millisecond))
+		rate := 0.0
 		for _, t := range assailants {
 			pos := t.closing(at, walk)
+			picks, motion := 0, 0
 			for _, attack := range t.attacks {
 				if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
-					return true
+					picks, motion = picks+1, motion+max(attack.Duration, mobMotion)
 				}
 			}
+			if picks > 0 {
+				rate += float64(picks) / float64(motion)
+			}
 		}
-		return false
+		return rate
 	}
 }
 

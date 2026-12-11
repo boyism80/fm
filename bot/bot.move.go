@@ -149,18 +149,18 @@ type moveEdge struct {
 	flight func() []flightPoint
 }
 
-// flightPoint is a point of a move in the air and the least time a hit there loses: none where the push still lands
-// the character where the move goes, else the climb and walk back from where it lands. lost marks a push that
-// throws it below every floor.
+// flightPoint is a point of a move in the air, the ms the character flies around it, and the least time a hit there
+// loses: none where the push still lands the character where the move goes, else the climb and walk back from where it
+// lands. lost marks a push that throws it below every floor.
 type flightPoint struct {
-	at types.Point[int16]
+	at   types.Point[int16]
+	time float64
 	knockCost
 }
 
 // knockCost is what the push of a hit costs a character: the time it loses getting back to where it was going from
-// where the push leaves it, or lost where the push throws it below every floor, or where a mob strikes it again each
-// time it gets back (walker.struck). flight is the ms the push keeps it in the air, where it lands on its own floor
-// as well: a hunt loses them to each blow, a walk goes on through them.
+// where the push leaves it, or lost where the push throws it below every floor. flight is the ms the push keeps it in
+// the air, where it lands on its own floor as well: a hunt loses them to each blow, a walk goes on through them.
 type knockCost struct {
 	loss   float64
 	lost   bool
@@ -170,6 +170,40 @@ type knockCost struct {
 // and is what c and o cost together.
 func (c knockCost) and(o knockCost) knockCost {
 	return knockCost{loss: c.loss + o.loss, lost: c.lost || o.lost, flight: c.flight + o.flight}
+}
+
+// gauntlet is a stretch of a way under the mobs' fire: the strikes to expect on it at the points where one throws the
+// character off the way, and the ms those lose in all (Fire).
+type gauntlet struct {
+	strikes, loss float64
+	lost          bool
+}
+
+// pass adds the ms the character spends at p, where the push of a hit costs it c, under the fire it meets there after ms
+// from now.
+func (g *gauntlet) pass(fire Fire, p types.Point[int16], after, ms float64, c knockCost) {
+	if !c.lost && c.loss == 0 {
+		return
+	}
+	strikes := fire(p, after) * ms
+	if strikes == 0 {
+		return
+	}
+	g.strikes += strikes
+	g.loss += strikes * c.loss
+	g.lost = g.lost || c.lost
+}
+
+// hopeless is the ms a stretch costs at most: longer than any other way on a map takes.
+const hopeless = 3600 * 1000
+
+// cost is what the stretch costs on average. A character struck off it gets back and tries again until it passes with no
+// strike, which happens once in e^strikes tries, so it loses the way back e^strikes - 1 times.
+func (g gauntlet) cost() knockCost {
+	if g.strikes == 0 {
+		return knockCost{}
+	}
+	return knockCost{loss: min(math.Expm1(g.strikes)*g.loss/g.strikes, hopeless), lost: g.lost}
 }
 
 // routeNode is a stretch of a foothold chain from lo to hi in x, or of a rope (chain -1) from lo to hi in y.
@@ -925,7 +959,7 @@ func (g *routeMap) try(n int, act moveAction) (moveEdge, bool) {
 // ends, and what a hit at each costs. The costs are found the first time a walk weighs a hit on the move: a search
 // that weighs none, as one across the world or over a map the bot forecasts, never plays the pushes.
 func (g *routeMap) flight(w *walker, dest routeNode) func() []flightPoint {
-	var points []types.Point[int16]
+	var points []flightPoint
 	for _, pkt := range w.packets {
 		move, ok := pkt.(*request.MovePlayer)
 		if !ok {
@@ -933,13 +967,13 @@ func (g *routeMap) flight(w *walker, dest routeNode) func() []flightPoint {
 		}
 		for _, frag := range move.Fragments {
 			if f, ok := frag.(*dto.AbsoluteLifeMovement); ok && f.Foothold == 0 {
-				points = append(points, types.Point[int16]{X: f.Position.X, Y: f.Position.Y})
+				points = append(points, flightPoint{at: types.Point[int16]{X: f.Position.X, Y: f.Position.Y}, time: float64(f.Duration)})
 			}
 		}
 	}
 	for _, f := range w.path {
 		if f.fh == 0 {
-			points = append(points, types.Point[int16]{X: f.x, Y: f.y})
+			points = append(points, flightPoint{at: types.Point[int16]{X: f.x, Y: f.y}, time: float64(f.duration)})
 		}
 	}
 	home := dest.ground()
@@ -947,42 +981,24 @@ func (g *routeMap) flight(w *walker, dest routeNode) func() []flightPoint {
 	return sync.OnceValue(func() []flightPoint {
 		var flight []flightPoint
 		for _, p := range points {
-			if c := g.knock(p, home, end); c.lost || c.loss > 0 {
-				flight = append(flight, flightPoint{at: p, knockCost: c})
+			if p.knockCost = g.knock(p.at, home, end); p.lost || p.loss > 0 {
+				flight = append(flight, p)
 			}
 		}
 		return flight
 	})
 }
 
-// hitLoss is the time a hit can cost the move flying through flight, as fire tells which points a mob strikes; lost
-// where the move does not get past a hit (struck).
+// hitLoss is the time the hits of the mobs that strike the character flying through flight cost the move, as fire tells.
 func (w *walker) hitLoss(flight func() []flightPoint, after float64) knockCost {
-	var c knockCost
 	if w.fire == nil {
-		return c
-	}
-	for _, fp := range flight() {
-		h := w.struck(fp.at, after, fp.knockCost)
-		if h.lost {
-			return knockCost{loss: c.loss, lost: true}
-		}
-		c.loss = max(c.loss, h.loss)
-	}
-	return c
-}
-
-// struck is what the fire at p after ms from now costs a character whose push there costs c: nothing where no mob
-// strikes it there. One knocked off gets back to p after the loss; where a mob strikes it there again, it is knocked
-// off each time it gets back, and the way does not get past p while that mob holds it.
-func (w *walker) struck(p types.Point[int16], after float64, c knockCost) knockCost {
-	if !c.lost && c.loss == 0 || !w.fire(p, after) {
 		return knockCost{}
 	}
-	if !c.lost && w.fire(p, after+c.loss) {
-		c.lost = true
+	var g gauntlet
+	for _, fp := range flight() {
+		g.pass(w.fire, fp.at, after, fp.time, fp.knockCost)
 	}
-	return c
+	return g.cost()
 }
 
 func (g *routeMap) siblings(n int) []int {
@@ -1295,9 +1311,10 @@ type routeAttempt struct {
 	act  moveAction
 }
 
-// Fire reports whether a mob would strike the character at a point it gets to after ms from now: a mob walks on
-// meanwhile. The route search climbs no stretch of rope under it: a hit there throws the character off the rope.
-type Fire func(at types.Point[int16], after float64) bool
+// Fire is how many times a ms the mobs strike the character at a point it gets to after ms from now: a mob walks on
+// meanwhile. A strike throws the character off a rope, and off a floor where the push carries it past its end, and the
+// route search prices the way back (gauntlet).
+type Fire func(at types.Point[int16], after float64) float64
 
 // Striker decides at a tick of a planned walk whether the character attacks from where it stands then, facing the
 // way it faces, on a floor or in the air.
@@ -1496,10 +1513,11 @@ type routeStep struct {
 // label it came from and the action that took it here, nil for a walk along the same chain or rope.
 type routeLabel struct {
 	cost, at float64
-	// exposed is whether the route passes a point it does not get past, where a hit throws the character below every
-	// floor or a mob strikes it again each time it gets back (struck): a route that does not beats any that does,
-	// however long. A hit that leaves it on a floor or a rope costs the route the time it loses getting back
-	// (knockCost).
+	// hits is the part of cost the hits of the mobs on the way lose (gauntlet).
+	hits float64
+	// exposed is whether a mob strikes the character on the route where a hit throws it below every floor: a route that
+	// is not beats any that is, however long. A hit that leaves it on a floor or a rope costs the route the time it loses
+	// getting back (gauntlet).
 	exposed bool
 	prev    *routeLabel
 	act     *routeStep
@@ -1566,7 +1584,7 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 		}
 		relax := func(to int, at, cost float64, act *moveAction, hit knockCost) {
 			hit = hit.and(ropeFire(to, l.cost+cost))
-			next := &routeLabel{cost: l.cost + cost + hit.loss, at: at, exposed: l.exposed || hit.lost, prev: l}
+			next := &routeLabel{cost: l.cost + cost + hit.loss, hits: l.hits + hit.loss, at: at, exposed: l.exposed || hit.lost, prev: l}
 			old, seen := labels[to]
 			if done[to] || seen && !next.beats(old, next.cost, old.cost) {
 				return
@@ -1780,14 +1798,13 @@ func (w *walker) holds(vx, vy float64) bool {
 	return on && at == start
 }
 
-// exposure is the most a hit costs a walk along chain between x1 and x2 at a point where a mob, as fire tells, would
-// strike the character off its floor (fall, struck). It looks every exposeStep px, at the same points each time, so
-// fall finds them cached.
+// exposure is what the hits of the mobs that strike the character off its floor, as fire tells, cost a walk along chain
+// between x1 and x2 (fall). It looks every exposeStep px, at the same points each time, so fall finds them cached.
 func (w *walker) exposure(chain int, x1, x2, after float64) knockCost {
-	var c knockCost
 	if w.fire == nil {
-		return c
+		return knockCost{}
 	}
+	var hits gauntlet
 	lo, hi := min(x1, x2), max(x1, x2)
 	for x := math.Floor(lo/exposeStep) * exposeStep; x <= hi; x += exposeStep {
 		y, ok := w.g.surface(chain, x)
@@ -1795,34 +1812,27 @@ func (w *walker) exposure(chain int, x1, x2, after float64) knockCost {
 			continue
 		}
 		p := types.Point[int16]{X: int16(x), Y: int16(y)}
-		h := w.struck(p, after, w.g.fall(p))
-		if h.lost {
-			return knockCost{loss: c.loss, lost: true}
-		}
-		c.loss = max(c.loss, h.loss)
+		hits.pass(w.fire, p, after, exposeStep/(WalkSpeed*w.g.speed)*1000, w.g.fall(p))
 	}
-	return c
+	return hits.cost()
 }
 
-// climbExposure is the most a hit costs a climb of the rope at x between y1 and y2 at a point where a mob would strike
-// the character: a hit there throws it off the rope (fall, struck).
+// climbExposure is the same for a climb of the rope at x between y1 and y2, where any hit throws the character off the
+// rope.
 func (w *walker) climbExposure(x int16, y1, y2, after float64) knockCost {
-	var c knockCost
 	if w.fire == nil {
-		return c
+		return knockCost{}
 	}
-	for y := min(y1, y2); y <= max(y1, y2); y += climbStep * 4 {
+	var hits gauntlet
+	const step = climbStep * 4
+	for y := min(y1, y2); y <= max(y1, y2); y += step {
 		p := types.Point[int16]{X: x, Y: int16(y)}
-		h := w.struck(p, after, w.g.fall(p))
-		if h.lost {
-			return knockCost{loss: c.loss, lost: true}
-		}
-		c.loss = max(c.loss, h.loss)
+		hits.pass(w.fire, p, after, step/climbRate*1000, w.g.fall(p))
 	}
-	return c
+	return hits.cost()
 }
 
-// exposeStep is how far apart the points of a walk are that exposed checks.
+// exposeStep is how far apart the points of a walk are that exposure checks.
 const exposeStep = 10
 
 func (w *walker) node() int {

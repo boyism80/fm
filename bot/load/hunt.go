@@ -129,15 +129,20 @@ func (e *huntExec) tick(a *BotActor) status {
 	// A player picks up a drop before the next strike when the walk to it takes less than earning it again would,
 	// and the rest once nothing is left to hit. Weighing drops only once nothing was in reach left two thirds of the
 	// meso on a ground that always held a mob to strike (docs/bot-history.ko.md 2026-12-10).
-	if dropID, drop, ok := e.drop(a, me, false); ok {
+	facing := a.b.Stance%2 != 0
+	o := e.strikeFrom(a, me, arrival{}, nil, a.spare())
+	prey := me
+	if len(o.targets) > 0 {
+		prey = a.b.Mobs[o.targets[0]].Position
+	}
+	if dropID, drop, ok := e.drop(a, me, prey, len(o.targets) > 0, false); ok {
 		return e.pickUp(a, dropID, drop)
 	}
-	facing := a.b.Stance%2 != 0
-	if o := e.pick(a, me, arrival{}, a.attacks(), []bool{facing, !facing}, false, nil, a.spare()); len(o.targets) > 0 {
+	if len(o.targets) > 0 && !o.jump {
 		// The character holds still while it swings. Where a hit that lands meanwhile throws it off its floor, it gets
 		// to a secure point striking on the way, a jump that shoots or a teleport, where it has one; else the swing
 		// here is worth what it is with the climb back counted, against a better spot.
-		lock := strikeTime(o.skill, a.actionDelay(o.skill, o.action, a.stats()))
+		lock := strikeTime(o.skill, a.meanDelay(o.skill, a.stats()))
 		if !walking && !a.body.endures(me, lock) && e.evade(a, me) {
 			return status{kind: running}
 		}
@@ -145,11 +150,11 @@ func (e *huntExec) tick(a *BotActor) status {
 		// counted, rather than picking off one far mob after another with a single-target shot. Weighing a strike here
 		// only against the forecast pace of the ground, which the walks between crowds pull down, kept the bot shooting
 		// lone mobs from afar (docs/bot-history.ko.md 2026-12-10).
-		here := e.rate(a, a.stats(), me, arrival{}, o)
+		here := e.rate(a, a.stats(), me, arrival{}, o, 0)
 		if e.leads(a, here) {
 			return status{kind: running}
 		}
-		if c, ok := e.spot(a, me, here, nil); ok {
+		if c, ok := e.spot(a, me, prey, here, nil); ok {
 			e.head(a, me, here, c)
 			return status{kind: running}
 		}
@@ -161,7 +166,7 @@ func (e *huntExec) tick(a *BotActor) status {
 		if e.advance(a, me, o) {
 			return status{kind: running}
 		}
-		return e.swing(a, me, o.skill, o.action, o.targets)
+		return e.swing(a, me, o.skill, o.targets)
 	}
 
 	if oid, mob, ok := e.nearest(a, me); ok {
@@ -181,12 +186,29 @@ func (e *huntExec) tick(a *BotActor) status {
 		if !walking && (e.leap(a, me, mob) || e.blink(a, me, 0)) {
 			return status{kind: running}
 		}
-		if e.leads(a, 0) {
+		here := 0.0
+		if len(o.targets) > 0 {
+			here = e.rate(a, a.stats(), me, arrival{}, o, 0)
+		}
+		if e.leads(a, here) {
 			return status{kind: running}
 		}
-		if c, ok := e.spot(a, me, 0, nil); ok {
-			e.head(a, me, 0, c)
+		if c, ok := e.spot(a, me, prey, here, nil); ok {
+			e.head(a, me, here, c)
 			return status{kind: running}
+		}
+		if here > 0 {
+			if walking {
+				e.walk.cut()
+				return status{kind: running}
+			}
+			e.pace = here
+			if leap := newLeap(a, 0, o.left != facing, e.aim(a)); leap.prepare(a) && leap.struck() {
+				a.metrics.add(&a.metrics.Leaps, 1)
+				a.chase.key = ""
+				e.takeOff(a, leap)
+				return status{kind: running}
+			}
 		}
 		if !e.goTo(a, e.standFor(a, me, mob)) {
 			a.fail(key, "EXPOSED")
@@ -196,7 +218,7 @@ func (e *huntExec) tick(a *BotActor) status {
 	}
 	a.chase.key = ""
 
-	if dropID, drop, ok := e.drop(a, me, true); ok {
+	if dropID, drop, ok := e.drop(a, me, me, false, true); ok {
 		return e.pickUp(a, dropID, drop)
 	}
 
@@ -229,12 +251,11 @@ func (e *huntExec) limits(a *BotActor) (status, bool) {
 }
 
 // goTo walks toward p unless the walk under way already ends close to it. It reports false where the way there passes
-// a point the bot does not get past (Bot.Travel): a hit there throws it back each time, so a walk there loses to
-// what else the hunt could do.
+// a point where a mob's hit throws the bot below every floor (Bot.Travel).
 func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) bool {
 	if e.walk == nil || !e.walk.moving(a) {
 		if travel, ok := a.b.Travel(a.wz, a.mobs.fire()); ok {
-			if _, exposed, ok := travel(p); ok && exposed {
+			if way, ok := travel(p); ok && way.Exposed {
 				return false
 			}
 		}
@@ -547,12 +568,14 @@ func (e *huntExec) finalAttack(a *BotActor, f *finalSwing) status {
 	return status{kind: running}
 }
 
-// attackOption is an attack the bot makes from a point: the skill, its action, and the mobs it hits, with the exp its
-// hits there are worth and the seconds it costs, its action and its MP at the price the brain puts on MP; hold is the
-// seconds of its action alone, which the character stands still for.
+// attackOption is an attack the bot makes from a point: the skill and the mobs it hits, with the exp its hits there are
+// worth and the seconds it costs, its action and its MP at the price the brain puts on MP; hold is the seconds of its
+// action alone, which the character stands still for. left is the way it faces, and jump tells a strike made at the top
+// of a jump straight up from the point (strikeFrom).
 type attackOption struct {
 	skill   uint32
-	action  uint8
+	left    bool
+	jump    bool
 	targets []uint32
 	worth   float64
 	took    float64
@@ -563,8 +586,10 @@ type attackOption struct {
 // hit: the exp of the HP it takes of them over its action and its MP at the brain's price. A crowd attack on one mob
 // is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the
 // order of skills go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
-// worth spending (combo.spends). Weighing an attack by the kills it brings, as the forecast weighs a crowd, cast
-// Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
+// worth spending (combo.spends). It weighs each action the client picks from by its chance, as the one it picks is known
+// only once the attack goes (swung): weighed with one rolled for each point, the point that rolled the longest swing
+// looked better than where the bot stood, and it walked on instead of striking. Weighing an attack by the kills it
+// brings, as the forecast weighs a crowd, cast Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
 func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills []uint32, faces []bool, air bool, hit map[uint32]bool, left purse) attackOption {
 	// The client makes no attack while the character holds a rope or ladder (UserLocal_TryNormalAttack 0x7A792A,
 	// TryShootAttack and TryMagicAttack read the same VecCtrl+0x11C).
@@ -578,8 +603,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 			continue
 		}
 		limit := a.mobCount(skill)
-		action := a.attackAction(skill, s)
-		delay := a.actionDelay(skill, action, s)
+		delay := a.meanDelay(skill, s)
 		hold := (strikeTime(skill, delay) + a.selfStun(skill)).Seconds()
 		price := e.act.MPTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
 		best := &main
@@ -587,20 +611,22 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 			best = &finisher
 		}
 		for _, left := range faces {
-			area, ok := a.area(skill, action, me, left)
-			if !ok {
+			finds := e.finds(a, skill, s, me, left, mobs, hit)
+			targets := likely(finds, limit)
+			if len(targets) == 0 {
 				continue
 			}
-			hits := e.reached(a, skill, area, me, mobs, hit)
-			hits = hits[:min(len(hits), limit)]
-			took := a.attackTime(skill, delay, len(hits)).Seconds() + price
+			took := a.attackTime(skill, delay, len(targets)).Seconds() + price
 			w := 0.0
-			for i, oid := range hits {
-				model := a.wz.Monsters[a.b.Mobs[oid].MobId]
-				w += s.worth(a, a.foe(oid), skill, i, len(hits), a.hpLeft(oid, model)) / math.Max(float64(model.MaxHP), 1) * float64(model.EXP)
+			for _, f := range finds {
+				hits := f.hits[:min(len(f.hits), limit)]
+				for i, oid := range hits {
+					model := a.wz.Monsters[a.b.Mobs[oid].MobId]
+					w += f.share * s.worth(a, a.foe(oid), skill, i, len(hits), a.hpLeft(oid, model)) / math.Max(float64(model.MaxHP), 1) * float64(model.EXP)
+				}
 			}
 			if best.took == 0 || w/took > best.worth/best.took {
-				*best = attackOption{skill: skill, action: action, targets: hits, worth: w, took: took, hold: hold}
+				*best = attackOption{skill: skill, left: left, targets: targets, worth: w, took: took, hold: hold}
 			}
 		}
 	}
@@ -614,10 +640,97 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 	return best
 }
 
-// reached are the mobs of the hunt an attack of the skill in area from me reaches, nearest first, past those in skip.
-func (e *huntExec) reached(a *BotActor, skill uint32, area strikeZone, me types.Point[int16], mobs arrival, skip map[uint32]bool) []uint32 {
-	hits := a.reached(skill, area, me, mobs, skip)
-	return slices.DeleteFunc(hits, func(oid uint32) bool { return !e.inZone(a, a.b.Mobs[oid].Position) })
+// strikeFrom is the attack worth most on the mobs the bot finds from at on a floor: one it makes standing there, or
+// where none reaches a mob, one at the top of a jump straight up. A player strikes the mobs of a floor above so from the
+// floor below, where they hold the rope between the two (gauntlet): a jump takes its rise and its action, or its whole
+// flight where that is longer.
+func (e *huntExec) strikeFrom(a *BotActor, at types.Point[int16], mobs arrival, hit map[uint32]bool, left purse) attackOption {
+	facing := a.b.Stance%2 != 0
+	faces := []bool{facing, !facing}
+	if o := e.pick(a, at, mobs, a.attacks(), faces, false, hit, left); len(o.targets) > 0 {
+		return o
+	}
+	height, rise := a.b.JumpTop(a.wz)
+	if height == 0 {
+		return attackOption{}
+	}
+	at.Y -= height
+	o := e.pick(a, at, mobs, e.walkAttacks(a), faces, true, hit, left)
+	if len(o.targets) > 0 {
+		cycle := max(rise.Seconds()+o.hold, 2*rise.Seconds())
+		o.jump, o.took, o.hold = true, o.took+cycle-o.hold, cycle
+	}
+	return o
+}
+
+// finds are the mobs of the hunt an attack with the skill may find (BotActor.finds).
+func (e *huntExec) finds(a *BotActor, skill uint32, s charStats, me types.Point[int16], left bool, mobs arrival, skip map[uint32]bool) []finding {
+	finds := a.finds(skill, s, me, left, mobs, skip)
+	for i, f := range finds {
+		finds[i].hits = slices.DeleteFunc(f.hits, func(oid uint32) bool { return !e.inZone(a, a.b.Mobs[oid].Position) })
+	}
+	return finds
+}
+
+// finding is the mobs an attack finds, nearest first, when the client plays an action that strikes in one zone, and the
+// share of the actions it picks from that do.
+type finding struct {
+	share float64
+	hits  []uint32
+}
+
+// finds are the mobs an attack with the skill from me facing left or right may find, past those in skip, for each zone
+// its actions strike in. A stab reaches far and low and a swing near and high, so the mean of their boxes meets mobs
+// that none of them does.
+func (a *BotActor) finds(skill uint32, s charStats, me types.Point[int16], left bool, mobs arrival, skip map[uint32]bool) []finding {
+	zones := a.zones(skill, s, left)
+	finds := make([]finding, len(zones))
+	for i, z := range zones {
+		finds[i] = finding{share: z.share, hits: a.reached(skill, z.moved(me), me, mobs, skip)}
+	}
+	return finds
+}
+
+// likely are the mobs, limit at most, that the attack finds more often than not.
+func likely(finds []finding, limit int) []uint32 {
+	var sure []uint32
+	shares := make(map[uint32]float64)
+	for _, f := range finds {
+		for _, oid := range f.hits[:min(len(f.hits), limit)] {
+			was := shares[oid]
+			shares[oid] += f.share
+			if was <= 0.5 && shares[oid] > 0.5 {
+				sure = append(sure, oid)
+			}
+		}
+	}
+	return sure[:min(len(sure), limit)]
+}
+
+// sharedZone is a zone an attack strikes in, from the origin, and the share of the actions the client picks from that
+// strike there.
+type sharedZone struct {
+	strikeZone
+	share float64
+}
+
+// zones are the zones the attacks with the skill facing left or right strike in over the actions the client picks from.
+func (a *BotActor) zones(skill uint32, s charStats, left bool) []sharedZone {
+	var zones []sharedZone
+	actions := a.attackActions(skill, s)
+	share := 1 / float64(len(actions))
+	for _, action := range actions {
+		z, ok := a.area(skill, action, types.Point[int16]{}, left)
+		if !ok {
+			continue
+		}
+		if i := slices.IndexFunc(zones, func(o sharedZone) bool { return o.strikeZone == z }); i >= 0 {
+			zones[i].share += share
+		} else {
+			zones = append(zones, sharedZone{strikeZone: z, share: share})
+		}
+	}
+	return zones
 }
 
 // reached are the mobs an attack of the skill in area from me reaches, nearest first, past those in skip.
@@ -685,7 +798,7 @@ func (c *inPlace) attack(p types.Point[int16]) bool {
 
 // swing sends one attack the way the client builds it and holds the character for the action's delay. When the
 // first target is behind, the client turns first; the server checks the area from the way the bot faces.
-func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, action uint8, targets []uint32) status {
+func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targets []uint32) status {
 	// The other clients play an attack as it comes, so it waits for the moves before it to play: the character
 	// attacks from where they end.
 	if a.now.Before(a.played) {
@@ -703,8 +816,10 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, actio
 		return status{kind: running}
 	}
 
+	action, hits := a.swung(skill, me, left, nil)
 	magic := a.magicSkill(skill)
-	if (magic || a.needsProjectile(skill)) && !traitOf(skill).stream && !a.inPlace.attack(me) {
+	// The client counts in place a swing that hits nothing and every shot.
+	if (len(hits) == 0 || magic || a.needsProjectile(skill)) && !traitOf(skill).stream && !a.inPlace.attack(me) {
 		step := types.Point[int16]{X: me.X + inPlaceStep, Y: me.Y}
 		if left {
 			step.X = me.X - inPlaceStep
@@ -718,9 +833,9 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, actio
 		return e.press(a, skill, left)
 	}
 	if traitOf(skill).ambush {
-		return e.ambush(a, skill, action, targets)
+		return e.ambush(a, skill, action, hits)
 	}
-	pkt, st := a.attack(skill, action, me, left, targets, 0)
+	pkt, st := a.attack(skill, action, me, left, hits, 0)
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}
@@ -788,6 +903,18 @@ func (a *BotActor) attackActions(skill uint32, s charStats) []uint8 {
 func (a *BotActor) attackAction(skill uint32, s charStats) uint8 {
 	actions := a.attackActions(skill, s)
 	return actions[a.rng.IntN(len(actions))]
+}
+
+// swung is the action the client plays for an attack with the skill from me facing left or right, and the mobs it finds
+// in the box of that action, past those in gone.
+func (a *BotActor) swung(skill uint32, me types.Point[int16], left bool, gone map[uint32]bool) (uint8, []uint32) {
+	action := a.attackAction(skill, a.stats())
+	area, ok := a.area(skill, action, me, left)
+	if !ok {
+		return action, nil
+	}
+	hits := a.reached(skill, area, me, arrival{}, gone)
+	return action, hits[:min(len(hits), a.mobCount(skill))]
 }
 
 // meanArea is where an attack with the skill finds its mobs on average over the actions the client picks from: the
@@ -1028,7 +1155,7 @@ type spotChoice struct {
 // stands: it weighs each point of any floor from which one of its attacks reaches a mob, near or across the map, so a
 // crowd attack draws it in among the mobs, before them or under them, and a crowd that built up elsewhere draws it
 // there once striking it is worth the walk. The mobs of skip count as gone.
-func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip map[uint32]bool) (spotChoice, bool) {
+func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, skip map[uint32]bool) (spotChoice, bool) {
 	if a.b.Foothold <= 0 {
 		return spotChoice{}, false
 	}
@@ -1040,7 +1167,10 @@ func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip m
 	s := a.stats()
 	spare := a.spare()
 	attacks := a.attacks()
+	walks := e.walkAttacks(a)
+	height, _ := a.b.JumpTop(a.wz)
 	herd := a.mobs.herd()
+	leaving := e.leaving(a, prey)
 	var best spotChoice
 	found := false
 	seen := make(map[types.Point[int16]]bool)
@@ -1052,16 +1182,24 @@ func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip m
 		}
 		body := model.BodyAt(mob.Position, mob.Stance%2 != 0)
 		for _, skill := range attacks {
-			if !a.swings(skill, spare, false) {
+			// A strike at the top of a jump finds the mob from as much lower a floor.
+			lift := int16(0)
+			if slices.Contains(walks, skill) && a.swings(skill, spare, true) {
+				lift = height
+			} else if !a.swings(skill, spare, false) {
 				continue
 			}
 			for _, left := range []bool{false, true} {
-				area, ok := a.meanArea(skill, s, types.Point[int16]{}, left)
-				if !ok {
+				zones := a.zones(skill, s, left)
+				if len(zones) == 0 {
 					continue
 				}
-				// The attack's box, drawn from a point, meets the mob's body from the points of this box.
-				from := types.Rect[int16]{Left: int16(body.Left - area.box.Right), Top: int16(body.Top - area.box.Bottom), Right: int16(body.Right - area.box.Left), Bottom: int16(body.Bottom - area.box.Top)}
+				box := zones[0].box
+				for _, z := range zones[1:] {
+					box = types.Rect[int32]{Left: min(box.Left, z.box.Left), Top: min(box.Top, z.box.Top), Right: max(box.Right, z.box.Right), Bottom: max(box.Bottom, z.box.Bottom)}
+				}
+				// A box of the attack, drawn from a point, meets the mob's body from the points of this box.
+				from := types.Rect[int16]{Left: int16(body.Left - box.Right), Top: int16(body.Top - box.Bottom), Right: int16(body.Right - box.Left), Bottom: int16(body.Bottom-box.Top) + lift}
 				footholds = footholds[:0]
 				m.Footholds.QueryRange(from, &footholds)
 				for _, fh := range footholds {
@@ -1075,17 +1213,18 @@ func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip m
 							continue
 						}
 						seen[at] = true
-						// A walk that passes a point it does not get past never gets there.
-						walk, exposed, ok := travel(at)
-						if !ok || exposed {
+						// A walk a hit throws below every floor on the way does not get there.
+						way, ok := travel(at)
+						if !ok || way.Exposed {
 							continue
 						}
+						walk := way.Time
 						mobs := arrival{herd: herd, after: walk}
-						o := e.pick(a, at, mobs, attacks, []bool{false, true}, false, skip, spare)
+						o := e.strikeFrom(a, at, mobs, skip, spare)
 						if len(o.targets) == 0 {
 							continue
 						}
-						if r := e.rate(a, s, at, mobs, o); r > rate {
+						if r := e.rate(a, s, at, mobs, o, leaving(at)); r > rate {
 							rate, found = r, true
 							best = spotChoice{at: at, rate: r, skill: o.skill, targets: len(o.targets), walk: walk}
 						}
@@ -1095,6 +1234,30 @@ func (e *huntExec) spot(a *BotActor, me types.Point[int16], rate float64, skip m
 		}
 	}
 	return best, found
+}
+
+// leaving tells what the hits on the way back to prey's floor lose once the bot has gone to a point of another, prey being
+// where the mobs stand it strikes from where it is: the mobs it provoked go on chasing it, and hold the ropes their
+// attacks reach, wherever on their floor it comes back by then. A player kills such mobs before it leaves them, and leaves those that only touch it.
+// The way back is paid sooner or later, as the hunt goes round the floors of its ground.
+func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.Point[int16]) time.Duration {
+	m := a.wz.Maps[a.b.Map]
+	home, fire := lanes.find(m, prey), a.mobs.fire()
+	later := func(at types.Point[int16], after float64) float64 { return fire(at, after+chaseBase.Seconds()*1000) }
+	hits := make(map[*lane]time.Duration)
+	return func(to types.Point[int16]) time.Duration {
+		floor := lanes.find(m, to)
+		if home == nil || floor == nil || floor == home {
+			return 0
+		}
+		lost, ok := hits[floor]
+		if !ok {
+			way, _ := a.b.Way(a.wz, to, prey, later)
+			lost = way.Hits
+			hits[floor] = lost
+		}
+		return lost
+	}
 }
 
 // head walks to the spot picked over striking from here at rate here, and hunts at its pace.
@@ -1123,7 +1286,7 @@ func (e *huntExec) advance(a *BotActor, me types.Point[int16], o attackOption) b
 	if !e.finishes(a, me, o, skip) {
 		return false
 	}
-	next, ok := e.spot(a, me, 0, skip)
+	next, ok := e.spot(a, me, me, 0, skip)
 	m := a.wz.Maps[a.b.Map]
 	if !ok || lanes.find(m, next.at) != lanes.find(m, me) {
 		return false
@@ -1166,7 +1329,7 @@ func (e *huntExec) finishes(a *BotActor, me types.Point[int16], o attackOption, 
 // leads reports whether the walk under way still leads to a point worth more a second than rate, striking from there
 // with the rest of the walk counted (rate). The bot keeps on to where it was going while that is so, as a player does,
 // rather than turning for each other point that looks a little better as the mobs move: the crowd it heads for comes
-// at it as well. A walk that came to pass a point it does not get past, as the mobs it struck turned on it, leads
+// at it as well. A walk that came to pass a point where a hit throws it below every floor, as a mob turned on it, leads
 // nowhere (spot).
 func (e *huntExec) leads(a *BotActor, rate float64) bool {
 	if e.walk == nil || !e.walk.moving(a) {
@@ -1176,25 +1339,25 @@ func (e *huntExec) leads(a *BotActor, rate float64) bool {
 	if !ok {
 		return false
 	}
-	walk, exposed, ok := travel(e.walkGoal)
-	if !ok || exposed {
+	way, ok := travel(e.walkGoal)
+	if !ok || way.Exposed {
 		return false
 	}
-	mobs := arrival{herd: a.mobs.herd(), after: walk}
-	o := e.pick(a, e.walkGoal, mobs, a.attacks(), []bool{false, true}, false, nil, a.spare())
-	return len(o.targets) > 0 && e.rate(a, a.stats(), e.walkGoal, mobs, o) > rate
+	mobs := arrival{herd: a.mobs.herd(), after: way.Time}
+	o := e.strikeFrom(a, e.walkGoal, mobs, nil, a.spare())
+	return len(o.targets) > 0 && e.rate(a, a.stats(), e.walkGoal, mobs, o, 0) > rate
 }
 
 // rate is what the option is worth a second struck from at, with the walk there and the blows there counted: the bot
 // stays for the strikes that kill what it hits, so the walk is spread over them, and the mobs that can hit it there
-// land their blows while it stands (exposure).
-func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption) float64 {
+// land their blows while it stands (exposure). left is what leaving for at loses the bot later (leaving).
+func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption, left time.Duration) float64 {
 	casts := float64(o.casts(a))
 	x := e.exposure(a, s, at, mobs, casts*o.hold)
 	if x.lost {
 		return 0
 	}
-	return casts * o.worth / (casts*o.took + mobs.after.Seconds() + x.over(a.prices(e.act)))
+	return casts * o.worth / (casts*o.took + mobs.after.Seconds() + left.Seconds() + x.over(a.prices(e.act)))
 }
 
 // prices are what the bot's losses cost it as it hunts by act: a death the way back, and the exp it takes at what the
@@ -1246,9 +1409,11 @@ func (e *huntExec) reach(a *BotActor) int16 {
 // stands at or is about to pass needs no walk: the looter has it. The bot keeps its hunting in profit
 // as a player does (travel.money_time) and no more: what it spends past what it picks up here it earns back at what
 // it picks up here, and while that pays for the supplies it used up here, a drop is worth no hunting and it leaves the
-// drops for the mobs. With mobs to hit (idle false) a drop comes first only when its walk takes less than that; with
-// none, the walk costs no hunting: it goes by the nearest drop to the last one that way.
-func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, types.Point[int16], bool) {
+// drops for the mobs. With mobs to hit (idle false) a drop comes first only when its walk takes less than that, what
+// leaving prey for it loses counted (leaving), and one mobs strike on the way to waits while the bot has a mob to strike
+// where it is (striking): those mobs die as the hunt goes on, and the walk then costs none of their hits; with none, the walk costs no hunting: it goes by the nearest drop to the
+// last one that way.
+func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle bool) (uint32, types.Point[int16], bool) {
 	var best uint32
 	var pos types.Point[int16]
 	_, _, income, spend := a.ledger.yielded(a.b.Map)
@@ -1280,6 +1445,7 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, 
 	if !ok {
 		return best, pos, false
 	}
+	leaving := e.leaving(a, prey)
 	piles := make([]loot, len(list))
 	for i, l := range list {
 		piles[i] = loot{oid: l.oid, pos: l.pos}
@@ -1297,14 +1463,14 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, 
 	if idle {
 		near, far := loot{}, time.Duration(0)
 		for _, l := range piles {
-			if walk, exposed, ok := travel(l.pos); ok && !exposed && (!found || walk < far) {
-				near, far, found = l, walk, true
+			if way, ok := travel(l.pos); ok && !way.Exposed && (!found || way.Time < far) {
+				near, far, found = l, way.Time, true
 			}
 		}
 		best, pos = near.oid, near.pos
 		for _, l := range piles {
-			if walk, exposed, ok := travel(l.pos); ok && !exposed && walk > far && a.loot.passing(me, l.pos)(near.pos) {
-				best, pos, far = l.oid, l.pos, walk
+			if way, ok := travel(l.pos); ok && !way.Exposed && way.Time > far && a.loot.passing(me, l.pos)(near.pos) {
+				best, pos, far = l.oid, l.pos, way.Time
 			}
 		}
 		return best, pos, found
@@ -1313,11 +1479,11 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], idle bool) (uint32, 
 		if found && l.earn <= bestGain {
 			break
 		}
-		walk, exposed, ok := travel(l.pos)
-		if !ok || exposed {
+		way, ok := travel(l.pos)
+		if !ok || way.Exposed || striking && way.Hits > 0 {
 			continue
 		}
-		if gain := l.earn - walk.Seconds(); gain > bestGain {
+		if gain := l.earn - (way.Time + leaving(l.pos)).Seconds(); gain > bestGain {
 			best, pos, bestGain, found = l.oid, l.pos, gain, true
 		}
 	}

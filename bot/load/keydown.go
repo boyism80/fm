@@ -71,7 +71,8 @@ func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 		if o.skill == 0 || len(o.targets) == 0 {
 			return e.release(a)
 		}
-		pkt, st := a.attack(k.skill, o.action, me, k.left, o.targets, 0)
+		action, targets := a.swung(k.skill, me, k.left, nil)
+		pkt, st := a.attack(k.skill, action, me, k.left, targets, 0)
 		if err := a.b.Send(pkt); err != nil {
 			return failWith("SEND")
 		}
@@ -87,11 +88,7 @@ func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 		return status{kind: running}
 	}
 	a.held = nil
-	o := e.pick(a, me, arrival{}, []uint32{k.skill}, []bool{k.left}, false, nil, purse{hp: int(a.b.HP), mp: int(a.b.MP)})
-	action, targets := o.action, o.targets
-	if len(targets) == 0 {
-		action = a.attackAction(k.skill, a.stats())
-	}
+	action, targets := a.swung(k.skill, me, k.left, nil)
 	longest := traitOf(k.skill).hold
 	pkt, st := a.attack(k.skill, action, me, k.left, targets, uint32(min(max(held, 30*time.Millisecond), longest).Milliseconds()))
 	if err := a.b.Send(pkt); err != nil {

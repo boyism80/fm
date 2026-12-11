@@ -22,16 +22,19 @@ const (
 // the walk: a strike on the floor holds the walk for its action (VecCtrlUser_ReadInput 0x809EF5 reads no input while
 // an attack plays), and one in the air does not, as the character flies on as it jumped; both spend MP.
 func (e *huntExec) aim(a *BotActor) strikeChoice {
-	return func(me types.Point[int16], facing, air bool, hit map[uint32]bool, left purse) (uint32, uint8, []uint32) {
+	return func(me types.Point[int16], facing, air bool, hit map[uint32]bool, left purse) (uint32, bool) {
 		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, air, hit, left)
+		if len(o.targets) == 0 {
+			return 0, false
+		}
 		cost := o.took
 		if air {
 			cost -= o.hold
 		}
-		if len(o.targets) == 0 || o.worth < e.pace*cost {
-			return 0, 0, nil
+		if o.worth < e.pace*cost {
+			return 0, false
 		}
-		return o.skill, o.action, o.targets
+		return o.skill, true
 	}
 }
 

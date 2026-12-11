@@ -72,12 +72,7 @@ func (e *huntExec) clear(a *BotActor, s charStats, me types.Point[int16], first,
 		var damages []float64
 		taken := 0.0
 		for _, side := range []bool{false, true} {
-			area, ok := a.meanArea(skill, s, me, side)
-			if !ok {
-				continue
-			}
-			hits := e.reached(a, skill, area, me, arrival{}, dead)
-			hits = hits[:min(len(hits), limit)]
+			hits := likely(e.finds(a, skill, s, me, side, arrival{}, dead), limit)
 			dmgs := make([]float64, len(hits))
 			sum := 0.0
 			for i, oid := range hits {

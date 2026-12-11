@@ -212,12 +212,7 @@ func (a *BotActor) swingFinal(f *finalSwing, at types.Point[int16], left, air bo
 	if air && !a.airStrike(f.skill) || a.needsProjectile(f.skill) && a.projectileSlot(f.skill) == 0 && !a.soulArrow() {
 		return nil, nil, false
 	}
-	action := a.attackAction(f.skill, a.stats())
-	var targets []uint32
-	if area, ok := a.area(f.skill, action, at, left); ok {
-		targets = a.reached(f.skill, area, at, arrival{}, gone)
-		targets = targets[:min(len(targets), a.mobCount(f.skill))]
-	}
+	action, targets := a.swung(f.skill, at, left, gone)
 	pkt, st := a.attack(f.skill, action, at, left, targets, 0)
 	return pkt, st, true
 }
@@ -282,8 +277,8 @@ func (a *BotActor) kills(skill uint32, mob foe) bool {
 }
 
 // strikeChoice names the attack to make from me facing left or right, on a floor or in the air, past the mobs
-// already hit and with what is left to spend; no targets means none.
-type strikeChoice func(me types.Point[int16], left, air bool, hit map[uint32]bool, spare purse) (uint32, uint8, []uint32)
+// already hit and with what is left to spend; false where there is none to make.
+type strikeChoice func(me types.Point[int16], left, air bool, hit map[uint32]bool, spare purse) (uint32, bool)
 
 // striker plans the attacks of one walk. choose names the attack to make from a spot, given the mobs the walk's
 // earlier strikes hit and what they left to spend; the striker keeps the attacks until the walk sends them.
@@ -306,10 +301,11 @@ func (a *BotActor) newStriker(choose strikeChoice) *striker {
 }
 
 func (s *striker) strike(at types.Point[int16], left, air bool) (bot.Strike, bool) {
-	skill, action, targets := s.choose(at, left, air, s.hit, s.spare)
-	if len(targets) == 0 {
+	skill, ok := s.choose(at, left, air, s.hit, s.spare)
+	if !ok {
 		return bot.Strike{}, false
 	}
+	action, targets := s.a.swung(skill, at, left, s.hit)
 	pkt, st := s.a.attack(skill, action, at, left, targets, 0)
 	for _, oid := range st.targets {
 		s.hit[oid] = true
@@ -368,35 +364,19 @@ func (s *striker) sent(pkt bot.Outbound) {
 // without the mob knocking it back, with the attack of the least MP that does; a mob that would hold it longer it
 // leaves alone.
 func (a *BotActor) passing() strikeChoice {
-	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, spare purse) (uint32, uint8, []uint32) {
+	return func(me types.Point[int16], left, air bool, hit map[uint32]bool, spare purse) (uint32, bool) {
 		s := a.stats()
-		var bestSkill uint32
-		var bestAction uint8
-		var best []uint32
+		best, found := uint32(0), false
 		for _, skill := range a.attacks() {
 			if traitOf(skill).hold > 0 || skill == healSkill || !a.swings(skill, spare, air) {
 				continue
 			}
-			action := a.attackAction(skill, s)
-			area, ok := a.area(skill, action, me, left)
-			if !ok {
-				continue
-			}
-			limit := a.mobCount(skill)
-			var targets []uint32
-			kills := true
-			for oid, mob := range a.b.Mobs {
-				model := a.wz.Monsters[mob.MobId]
-				if model == nil || model.Invincible || hit[oid] || !area.meets(mob.Position, model.BodyAt(mob.Position, mob.Stance%2 != 0)) {
-					continue
-				}
-				kills = kills && a.kills(skill, a.foe(oid))
-				targets = append(targets, oid)
-			}
-			if kills && len(targets) > 0 && (len(best) == 0 || a.mpCost(skill) < a.mpCost(bestSkill)) {
-				bestSkill, bestAction, best = skill, action, targets[:min(len(targets), limit)]
+			mobs := likely(a.finds(skill, s, me, left, arrival{}, hit), len(a.b.Mobs))
+			kills := !slices.ContainsFunc(mobs, func(oid uint32) bool { return !a.kills(skill, a.foe(oid)) })
+			if len(mobs) > 0 && kills && (!found || a.mpCost(skill) < a.mpCost(best)) {
+				best, found = skill, true
 			}
 		}
-		return bestSkill, bestAction, best
+		return best, found
 	}
 }

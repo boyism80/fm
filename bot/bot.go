@@ -798,7 +798,8 @@ func (b *Bot) Face(resources *wz.Resources, left bool) Outbound {
 }
 
 // Route plans the walk to pos and returns the packets the client sends on the way, without sending them. A striker
-// puts the attacks it makes on the way among them; the walk climbs no rope where fire strikes. last is what is left of
+// puts the attacks it makes on the way among them; the walk goes the way that is quickest with the hits where fire
+// strikes counted (gauntlet). last is what is left of
 // the attack before the walk: the client holds the keys off and the next attack back until its action ends.
 func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16], last Strike, strike Striker, fire Fire) ([]Outbound, types.Point[int16], bool) {
 	return b.walk(resources, func(w *walker) bool {
@@ -808,11 +809,17 @@ func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16], last Strike
 	})
 }
 
-// Travel reckons by one search of the route graph how long the walk from where the bot stands takes to each point of
-// its map, with the time a hit where fire strikes on the way loses, and whether the walk passes a point it does not get
-// past (routeLabel.exposed), which a walk takes only where no other gets there; false for a point no route reaches,
-// and where the bot stands on no floor or rope.
-func (b *Bot) Travel(resources *wz.Resources, fire Fire) (func(pos types.Point[int16]) (time.Duration, bool, bool), bool) {
+// Way is the quickest walk to a point of the bot's map: the time it takes, with that the hits of the mobs on the way
+// lose (Hits), and whether one throws the bot below every floor there (routeLabel.exposed), a way a walk takes only where
+// no other gets there.
+type Way struct {
+	Time, Hits time.Duration
+	Exposed    bool
+}
+
+// Travel reckons by one search of the route graph the walk from where the bot stands to each point of its map, under
+// fire; false for a point no route reaches, and where the bot stands on no floor or rope.
+func (b *Bot) Travel(resources *wz.Resources, fire Fire) (func(pos types.Point[int16]) (Way, bool), bool) {
 	from, known := b.Position(resources)
 	if !known {
 		return nil, false
@@ -823,6 +830,19 @@ func (b *Bot) Travel(resources *wz.Resources, fire Fire) (func(pos types.Point[i
 	w := b.walker(graph, from)
 	w.fire = fire
 	return graph.travel(w)
+}
+
+// Way is the walk between two points of floors of the bot's map, under fire; false where none gets there.
+func (b *Bot) Way(resources *wz.Resources, from, to types.Point[int16], fire Fire) (Way, bool) {
+	graph := b.graph(resources)
+	graph.mu.Lock()
+	defer graph.mu.Unlock()
+	w := walkerAt(graph, from)
+	w.fire = fire
+	if w.node() < 0 {
+		return Way{}, false
+	}
+	return graph.way(w.reach(), to)
 }
 
 // Walks reckons how long the walks take between every two of points of map id, on the forecast's graph
@@ -884,12 +904,12 @@ func (g *routeMap) under(p types.Point[int16]) (types.Point[int16], bool) {
 
 // travel searches the graph from the walker's point, which the caller holds the graph for, and reckons the walk to
 // any point by the labels.
-func (g *routeMap) travel(w *walker) (func(pos types.Point[int16]) (time.Duration, bool, bool), bool) {
+func (g *routeMap) travel(w *walker) (func(pos types.Point[int16]) (Way, bool), bool) {
 	if w.node() < 0 {
 		return nil, false
 	}
 	labels := w.reach()
-	return func(pos types.Point[int16]) (time.Duration, bool, bool) {
+	return func(pos types.Point[int16]) (Way, bool) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		return g.way(labels, pos)
@@ -902,26 +922,29 @@ func (w *walker) reach() map[int]*routeLabel {
 	return labels
 }
 
-// walkTime is how long the walk takes to pos by the routes reach found: false where none gets there, past a point it
-// does not get past as well (routeLabel.exposed). The caller holds g.mu.
+// walkTime is how long the walk takes to pos by the routes reach found: false where none gets there, but one a hit
+// throws below every floor on (Way.Exposed) as well. The caller holds g.mu.
 func (g *routeMap) walkTime(labels map[int]*routeLabel, pos types.Point[int16]) (time.Duration, bool) {
-	d, exposed, ok := g.way(labels, pos)
-	return d, ok && !exposed
+	way, ok := g.way(labels, pos)
+	return way.Time, ok && !way.Exposed
 }
 
-// way is how long the best walk reach found to pos takes and whether it passes a point it does not get past
-// (routeLabel.exposed); false where none gets there. The caller holds g.mu.
-func (g *routeMap) way(labels map[int]*routeLabel, pos types.Point[int16]) (time.Duration, bool, bool) {
+// way is the best walk reach found to pos; false where none gets there. The caller holds g.mu.
+func (g *routeMap) way(labels map[int]*routeLabel, pos types.Point[int16]) (Way, bool) {
 	n, y, ok := g.goal(float64(pos.X), float64(pos.Y), portalReachY)
 	l, reached := labels[n]
 	if !ok || !reached {
-		return 0, false, false
+		return Way{}, false
 	}
 	at, rate := float64(pos.X), WalkSpeed*g.speed
 	if g.nodes[n].chain < 0 {
 		at, rate = y, climbRate
 	}
-	return time.Duration((l.cost + math.Abs(at-l.at)/rate*1000) * float64(time.Millisecond)), l.exposed, true
+	return Way{
+		Time:    time.Duration((l.cost + math.Abs(at-l.at)/rate*1000) * float64(time.Millisecond)),
+		Hits:    time.Duration(l.hits * float64(time.Millisecond)),
+		Exposed: l.exposed,
+	}, true
 }
 
 // RouteToPortal is Route to a portal of the bot's map, ending where the client takes it.
@@ -933,9 +956,21 @@ func (b *Bot) RouteToPortal(resources *wz.Resources, p wz.Portal, last Strike, s
 	})
 }
 
-// Leap plans a jump off the floor the bot stands on toward dir (-1 left, 1 right) with the striker asked in the air
-// only, holding the key until it strikes. With turn the other key goes down for one tick after the takeoff, so the
-// character faces back while the jump carries it on. It ends standing where it lands.
+// JumpTop is how high a jump straight up takes the bot off a floor of its map and how long it rises; none in water,
+// where it swims.
+func (b *Bot) JumpTop(resources *wz.Resources) (height int16, rise time.Duration) {
+	g := b.graph(resources)
+	if g.swim {
+		return 0, 0
+	}
+	speed := jumpSpeed * g.jump
+	return int16(speed * speed / (2 * gravityAcc)), time.Duration(speed / gravityAcc * float64(time.Second))
+}
+
+// Leap plans a jump off the floor the bot stands on toward dir (-1 left, 1 right, 0 straight up) with the striker asked
+// in the air only, holding the key until it strikes. With turn the key back, against dir or the way it faces, goes down
+// for one tick after the takeoff, so the character faces back while the jump carries it on. It ends standing where it
+// lands.
 func (b *Bot) Leap(resources *wz.Resources, dir int, turn bool, last Strike, strike Striker) ([]Outbound, types.Point[int16], bool) {
 	return b.walk(resources, func(w *walker) bool {
 		w.act(last)
@@ -944,7 +979,13 @@ func (b *Bot) Leap(resources *wz.Resources, dir int, turn bool, last Strike, str
 		}
 		hold := dir
 		if turn {
-			if !w.step(-dir, 0, false) {
+			back := -dir
+			if dir == 0 && w.left {
+				back = 1
+			} else if dir == 0 {
+				back = -1
+			}
+			if !w.step(back, 0, false) {
 				return false
 			}
 			hold = 0
