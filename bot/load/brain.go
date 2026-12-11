@@ -170,7 +170,7 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 1
 	}))
 	L.SetGlobal("forecast", L.NewFunction(func(L *lua.LState) int {
-		l := a.forecast(uint32(L.CheckInt(1)), float64(L.CheckNumber(2)), float64(L.CheckNumber(3)))
+		l := a.forecast(uint32(L.CheckInt(1)), prices{hp: float64(L.CheckNumber(2)), mp: float64(L.CheckNumber(3)), death: float64(L.CheckNumber(4))})
 		for _, v := range []float64{l.rate, l.pace, l.targets, l.hpUse, l.mpUse, l.ammo, l.income} {
 			L.Push(lua.LNumber(v))
 		}
@@ -631,20 +631,21 @@ func parsePlan(t *lua.LTable, via string, reflex bool, now time.Time) []*order {
 func parseAction(t *lua.LTable, now time.Time) *Action {
 	num := func(key string) float64 { return float64(lua.LVAsNumber(t.RawGetString(key))) }
 	act := &Action{
-		Kind:   lua.LVAsString(t.RawGetString("kind")),
-		Map:    uint32(num("map")),
-		Pos:    types.Point[int16]{X: int16(num("x")), Y: int16(num("y"))},
-		Portal: lua.LVAsString(t.RawGetString("portal")),
-		NPC:    uint32(num("npc")),
-		Item:   uint32(num("item")),
-		Count:  int(num("count")),
-		Skill:  uint32(num("skill")),
-		Until:  make(map[string]float64),
-		Order:  int(num("order")),
-		Why:    lua.LVAsString(t.RawGetString("why")),
-		Town:   uint32(num("town")),
-		MPTime: num("mp_time"),
-		HPTime: num("hp_time"),
+		Kind:      lua.LVAsString(t.RawGetString("kind")),
+		Map:       uint32(num("map")),
+		Pos:       types.Point[int16]{X: int16(num("x")), Y: int16(num("y"))},
+		Portal:    lua.LVAsString(t.RawGetString("portal")),
+		NPC:       uint32(num("npc")),
+		Item:      uint32(num("item")),
+		Count:     int(num("count")),
+		Skill:     uint32(num("skill")),
+		Until:     make(map[string]float64),
+		Order:     int(num("order")),
+		Why:       lua.LVAsString(t.RawGetString("why")),
+		Town:      uint32(num("town")),
+		MPTime:    num("mp_time"),
+		HPTime:    num("hp_time"),
+		DeathTime: num("death_time"),
 	}
 	if seconds := num("seconds"); seconds > 0 {
 		act.Till = now.Add(time.Duration(seconds * float64(time.Second)))

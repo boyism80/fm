@@ -117,7 +117,8 @@ local function forecast_ground(s, g)
         return
     end
     g.hp_time, g.mp_time = hp_time, mp_time
-    local rate, pace, targets, hp_use, mp_use, ammo, picks = forecast(g.map, hp_time, mp_time)
+    g.death_time = travel.trip(s, g.town, g.map, g.town) or 0
+    local rate, pace, targets, hp_use, mp_use, ammo, picks = forecast(g.map, hp_time, mp_time, g.death_time)
     if rate <= 0 then
         return
     end

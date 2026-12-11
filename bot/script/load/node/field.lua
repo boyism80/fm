@@ -35,6 +35,7 @@ field.act = function(s)
         map = g.map,
         mp_time = g.mp_time,
         hp_time = g.hp_time,
+        death_time = g.death_time,
         ["until"] = bag.limits(s),
     }, "hunt"
 end

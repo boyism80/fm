@@ -1198,7 +1198,17 @@ func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs ar
 	if x.lost {
 		return 0
 	}
-	return casts * o.worth / (casts*o.took + mobs.after.Seconds() + x.over())
+	return casts * o.worth / (casts*o.took + mobs.after.Seconds() + x.over(a.prices(e.act)))
+}
+
+// prices are what the bot's losses cost it as it hunts by act: a death the way back, and the exp it takes at what the
+// ground promises a second, as the ledger books it (BotActor.earned).
+func (a *BotActor) prices(act *Action) prices {
+	p := prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime}
+	if rate := a.ledger.promise[a.b.Map]; rate > 0 {
+		p.death += a.deathExp() / rate
+	}
+	return p
 }
 
 // standFor is where to stand to hit the mob: on its floor, in front of it inside the first attack's reach, on the

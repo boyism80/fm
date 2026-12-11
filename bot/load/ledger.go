@@ -89,6 +89,20 @@ func (a *BotActor) lose(id uint32, cost loss) {
 	(*lost)[id] = loss{exp: sum.exp + cost.exp, seconds: sum.seconds + cost.seconds}
 }
 
+// deathExp is the exp a death out of town takes off the character, of as much as it has (the game's
+// Character.deathPenalty).
+func (a *BotActor) deathExp() float64 {
+	class := constant.ClassType(a.b.Class)
+	if int(a.b.Level) >= len(a.wz.ExpTable) || class.Advancement() == 0 {
+		return 0
+	}
+	cut := 0.2
+	if class.Of(constant.ClassBowman) {
+		cut = 0.08
+	}
+	return float64(a.wz.ExpTable[a.b.Level]) * (cut/float64(max(a.b.Luk, 1)) + 0.05)
+}
+
 // losses are what the deaths on each ground cost the bot, or its party a member.
 func (a *BotActor) losses() map[uint32]loss {
 	if c := a.crew; c != nil {

@@ -200,7 +200,7 @@ func (a *BotActor) zone(act *Action) zone {
 		laps = make([][]lapped, len(splits))
 		for k, pieces := range splits {
 			for _, z := range pieces {
-				laps[k] = append(laps[k], a.lap(id, act.HPTime, act.MPTime, z, hunters))
+				laps[k] = append(laps[k], a.lap(id, prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime}, z, hunters))
 			}
 		}
 		amount, seconds := a.heals(act.MPTime)

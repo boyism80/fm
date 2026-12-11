@@ -46,11 +46,13 @@ type Action struct {
 	// spells spend and what the mobs' blows take.
 	MPTime float64
 	HPTime float64
-	Until  map[string]float64
-	Order  int
-	Why    string
-	Town   uint32
-	Till   time.Time
+	// DeathTime is the seconds from a death on the ground back to it.
+	DeathTime float64
+	Until     map[string]float64
+	Order     int
+	Why       string
+	Town      uint32
+	Till      time.Time
 }
 
 func (act *Action) key() string {

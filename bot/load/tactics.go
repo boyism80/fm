@@ -228,13 +228,16 @@ const (
 	touchBelow = 20
 )
 
-// exposure is what standing somewhere for a while costs the bot in blows: how many land on it, the seconds of hunting
-// each costs and the HP and MP it takes, the flight each throws it into and the way back where a hit pushed either way
-// throws it off that floor (Bot.Fall), lost where it comes down on no floor.
+// prices are what the bot's losses cost it in seconds of hunting: a point of HP and of MP, and a death.
+type prices struct{ hp, mp, death float64 }
+
+// exposure is what standing somewhere for a while costs the bot in blows: how many land on it, the HP and MP each takes
+// on average, the chance that one kills it at all its HP (charStats.lethal), the flight each throws it into and the way
+// back where a hit pushed either way throws it off that floor (Bot.Fall), lost where it comes down on no floor.
 type exposure struct {
 	blows        float64
-	cost         float64
 	hp, mp       float64
+	deaths       float64
 	back, flight time.Duration
 	lost         bool
 }
@@ -248,9 +251,10 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 	if floor == nil || stand <= 0 {
 		return x
 	}
+	harms := s.harms(a)
 	for oid, mob := range a.b.Mobs {
 		if model := a.wz.Monsters[mob.MobId]; model != nil {
-			x.meet(a, s, a.mobs.floor(oid, mob.Position) == floor, model, mobs.finds(oid, mob, at), at, 1, stand, e.act.HPTime, e.act.MPTime)
+			x.meet(harms, a.mobs.floor(oid, mob.Position) == floor, model, mobs.finds(oid, mob, at), at, 1, stand)
 		}
 	}
 	x.end(stand, func() (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at) })
@@ -261,9 +265,8 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 // floor where onFloor. A chasing mob comes at the bot, a walking one along at's floor and a flying one across and up or
 // down at its speed: once its attack reaches at it attacks and again each time the attack's motion ends
 // (mobControl.act), and once it touches the bot it touches it again each time the bot's invincibility ends. Each blow
-// costs the HP and MP the hardest of the mobs takes, Magic Guard's share from MP, at hpTime and mpTime seconds of
-// hunting a point.
-func (x *exposure) meet(a *BotActor, s charStats, onFloor bool, model *wz.Mob, pos, at types.Point[int16], n, stand, hpTime, mpTime float64) {
+// takes the HP and MP of the mob's hardest, Magic Guard's share from MP, or the bot's life.
+func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor bool, model *wz.Mob, pos, at types.Point[int16], n, stand float64) {
 	window := invincibleAfterHit.Seconds()
 	blows := 0.0
 	across := math.Abs(float64(at.X) - float64(pos.X))
@@ -304,28 +307,31 @@ func (x *exposure) meet(a *BotActor, s charStats, onFloor bool, model *wz.Mob, p
 	if blows <= 0 {
 		return
 	}
-	x.blows += blows * n
-	hp, mp := s.hardestHit(a, model)
-	if cost := hp*hpTime + mp*mpTime; cost > x.cost {
-		x.cost, x.hp, x.mp = cost, hp, mp
-	}
+	blows *= n
+	h := harms(model)
+	x.blows += blows
+	x.hp, x.mp = x.hp+blows*(1-h.kills)*h.hp, x.mp+blows*(1-h.kills)*h.mp
+	x.deaths += blows * h.kills
 }
 
 // end takes the blows the mobs met land at most: none within the bot's invincibility of the one before
-// (invincibleAfterHit). Where any lands, fall tells the way back from where a hit pushed either way throws the bot.
+// (invincibleAfterHit), and none after the one that kills it. Where any lands, fall tells the way back from where a
+// hit pushed either way throws the bot.
 func (x *exposure) end(stand float64, fall func() (time.Duration, time.Duration, bool)) {
 	if x.blows == 0 {
 		return
 	}
-	x.blows = min(x.blows, stand/invincibleAfterHit.Seconds())
+	met := x.blows
+	x.blows = min(met, stand/invincibleAfterHit.Seconds())
+	x.hp, x.mp, x.deaths = x.hp/met, x.mp/met, 1-math.Exp(-x.deaths*x.blows/met)
 	back, flight, ok := fall()
 	x.back, x.flight, x.lost = back, flight, !ok
 }
 
 // over is what the blows cost: the HP and MP of each, the flight it throws the bot into, and the way back after each
-// that throws the bot off its floor.
-func (x exposure) over() float64 {
-	return x.blows * (x.cost + x.flight.Seconds() + x.back.Seconds())
+// that throws the bot off its floor, and the death one may bring.
+func (x exposure) over(p prices) float64 {
+	return x.blows*(x.hp*p.hp+x.mp*p.mp+x.flight.Seconds()+x.back.Seconds()) + x.deaths*p.death
 }
 
 // near is the closest mob on the bot's floor, its whole lane up or down a slope, within kiteGap of it.

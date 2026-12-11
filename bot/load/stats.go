@@ -463,12 +463,72 @@ func (s charStats) hardestHit(a *BotActor, mob *wz.Mob) (hp, mp float64) {
 			d = math.Max(d, s.physicalDamage(a, mob, at.PADamage, mean))
 		}
 	}
+	return a.guarded(d)
+}
+
+// guarded is what a blow of d damage takes of the character's HP, and of its MP where it has Magic Guard.
+func (a *BotActor) guarded(d float64) (hp, mp float64) {
 	for _, id := range []constant.SkillID{constant.SkillMagicGuard, constant.SkillMagicGuardCygnus} {
 		if data := a.skill(uint32(id)); data != nil {
 			mp = math.Floor(d * float64(data.X) / 100)
 		}
 	}
 	return d - mp, mp
+}
+
+// harm is what a blow of a mob that lands does to the character: the HP and MP it takes (hardestHit) and the chance
+// that it kills it at all its HP (lethal).
+type harm struct{ hp, mp, kills float64 }
+
+// harms tells the harm of a mob's blow, the same each time while the character's stats are s.
+func (s charStats) harms(a *BotActor) func(mob *wz.Mob) harm {
+	known := make(map[*wz.Mob]harm)
+	return func(mob *wz.Mob) harm {
+		h, ok := known[mob]
+		if !ok {
+			h.hp, h.mp = s.hardestHit(a, mob)
+			h.kills = s.lethal(a, mob)
+			known[mob] = h
+		}
+		return h
+	}
+}
+
+// lethal is the chance that a blow of the mob kills the character at all its HP, which no potion helps: of its touch
+// and its attacks the likeliest to, each by the chance that it lands and the share of its damage that takes that much.
+func (s charStats) lethal(a *BotActor, mob *wz.Mob) float64 {
+	full := float64(a.b.MaxHP)
+	kills := func(lands float64, damage func(roll func(lo, hi float64) float64) float64) float64 {
+		most, _ := a.guarded(damage(func(_, hi float64) float64 { return hi }))
+		if most < full {
+			return 0
+		}
+		least, _ := a.guarded(damage(func(lo, _ float64) float64 { return lo }))
+		if least >= full {
+			return lands
+		}
+		return lands * (most - full) / (most - least)
+	}
+	strikes := func(pad int) float64 {
+		return kills(1-s.physicalMiss(mob)/100, func(roll func(lo, hi float64) float64) float64 {
+			return s.physicalDamage(a, mob, pad, roll)
+		})
+	}
+	chance := 0.0
+	if mob.BodyAttack != 0 {
+		chance = strikes(mob.PADamage)
+	}
+	for _, at := range mob.Attacks {
+		switch {
+		case at.Magic:
+			chance = math.Max(chance, kills(1-s.magicMiss(mob), func(roll func(lo, hi float64) float64) float64 {
+				return s.magicDamage(mob, roll)
+			}))
+		case at.PADamage > 0:
+			chance = math.Max(chance, strikes(at.PADamage))
+		}
+	}
+	return chance
 }
 
 // danger is the HP and the MP the hardest blow takes of the mobs in the bot's map and of those of the ground it chose
@@ -501,6 +561,15 @@ func (a *BotActor) danger() (hp, mp float64) {
 func (a *BotActor) spare() purse {
 	hp, mp := a.danger()
 	return purse{hp: max(int(a.b.HP)-int(math.Ceil(hp))-1, 0), mp: max(int(a.b.MP)-int(math.Ceil(mp)), 0)}
+}
+
+// magicMiss is the chance that a mob's magic hit misses the character (magicHit).
+func (s charStats) magicMiss(mob *wz.Mob) float64 {
+	e, acc := float64(s.dodge(mob)), float64(min(max(mob.ACC, 0), 999))
+	if e <= 0 {
+		return 0
+	}
+	return min(max((e-acc)/(0.9*e), 0), 1)
 }
 
 // magicHit follows CalcMobMagicDamage: a dodge when a roll in [0.1, 1] of the avoid reaches the mob's accuracy
