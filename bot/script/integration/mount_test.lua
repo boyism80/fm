@@ -353,7 +353,7 @@ local function battleship(ctx)
     if m == nil then
         return false
     end
-    if check(ctx, m.vehicle == BATTLESHIP_VEHICLE and m.hp == 2400, string.format("배틀쉽 탑승 상태가 다름: 탑승 %d HP %d", m.vehicle, m.hp)) == false then
+    if check(ctx, m.vehicle == BATTLESHIP_VEHICLE and m.hp == 24000, string.format("배틀쉽 탑승 상태가 다름: 탑승 %d HP %d", m.vehicle, m.hp)) == false then
         return false
     end
 
@@ -374,7 +374,7 @@ local function battleship(ctx)
     if p == false then
         return ctx:fail("배틀쉽 게이지 갱신 없음")
     end
-    if check(ctx, p.remaining_sec == 2300, "배틀쉽 HP가 다름: " .. p.remaining_sec) == false then
+    if check(ctx, p.remaining_sec == 2390, "배틀쉽 HP가 다름: " .. p.remaining_sec) == false then
         return false
     end
 
@@ -390,12 +390,12 @@ local function battleship(ctx)
             return ctx:fail("채널 " .. channel .. " 이동 실패")
         end
         ctx:sleep(1000)
-        if check(ctx, gauge == 2300, "채널 이동 뒤 배틀쉽 HP가 다름: " .. tostring(gauge)) == false then
+        if check(ctx, gauge == 2390, "채널 이동 뒤 배틀쉽 HP가 다름: " .. tostring(gauge)) == false then
             return false
         end
     end
 
-    p = bot:request(resp.skill_cooldown, req.damaged { type = HIT_ENV, damage = 3000 }, function(p)
+    p = bot:request(resp.skill_cooldown, req.damaged { type = HIT_ENV, damage = 24000 }, function(p)
         return p.skill_id == BATTLESHIP
     end, 3000)
     if p == false then
