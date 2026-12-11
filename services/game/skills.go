@@ -91,6 +91,17 @@ func (sc *Skills) raise(entry *SkillEntry) {
 	sc.Bind(entry.wz.ID, entry)
 }
 
+// spent is the sum of the levels of the skills of a job advancement.
+func (sc *Skills) spent(advancement int) int {
+	sum := 0
+	for _, entry := range sc.entries {
+		if entry.wz.Class.Advancement() == advancement {
+			sum += entry.Level()
+		}
+	}
+	return sum
+}
+
 func (sc *Skills) passesRequirements(skill *wz.Skill) bool {
 	for reqID, reqLevel := range skill.RequiredSkills {
 		if entry := sc.Learned(reqID); entry == nil || entry.Level() < reqLevel {

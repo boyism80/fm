@@ -194,7 +194,8 @@ func (p *skillPlan) limit(sk *wz.Skill) int {
 }
 
 // raise puts levels to the skill at level to, its required skills and the source of the state it swings from first,
-// and returns the first skill it raised and the points it took; false when the class cannot raise one of them.
+// and returns the first skill it raised and the points it took; false when the class cannot raise one of them at its
+// level.
 func (p *skillPlan) raise(levels map[uint32]int, sk *wz.Skill, to int) (uint32, int, bool) {
 	var first uint32
 	cost := 0
@@ -222,6 +223,9 @@ func (p *skillPlan) raise(levels map[uint32]int, sk *wz.Skill, to int) (uint32, 
 		if first == 0 {
 			first = sk.ID
 		}
+		if limit, ok := sk.Class.SkillPointLimit(p.level); ok && p.spent(levels, sk.Class.Advancement())+to-levels[sk.ID] > limit {
+			return false
+		}
 		cost += to - levels[sk.ID]
 		levels[sk.ID] = to
 		return true
@@ -230,6 +234,17 @@ func (p *skillPlan) raise(levels map[uint32]int, sk *wz.Skill, to int) (uint32, 
 		return 0, 0, false
 	}
 	return first, cost, true
+}
+
+// spent is the sum of the levels of the skills of a job advancement.
+func (p *skillPlan) spent(levels map[uint32]int, advancement int) int {
+	sum := 0
+	for id, level := range levels {
+		if sk := p.wz.Skills[id]; sk != nil && sk.Class.Advancement() == advancement {
+			sum += level
+		}
+	}
+	return sum
 }
 
 // fits reports whether the class can put SP in the skill with its weapons: one built on the mastery of another

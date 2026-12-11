@@ -17,9 +17,6 @@ const kitDrinks = 40
 // cape. A kit wears an overall in place of top and pants when it is the newer gear.
 var armorCategories = []uint32{100, 103, 104, 105, 106, 107, 108, 110}
 
-// advanceLevels are the levels the second, third and fourth advancement come at; the first is the line's (jobLine.first).
-var advanceLevels = []int{30, 70, 120}
-
 // outfit fills what the profile leaves out as a player of its class and level would carry: the newest weapon and armor
 // it can wear, each with the upgrade slots worth of the scroll that adds most for its class, the skills its SP buys,
 // the items those skills use, potions, return scrolls and what its weapon shoots. A profile that names items or
@@ -276,10 +273,14 @@ func (a *BotActor) learn() []string {
 			sp += 3
 			spend()
 		}
-		if next := tier + 1; next < len(line) && (next == 0 && level == first || next > 0 && level == advanceLevels[next-1]) {
+		if next := tier + 1; next < len(line) && (next == 0 && level == first || next > 0 && level == constant.AdvanceLevels[next-1]) {
 			tier = next
 			plan.class = constant.ClassType(line[tier])
-			sp++
+			if given, ok := plan.class.SkillPointLimit(level); ok {
+				sp += given
+			} else {
+				sp++
+			}
 			spend()
 		}
 	}

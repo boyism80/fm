@@ -104,6 +104,27 @@ func (c ClassType) Advancement() int {
 	}
 }
 
+// AdvanceLevels are the levels the second, third and fourth job advancement come at.
+var AdvanceLevels = []int{30, 70, 120}
+
+// SkillPointLimit is the most SP the client lets a character of the level put in the skills of the class together: what
+// the advancement to the class and the levels since gave (the skill window's raise button, 0x726D0B). SP left from an
+// earlier advancement does not go into a later one's skills. It is false for the first job, which has no limit.
+func (c ClassType) SkillPointLimit(level int) (int, bool) {
+	advancement := c.Advancement()
+	if advancement < 2 {
+		return 0, false
+	}
+	since := level - AdvanceLevels[advancement-2]
+	if since < 0 {
+		return 0, true
+	}
+	if advancement == 4 {
+		return 3 + 3*since, true
+	}
+	return 1 + 3*since, true
+}
+
 func (c ClassType) Of(ancestor ClassType) bool {
 	for {
 		if c == ancestor {

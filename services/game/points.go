@@ -232,6 +232,8 @@ func (p *Points) DistributeSkill(skillID uint32) bool {
 		}
 	} else if p.sp == 0 {
 		return false
+	} else if limit, ok := wzSkill.Class.SkillPointLimit(int(p.owner.level)); ok && p.owner.skills.spent(wzSkill.Class.Advancement()) >= limit {
+		return false
 	}
 
 	skillEntry := p.owner.skills.raisable(wzSkill)
