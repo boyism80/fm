@@ -1,6 +1,7 @@
 package load
 
 import (
+	"maps"
 	"time"
 
 	"github.com/boyism80/fm/bot"
@@ -10,8 +11,9 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// shopExec walks to the shop NPC, opens the shop, and either sells the loot (sells)
-// or recharges every throwing star or bullet slot and buys what the brain asked for, then closes the shop. Each transaction waits for the server's confirm, as the client does.
+// shopExec walks to the shop NPC, opens the shop, and either sells the loot (sells) and the potions the brain has no
+// use for (Action.Surplus), or recharges every throwing star or bullet slot and buys what the brain asked for, then
+// closes the shop. Each transaction waits for the server's confirm, as the client does.
 type shopExec struct {
 	act       *Action
 	approach  npcApproach
@@ -73,11 +75,21 @@ func (e *shopExec) tick(a *BotActor) status {
 // no item, or the purchase in slot-sized lots.
 func (e *shopExec) plan(a *BotActor) {
 	if e.act.Kind == "sell" {
+		surplus := maps.Clone(e.act.Surplus)
 		for _, t := range []constant.InventoryType{constant.InventoryTypeEquipment, constant.InventoryTypeConsume, constant.InventoryTypeETC} {
 			for slot, item := range a.b.Items[t] {
-				if slot > 0 && a.sells(t, item.ItemID) {
-					e.queue = append(e.queue, &request.SellTransaction{Slot: slot, ItemID: item.ItemID, Quantity: max(item.Count, 1)})
+				if slot <= 0 {
+					continue
 				}
+				count := max(item.Count, 1)
+				if !a.sells(t, item.ItemID) {
+					count = uint16(min(int(item.Count), surplus[item.ItemID]))
+					if count == 0 {
+						continue
+					}
+					surplus[item.ItemID] -= int(count)
+				}
+				e.queue = append(e.queue, &request.SellTransaction{Slot: slot, ItemID: item.ItemID, Quantity: count})
 			}
 		}
 		return
@@ -151,8 +163,9 @@ func (a *BotActor) itemWorth(itemID uint32) int64 {
 }
 
 // sells reports whether the bot sells the item it carries in tab as loot: equipment it does not wear, etc items, and
-// use items it has no use for, neither a drink nor a scroll that moves it nor what its weapon shoots or a skill it has
-// uses up. A quest item, one the shops do not take, and one worth nothing stay.
+// use items it has no use for, neither a drink of HP or of MP nor a scroll that moves it nor what its weapon shoots or a
+// skill it has uses up; it never drinks one that fills both. A quest item, one the shops do not take, and one worth
+// nothing stay.
 func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
 	model := a.wz.Items[itemID]
 	if model == nil || model.GetPrice() <= 0 || model.GetTraits()&(constant.ItemTraitQuest|constant.ItemTraitNotSale) != 0 {
@@ -163,7 +176,7 @@ func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
 	}
 	if c, ok := model.(*wz.Consume); ok {
 		effect := c.ActiveEffect
-		if effect.HP > 0 || effect.MP > 0 || effect.HPRate > 0 || effect.MPRate > 0 || c.MoveTo > 0 {
+		if (effect.HP > 0 || effect.HPRate > 0) != (effect.MP > 0 || effect.MPRate > 0) || c.MoveTo > 0 {
 			return false
 		}
 	}

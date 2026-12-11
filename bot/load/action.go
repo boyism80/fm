@@ -49,10 +49,12 @@ type Action struct {
 	// DeathTime is the seconds from a death on the ground back to it.
 	DeathTime float64
 	Until     map[string]float64
-	Order     int
-	Why       string
-	Town      uint32
-	Till      time.Time
+	// Surplus is how many of each potion a sale sells besides the loot.
+	Surplus map[uint32]int
+	Order   int
+	Why     string
+	Town    uint32
+	Till    time.Time
 }
 
 func (act *Action) key() string {

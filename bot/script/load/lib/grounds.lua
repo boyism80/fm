@@ -10,7 +10,7 @@ local travel = require("lib.travel")
 -- kills in one strike may earn more than one of mobs nearer its level.
 local ABOVE = 3
 
--- The seconds of potions for a ground that pays the bot still has the wealth for as it leaves one that does not.
+-- The seconds the bot could still hunt on what it has as it leaves a ground that loses it meso for one that pays.
 local START = 600
 
 local grounds_lib = {}
@@ -108,7 +108,7 @@ end
 -- seconds, as the hunt picks its attacks; the exp is what is left of it with that meso paid in meso (value). What the
 -- bot found it spends there counts by as much as it knows of it (yielded): the forecast does not see all a hunt meets.
 local function forecast_ground(s, g)
-    local there = setmetatable({ danger = g.hit, danger_mp = g.mp_hit }, { __index = s })
+    local there = travel.there(s, g)
     g.exp, g.picks, g.spend, g.targets, g.hp_use, g.mp_use = 0, 0, 0, 0, 0, 0
     local way = travel.supply_way(s, g)
     local hp, hp_time = travel.drink(there, g.town, "hp", way)
@@ -206,10 +206,29 @@ function grounds_lib.outdone(s, g)
         value(g, g.meso_worth) * (s.map == g.map and 1 or g.left) < value(rival, g.meso_worth) * rival.left
 end
 
+-- The seconds the bot could hunt on what it has, all but what it owes, on whichever of the two grounds it lives on
+-- (`purse.grounds`) it lasts longer on.
+local function lasts(s, purse)
+    local most = 0
+    for _, g in ipairs(purse.grounds) do
+        most = math.max(most, bag.lasts(travel.there(s, g), g.needs, purse.owes))
+    end
+    return most
+end
+
+-- Whether what the bot has is down to where it leaves ground g for the one that pays (g.purse), and whether it has what
+-- it went there for (memory.goal).
+function grounds_lib.drained(s, g)
+    return g.purse ~= nil and lasts(s, g.purse) <= START
+end
+
+function grounds_lib.saved(s)
+    return memory.goal ~= nil and lasts(s, memory.goal) >= START
+end
+
 -- The ground the bot goes to, with how long its trips out there lasted when chosen: of the two it lives on, the one of
--- more exp, as a player spends meso on exp. It leaves that one at a floor (g.floor), before its meso and potions are
--- gone: the potions it starts on at the payer. At the floor it goes to the payer, and stays until it has what half an
--- hour (bag.STOCK) of the first would cost it (memory.goal).
+-- more exp, as a player spends meso on exp. It leaves that one while what it has still lasts it START to hunt on, and
+-- goes to the payer until it has that and what half an hour (bag.STOCK) of the first loses it (memory.goal).
 function grounds_lib.choose(s)
     local list = offered(s)
     for _, g in ipairs(list) do
@@ -218,21 +237,20 @@ function grounds_lib.choose(s)
         g.most = { exp = exp * yield, meso = meso * yield }
     end
     local best, payer, worth = living(s, list)
+    local saving = memory.goal ~= nil
+    memory.goal = nil
     if best == nil then
-        memory.goal = nil
         return nil
     end
-    if payer == nil then
-        memory.goal = nil
-    else
-        local floor = START * math.min(payer.spend, best.spend) / bag.SPEND
-        local goal = floor + bag.STOCK * (best.spend - best.picks * yielded(best.map))
-        if s.wealth <= floor or memory.goal ~= nil and s.wealth < goal then
-            memory.goal = goal
+    if payer ~= nil then
+        best.needs, payer.needs = travel.needs(s, best, best.town), travel.needs(s, payer, payer.town)
+        best.purse = { grounds = { best, payer }, owes = 0 }
+        memory.goal = { grounds = { best, payer }, owes = bag.STOCK * (best.spend - best.picks * yielded(best.map)) }
+        if grounds_lib.drained(s, best) or saving and not grounds_lib.saved(s) then
+            best.purse = nil
             best, payer = payer, best
         else
             memory.goal = nil
-            best.floor = floor
         end
     end
     -- The ground it scored next best of those it forecast, the other it lives on aside: that one is worth as much.
@@ -247,11 +265,14 @@ function grounds_lib.choose(s)
     -- The hunt prices its potions at what a meso is worth now.
     memory.meso_time = worth / value(best, worth)
     forecast_ground(s, best)
+    best.needs = travel.needs(s, best, best.town)
     log(string.format(
-        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d floor %d goal %d payer %d worth %.3f",
+        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d meso %d lasts %.0f owes %.0f payer %d worth %.3f",
         best.map, best.level, best.exp, yielded(best.map), best.targets, best.mp_time, best.hp_time, best.spend,
         best.picks * yielded(best.map), best.hunters, value(best, worth) * best.left,
-        best.rival and best.rival.map or 0, s.wealth, best.floor or 0, memory.goal or 0, payer and payer.map or 0, worth))
+        best.rival and best.rival.map or 0, bag.wealth(s), s.meso,
+        math.min(bag.lasts(travel.there(s, best), best.needs), travel.HORIZON * 3), memory.goal and memory.goal.owes or 0,
+        payer and payer.map or 0, worth))
     return best
 end
 
@@ -260,6 +281,7 @@ function grounds_lib.find(s, map)
     local g = at(s, map)
     if g ~= nil then
         forecast_ground(s, g)
+        g.needs = travel.needs(s, g, g.town)
     end
     return g
 end

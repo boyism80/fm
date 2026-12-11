@@ -68,6 +68,26 @@ function travel.drink(s, town, stat, way)
     return cheapest(s, bag.sold(s, town, stat), way)
 end
 
+-- The bot as it will be on ground g, under the hardest blows of its mobs.
+function travel.there(s, g)
+    return setmetatable({ danger = g.hit, danger_mp = g.mp_hit }, { __index = s })
+end
+
+-- What the bot's hunting on ground g takes of the potions of `town`, for HP and for MP (bag.lasts): the one it drinks,
+-- and how much a second, as its trips out there spent it or else as the forecast has it. One that town does not sell is
+-- none of it.
+function travel.needs(s, g, town)
+    local there, way = travel.there(s, g), travel.supply_way(s, g)
+    local needs = {}
+    for _, stat in ipairs({ "hp", "mp" }) do
+        local pot = travel.drink(there, town, stat, way)
+        if pot ~= nil then
+            needs[stat] = { pot = pot, rate = memory.use_rate(g.map, stat) or g[stat .. "_use"] }
+        end
+    end
+    return needs
+end
+
 -- The potion the bot carries that it drinks now for `missing` HP or MP (stat), on its way to ground g or hunting there;
 -- before it has a ground, the one that fills the most.
 function travel.sip(s, g, stat, missing)

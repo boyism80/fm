@@ -12,7 +12,7 @@ local SELL_AT = 8 -- free use, etc or equipment slots below this sell the loot i
 
 local upkeep = {
     name = "upkeep",
-    errand = nil, -- { town, keep, tried, trades, sold, over } of the town the bot is in
+    errand = nil, -- { town, tried, trades, sold, over } of the town the bot is in
 }
 
 local order_seq = 0
@@ -21,12 +21,13 @@ local function trade_key(act)
     return act.kind .. ":" .. (act.npc or 0) .. ":" .. (act.item or 0)
 end
 
--- What the bot should buy in a town before it goes out, as {item, count} by priority, what the town sells, and whether
--- its meso, all but the `keep` it holds back for its ways, falls short of it.
-local function shopping(s, town, keep)
+-- What the bot should buy in a town before it goes out, as {item, count} by priority, what the town sells, whether its
+-- meso, all but what it keeps for its ways (bag.kept), falls short of it, and the potions it has no use for on that trip
+-- (bag.surplus).
+local function shopping(s, town)
     local supply = memory.supply
     local wants = {}
-    local budget, short = math.max(s.meso - keep, 0), false
+    local budget, short = math.max(s.meso - bag.kept(s), 0), false
     local function want(id, n, price)
         if n <= 0 or price <= 0 then
             return
@@ -50,32 +51,17 @@ local function shopping(s, town, keep)
     if bag.count(s, scroll) < 2 and sold[scroll] ~= nil then
         want(scroll, 2 - bag.count(s, scroll), sold[scroll].price)
     end
-    -- Potions for as long a trip out as the bot's meso buys (bag.outlay), bag.FULL at most: HP and MP for the same
-    -- seconds, at the rates its trips out on the ground spent them or else at the forecast's, on top of the drinks of
-    -- each it keeps to get back to town (bag.RESERVE); each in the potion of this town whose point costs least
-    -- (travel.drink).
+    -- Potions for as long a trip out as what the bot has lasts (bag.lasts), bag.FULL at most: HP and MP for the same
+    -- seconds, on top of the drinks of each it keeps to get back to town (bag.RESERVE); each in the potion of this town
+    -- whose point costs least (travel.drink).
     local g = hunt.ground
-    local way = travel.supply_way(s, g)
-    local need, reserve, spend = {}, 0, 0
+    local there, needs = travel.there(s, g), travel.needs(s, g, town)
+    local seconds = math.min(bag.lasts(there, needs), bag.FULL)
+    short = short or seconds < bag.STOCK
     for _, stat in ipairs({ "hp", "mp" }) do
-        local pot = travel.drink(s, town, stat, way)
-        if pot ~= nil then
-            local rate = memory.use_rate(g.map, stat) or g[stat .. "_use"]
-            need[stat] = { pot = pot, rate = rate }
-            reserve = reserve + bag.RESERVE * bag.missing(s, stat) * pot.per
-            spend = spend + rate * pot.per
-        end
-    end
-    local seconds = 0
-    if spend > 0 then
-        local pays = bag.outlay(s) - reserve
-        seconds = math.min(math.max(pays, 0) / spend, bag.FULL)
-        short = short or pays < spend * bag.STOCK
-    end
-    for _, stat in ipairs({ "hp", "mp" }) do
-        local n = need[stat]
+        local n = needs[stat]
         if n ~= nil then
-            local lacks = n.rate * seconds + bag.RESERVE * bag.missing(s, stat) - bag.held(s, stat)
+            local lacks = n.rate * seconds + bag.RESERVE * bag.missing(there, stat) - bag.held(there, stat)
             if lacks > 0 then
                 local count = math.ceil(lacks / n.pot.gain)
                 log(string.format("%s potion %d fills %d for %d meso, %.1f a second for %ds: buys %d", stat, n.pot.id,
@@ -84,6 +70,7 @@ local function shopping(s, town, keep)
             end
         end
     end
+    local surplus = bag.surplus(there, needs, seconds)
     if s.ammo ~= nil and not s.ammo.recharges and s.projectiles < supply.projectiles then
         for id, entry in pairs(sold) do
             if bag.fires(s, id) then
@@ -92,12 +79,12 @@ local function shopping(s, town, keep)
             end
         end
     end
-    return wants, sold, short
+    return wants, sold, short, surplus
 end
 
--- The plan of what the bot should do in town now: sell its loot, once a visit, when its bags fill or its meso does not
--- pay for a whole stock, buy what is short, recharge stars and bullets. Each trade is numbered, so the errand knows
--- which trade an order of the plan ran.
+-- The plan of what the bot should do in town now: sell its loot and the potions it has no use for, once a visit, when
+-- its bags fill or its meso does not pay for a whole stock, buy what is short, recharge stars and bullets. Each trade is
+-- numbered, so the errand knows which trade an order of the plan ran.
 local function plan_errands(s, errand)
     local town, tried = errand.town, errand.tried
     local trades = {}
@@ -108,10 +95,11 @@ local function plan_errands(s, errand)
         end
         return false
     end
-    local wants, sold, short = shopping(s, town, errand.keep)
+    local wants, sold, short, surplus = shopping(s, town)
     local full = s.free_etc < SELL_AT or s.free_equip < SELL_AT or s.free_use < SELL_AT
     for _, shop in ipairs(shops(town)) do
-        if not errand.sold and (full or short and s.loot > 0) and trade(shop.map, { kind = "sell", npc = shop.npc }, "sell") then
+        if not errand.sold and (full or short and (s.loot > 0 or next(surplus) ~= nil))
+            and trade(shop.map, { kind = "sell", npc = shop.npc, surplus = surplus }, "sell") then
             break
         end
     end
@@ -179,7 +167,7 @@ end
 upkeep.act = function(s)
     local town = town_of(s.map)
     if upkeep.errand == nil or upkeep.errand.town ~= town then
-        upkeep.errand = { town = town, keep = (1 - bag.SPEND) * (s.meso + s.loot), tried = {}, trades = {} }
+        upkeep.errand = { town = town, tried = {}, trades = {} }
     end
     local plan = plan_errands(s, upkeep.errand)
     if #plan == 0 then

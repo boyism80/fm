@@ -9,7 +9,7 @@ bag.NEAREST_TOWN_SCROLL = 2030000
 -- The share of its HP the bot keeps above the hardest blow it may meet (`danger`), so that blow never finds it under.
 local DANGER_ROOM = 0.05
 
--- The share of its meso the bot spends on potions in town; the rest pays its ways (scrolls, taxis, tickets).
+-- The share of its wealth (bag.wealth) the bot puts into potions; the rest pays its ways (scrolls, taxis, tickets).
 bag.SPEND = 0.8
 
 -- The seconds of hunting the bot wants potions for as it leaves town, and the most it buys them for, as a player fills
@@ -76,7 +76,7 @@ function bag.count(s, id)
 end
 
 -- Potions the bot carries for HP or MP (stat): what each fills with `missing` missing (bag.gain), how many, and the
--- price of one.
+-- price of one, to buy and as a shop takes it (`sale`).
 function bag.potions(s, stat, missing)
     local list = {}
     for id, n in pairs(s.items) do
@@ -85,7 +85,7 @@ function bag.potions(s, stat, missing)
             local gain = bag.gain(s, it, stat, missing)
             local other = stat == "hp" and (it.mp + it.mp_rate) or (it.hp + it.hp_rate)
             if gain > 0 and other == 0 then
-                list[#list + 1] = { id = id, gain = gain, n = n, price = price(id) or it.price }
+                list[#list + 1] = { id = id, gain = gain, n = n, price = price(id) or it.price, sale = it.price }
             end
         end
     end
@@ -111,9 +111,10 @@ function bag.sold(s, town, stat)
     return list
 end
 
--- What the potions the bot carries for HP and MP cost at the shops.
-function bag.supply_worth(s)
-    local worth = 0
+-- The meso the bot has, with what a shop pays for its loot and what the potions it carries for HP and MP cost at the
+-- shops, so buying, which turns the one into the other, leaves it where it was.
+function bag.wealth(s)
+    local worth = s.meso + s.loot
     for _, stat in ipairs({ "hp", "mp" }) do
         for _, p in ipairs(bag.potions(s, stat)) do
             worth = worth + p.n * p.price
@@ -122,10 +123,13 @@ function bag.supply_worth(s)
     return worth
 end
 
--- The meso the bot has for the potions of one trip out: its share (SPEND) of the potions it carries and its meso alike,
--- so buying, which turns the one into the other, leaves it where it was.
+-- What of its wealth the bot puts into the potions of one trip out, and what it keeps for its ways.
 function bag.outlay(s)
-    return bag.SPEND * (bag.supply_worth(s) + s.meso)
+    return bag.SPEND * bag.wealth(s)
+end
+
+function bag.kept(s)
+    return (1 - bag.SPEND) * bag.wealth(s)
 end
 
 -- What the potions the bot carries for HP or MP fill, a drink at a time.
@@ -141,6 +145,67 @@ end
 -- so a bot with more HP needs more of the same potion for one.
 function bag.drinks(s, stat)
     return bag.held(s, stat) / bag.missing(s, stat)
+end
+
+-- How many seconds the bot hunts on what it has, all but `owes` meso of it, at `needs`: the potion it buys for HP and
+-- for MP (`pot`) and how much of it a second there takes (`rate`). Its meso and loot past what it keeps for its ways buy
+-- what it runs short of, and so do the potions it carries for the other that it has no use for in that time, at what a
+-- shop pays for them. What it has of both lasts until the first of the two is gone; from then on it buys that one, and
+-- spends on each what a second takes of it. The drinks it keeps to get back to town on (bag.RESERVE) are none of it.
+function bag.lasts(s, needs, owes)
+    local meso = s.meso + s.loot - bag.kept(s) - (owes or 0)
+    local burn, ends = 0, {}
+    for stat, n in pairs(needs) do
+        local points, sale = 0, 0
+        for _, p in ipairs(bag.potions(s, stat)) do
+            points = points + p.n * p.gain
+            sale = sale + p.n * p.sale
+        end
+        local spare = points - bag.RESERVE * bag.missing(s, stat)
+        if spare <= 0 then
+            meso = meso + spare * n.pot.per
+            burn = burn + n.rate * n.pot.per
+        else
+            local per = sale / points
+            meso = meso + spare * per
+            burn = burn + n.rate * per
+            if n.rate > 0 then
+                ends[#ends + 1] = { at = spare / n.rate, more = n.rate * (n.pot.per - per) }
+            end
+        end
+    end
+    if meso < 0 then
+        return 0
+    end
+    table.sort(ends, function(p, q) return p.at < q.at end)
+    local seconds = 0
+    for _, e in ipairs(ends) do
+        local cost = burn * (e.at - seconds)
+        if meso < cost then
+            break
+        end
+        meso, seconds, burn = meso - cost, e.at, burn + e.more
+    end
+    return burn > 0 and seconds + meso / burn or math.huge
+end
+
+-- The potions the bot has no use for in `seconds` of hunting at `needs`, as item -> count: those a shop pays most a
+-- point for first.
+function bag.surplus(s, needs, seconds)
+    local extra = {}
+    for stat, n in pairs(needs) do
+        local left = bag.held(s, stat) - bag.RESERVE * bag.missing(s, stat) - n.rate * seconds
+        local list = bag.potions(s, stat)
+        table.sort(list, function(p, q) return p.sale / p.gain > q.sale / q.gain end)
+        for _, p in ipairs(list) do
+            local count = p.sale > 0 and math.min(math.floor(left / p.gain), p.n) or 0
+            if count > 0 then
+                extra[p.id] = count
+                left = left - count * p.gain
+            end
+        end
+    end
+    return extra
 end
 
 function bag.needs_projectiles(s)

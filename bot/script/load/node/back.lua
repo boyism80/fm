@@ -1,6 +1,6 @@
 -- The way back to the ground's town when the bot runs short of what it carries, out of town, as one travel order;
--- while that way has failed lately the bot holds where it is. A bot whose meso and loot buy no drink of what it is short
--- of hunts on without: town has nothing for it.
+-- while that way has failed lately the bot holds where it is. A bot that has nothing to buy what it is short of with
+-- hunts on without: town has nothing for it.
 
 local bag = require("lib.bag")
 local hunt = require("node.hunt")
@@ -8,11 +8,11 @@ local travel = require("lib.travel")
 
 local back = { name = "back" }
 
--- Whether the meso the bot has or gets for its loot buys a drink of HP or MP (stat) in the town of its ground.
+-- Whether the town of its ground sells the bot HP or MP (stat), and what it has lasts past the drinks it keeps to get
+-- back to town on (bag.lasts).
 local function affords(s, stat)
     local g = hunt.ground
-    local pot = travel.drink(s, g.town, stat, travel.supply_way(s, g))
-    return pot ~= nil and (s.meso + s.loot) * bag.SPEND >= math.max(bag.missing(s, stat) * pot.per, pot.price)
+    return g.needs[stat] ~= nil and bag.lasts(travel.there(s, g), g.needs) > 0
 end
 
 back.when = function(s)

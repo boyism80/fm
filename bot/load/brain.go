@@ -650,6 +650,12 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 	if seconds := num("seconds"); seconds > 0 {
 		act.Till = now.Add(time.Duration(seconds * float64(time.Second)))
 	}
+	if surplus, ok := t.RawGetString("surplus").(*lua.LTable); ok {
+		act.Surplus = make(map[uint32]int)
+		surplus.ForEach(func(id, n lua.LValue) {
+			act.Surplus[uint32(lua.LVAsNumber(id))] = int(lua.LVAsNumber(n))
+		})
+	}
 	if until, ok := t.RawGetString("until").(*lua.LTable); ok {
 		until.ForEach(func(k, v lua.LValue) { act.Until[k.String()] = float64(lua.LVAsNumber(v)) })
 	}
@@ -677,7 +683,6 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "dearest_mp", float64(a.dearest()))
 	set(s, "level", float64(b.Level))
 	set(s, "meso", float64(b.Meso))
-	set(s, "wealth", float64(a.ledger.takings+a.ledger.supplies))
 	set(s, "loot", float64(a.ledger.takings-int64(b.Meso)))
 	set(s, "str", float64(st.str))
 	set(s, "dex", float64(st.dex))
