@@ -71,7 +71,8 @@ var mobRespawnDelayRates = map[uint32]float64{
 }
 
 // setMobRespawn takes the field respawn rules of the original server; it runs once every spawn point is loaded,
-// since the limit counts them all.
+// since the limit counts them all. A spawn point holds up to two mobs, so the points a hunter leaves alone fill the limit
+// and stop the ones it hunts. The original doubled the limit, up to what all points hold together, where it stops none.
 func (m *Map) setMobRespawn() {
 	points := len(m.MobSpawns)
 	forced := forcedRespawnMaps[m.ID] || (m.ID/100000 == 9800 && (m.ID%10 == 1 || m.ID%1000 == 100))
@@ -94,7 +95,7 @@ func (m *Map) setMobRespawn() {
 	}
 
 	m.MobSpawnInterval = mobSpawnInterval
-	m.MobLimit = regular * 2
+	m.MobLimit = regular
 	m.SpawnPointsUnlimited = points < 10 && m.MobLimit > points && m.PartyBonusRate > 0
 	if forced {
 		m.MobSpawnInterval = forcedMobSpawnInterval
