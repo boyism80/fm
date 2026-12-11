@@ -16,9 +16,12 @@ import (
 // the cost, and the point goes on the first step of the raise. The growth of max HP and MP goes first once the class
 // can fight, since every level it waits loses its gain for good.
 type skillPlan struct {
-	wz      *wz.Resources
-	class   constant.ClassType
-	level   int
+	wz    *wz.Resources
+	class constant.ClassType
+	level int
+	// until is the level the plan is made for: a raise counts when the SP up to then finishes it, though it takes
+	// several levels to save (Brandish pays off only near its last level).
+	until   int
 	weapons []int
 	levels  map[uint32]int
 	// masters are the master levels of the fourth-job skills, nil where the character read every mastery book.
@@ -94,7 +97,7 @@ func (p *skillPlan) next() (uint32, bool) {
 		for _, sk := range pool {
 			g := traitOf(sk.ID).gives
 			if (g == giftHP || g == giftMP) && p.levels[sk.ID] < p.limit(sk) {
-				if first, _, ok := p.raise(maps.Clone(p.levels), sk, p.levels[sk.ID]+1); ok {
+				if first, _, ok := p.raise(maps.Clone(p.levels), sk, p.levels[sk.ID]+1); ok && p.open(first) {
 					return first, true
 				}
 			}
@@ -111,6 +114,9 @@ func (p *skillPlan) next() (uint32, bool) {
 			if !ok {
 				break
 			}
+			if !p.open(first) {
+				continue
+			}
 			if ratio := (p.worth(trial) - base) / float64(cost); ratio > bestRatio*(1+1e-9) {
 				best, bestRatio = first, ratio
 			}
@@ -124,12 +130,19 @@ func (p *skillPlan) next() (uint32, bool) {
 	slices.SortStableFunc(pool, func(x, y *wz.Skill) int { return int(skillRank(y)) - int(skillRank(x)) })
 	for _, sk := range pool {
 		if p.levels[sk.ID] < p.limit(sk) {
-			if first, _, ok := p.raise(maps.Clone(p.levels), sk, p.levels[sk.ID]+1); ok {
+			if first, _, ok := p.raise(maps.Clone(p.levels), sk, p.levels[sk.ID]+1); ok && p.open(first) {
 				return first, true
 			}
 		}
 	}
 	return 0, false
+}
+
+// open reports whether the skill's job advancement takes another point at the plan's level.
+func (p *skillPlan) open(id uint32) bool {
+	class := p.wz.Skills[id].Class
+	limit, ok := class.SkillPointLimit(p.level)
+	return !ok || p.spent(p.levels, class.Advancement()) < limit
 }
 
 // pool is the skills the class can put SP in with its weapons, in id order: none a quest gives, none of the
@@ -194,8 +207,8 @@ func (p *skillPlan) limit(sk *wz.Skill) int {
 }
 
 // raise puts levels to the skill at level to, its required skills and the source of the state it swings from first,
-// and returns the first skill it raised and the points it took; false when the class cannot raise one of them at its
-// level.
+// and returns the first skill it raised and the points it took; false when the class cannot raise one of them by the
+// level the plan is for.
 func (p *skillPlan) raise(levels map[uint32]int, sk *wz.Skill, to int) (uint32, int, bool) {
 	var first uint32
 	cost := 0
@@ -223,7 +236,7 @@ func (p *skillPlan) raise(levels map[uint32]int, sk *wz.Skill, to int) (uint32, 
 		if first == 0 {
 			first = sk.ID
 		}
-		if limit, ok := sk.Class.SkillPointLimit(p.level); ok && p.spent(levels, sk.Class.Advancement())+to-levels[sk.ID] > limit {
+		if limit, ok := sk.Class.SkillPointLimit(p.until); ok && p.spent(levels, sk.Class.Advancement())+to-levels[sk.ID] > limit {
 			return false
 		}
 		cost += to - levels[sk.ID]

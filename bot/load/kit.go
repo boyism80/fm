@@ -256,7 +256,7 @@ func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 func (a *BotActor) learn() []string {
 	own := lineOf(int(a.profile.Class))
 	line, first := classLine(int(a.profile.Class)), own.first
-	plan := skillPlan{wz: a.wz, weapons: own.weapons, levels: make(map[uint32]int), casts: a.brain.casts}
+	plan := skillPlan{wz: a.wz, until: int(a.profile.Level), weapons: own.weapons, levels: make(map[uint32]int), casts: a.brain.casts}
 	sp, tier := 0, -1
 	spend := func() {
 		for ; sp > 0; sp-- {

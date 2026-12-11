@@ -116,7 +116,7 @@ func (a *BotActor) nextStat() (constant.Stat, bool) {
 // nextSkill is the skill the plan puts the next point in, from the skills the character has.
 func (a *BotActor) nextSkill() (uint32, bool) {
 	plan := skillPlan{
-		wz: a.wz, class: constant.ClassType(a.b.Class), level: int(a.b.Level), weapons: []int{a.stats().weaponType},
+		wz: a.wz, class: constant.ClassType(a.b.Class), level: int(a.b.Level), until: len(a.wz.ExpTable), weapons: []int{a.stats().weaponType},
 		levels: make(map[uint32]int), masters: make(map[uint32]int), casts: a.brain.casts,
 	}
 	for id, level := range a.b.Skills {
