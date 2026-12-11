@@ -163,13 +163,18 @@ func (a *BotActor) itemWorth(itemID uint32) int64 {
 }
 
 // sells reports whether the bot sells the item it carries in tab as loot: equipment it does not wear, etc items, and
-// use items it has no use for, neither a drink of HP or of MP nor a scroll that moves it nor what its weapon shoots or a
-// skill it has uses up; it never drinks one that fills both. A quest item, one the shops do not take, and one worth
-// nothing stay.
+// use items it has no use for, neither a drink of HP or of MP nor a scroll that moves it nor what its weapon shoots; it
+// never drinks one that fills both. A quest item, one the shops do not take, one worth nothing, and one a skill it has
+// uses up, such as the Summoning Rock of Shadow Partner in the etc tab, stay.
 func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
 	model := a.wz.Items[itemID]
 	if model == nil || model.GetPrice() <= 0 || model.GetTraits()&(constant.ItemTraitQuest|constant.ItemTraitNotSale) != 0 {
 		return false
+	}
+	for id := range a.b.Skills {
+		if d := a.skill(id); d != nil && uint32(d.ItemCon) == itemID {
+			return false
+		}
 	}
 	if tab != constant.InventoryTypeConsume {
 		return true
@@ -180,15 +185,7 @@ func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
 			return false
 		}
 	}
-	if a.stats().weapon.fires(itemID) {
-		return false
-	}
-	for id := range a.b.Skills {
-		if d := a.skill(id); d != nil && uint32(d.ItemCon) == itemID {
-			return false
-		}
-	}
-	return true
+	return !a.stats().weapon.fires(itemID)
 }
 
 func (e *shopExec) close(a *BotActor) {
