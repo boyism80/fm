@@ -101,16 +101,7 @@ func (p *UpdateSelfBuff) Serialize(writer *stream.StreamWriter) error {
 // Deserialize reads each layout by its flag. The energy charge names no skill, so it leaves BuffID 0, and no flag tells
 // a Time Leap.
 func (p *UpdateSelfBuff) Deserialize(reader *stream.StreamReader) {
-	var flags []constant.BuffFlag
-	for i := 0; i < constant.MaxBuffFlag; i++ {
-		mask := uint32(reader.Read32())
-		for bit := uint32(1); bit != 0; bit <<= 1 {
-			if mask&bit != 0 {
-				flags = append(flags, constant.BuffFlag{Mask: bit, Position: i + 1})
-			}
-		}
-	}
-	for i, flag := range flags {
+	for i, flag := range readBuffs(reader) {
 		// The bytes between the skill and the seconds of a buff the client keeps as a two-state stat.
 		var gap int
 		switch flag {

@@ -88,13 +88,16 @@ func (p *UpdateBuff) Serialize(writer *stream.StreamWriter) error {
 		writer.WriteU16(0)
 		return nil
 	default:
-		// The client reads a weapon charge or Spirit Claw as the skill ID in four bytes.
+		// Of another character's stats the client reads only these values, in this order: a weapon charge or Spirit Claw
+		// is the skill ID. Any other stat is its bit alone.
 		for _, e := range buffs {
 			switch e.Buff {
+			case constant.BuffFlagSpeed, constant.BuffFlagCombo:
+				writer.WriteU8(uint8(e.Value))
+			case constant.BuffFlagMorph:
+				writer.WriteU16(uint16(e.Value))
 			case constant.BuffFlagWkCharge, constant.BuffFlagSpiritClaw:
 				writer.Write32(p.BuffID)
-			default:
-				writer.WriteU16(uint16(e.Value))
 			}
 		}
 		writer.WriteU16(0)
@@ -106,22 +109,17 @@ func (p *UpdateBuff) Serialize(writer *stream.StreamWriter) error {
 // Deserialize reads the default layout only, not the energy charge, dash, or booster ones.
 func (p *UpdateBuff) Deserialize(reader *stream.StreamReader) {
 	p.CharacterID = reader.Read32()
-	var flags []constant.BuffFlag
-	for i := 0; i < constant.MaxBuffFlag; i++ {
-		mask := uint32(reader.Read32())
-		for bit := uint32(1); bit != 0; bit <<= 1 {
-			if mask&bit != 0 {
-				flags = append(flags, constant.BuffFlag{Mask: bit, Position: i + 1})
-			}
-		}
-	}
-	for _, flag := range flags {
+	for _, flag := range readBuffs(reader) {
+		entry := dto.BuffEntry{Buff: flag}
 		switch flag {
+		case constant.BuffFlagSpeed, constant.BuffFlagCombo:
+			entry.Value = int32(reader.ReadU8())
+		case constant.BuffFlagMorph:
+			entry.Value = int32(reader.ReadU16())
 		case constant.BuffFlagWkCharge, constant.BuffFlagSpiritClaw:
 			p.BuffID = reader.Read32()
-			p.Buffs = append(p.Buffs, dto.BuffEntry{Buff: flag, Value: p.BuffID})
-		default:
-			p.Buffs = append(p.Buffs, dto.BuffEntry{Buff: flag, Value: int32(reader.Read16())})
+			entry.Value = p.BuffID
 		}
+		p.Buffs = append(p.Buffs, entry)
 	}
 }

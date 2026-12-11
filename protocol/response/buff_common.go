@@ -56,11 +56,30 @@ func WriteDebuffs(writer *stream.StreamWriter, debuffs []constant.DebuffFlag) {
 	}
 }
 
+// SortBuffEntries puts the stats in the order the client reads them: the last word of the mask first, and the low bit
+// of each word first.
 func SortBuffEntries(buffs []dto.BuffEntry) {
 	sort.Slice(buffs, func(i, j int) bool {
 		if buffs[i].Buff.Position != buffs[j].Buff.Position {
-			return buffs[i].Buff.Position < buffs[j].Buff.Position
+			return buffs[i].Buff.Position > buffs[j].Buff.Position
 		}
 		return buffs[i].Buff.Mask < buffs[j].Buff.Mask
 	})
+}
+
+// readBuffs reads the mask and gives its stats in the order their values follow.
+func readBuffs(reader *stream.StreamReader) []constant.BuffFlag {
+	var masks [constant.MaxBuffFlag]uint32
+	for i := range masks {
+		masks[i] = uint32(reader.Read32())
+	}
+	var flags []constant.BuffFlag
+	for i := len(masks) - 1; i >= 0; i-- {
+		for bit := uint32(1); bit != 0; bit <<= 1 {
+			if masks[i]&bit != 0 {
+				flags = append(flags, constant.BuffFlag{Mask: bit, Position: i + 1})
+			}
+		}
+	}
+	return flags
 }
