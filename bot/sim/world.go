@@ -44,7 +44,9 @@ type World struct {
 	shop      *wz.Shop
 	casts     map[uint32]int
 	castAt    map[uint32]time.Time
-	debuffs   map[constant.DebuffFlag]struct{}
+	// cooled is when the cooldown of each skill the bot used ends.
+	cooled  map[uint32]time.Time
+	debuffs map[constant.DebuffFlag]struct{}
 	// summons are the summons out by skill, and summoned how many the character called.
 	summons  map[uint32]*response.SpawnSummon
 	summoned uint32
@@ -60,7 +62,7 @@ type World struct {
 // me holds the character as the bot will know it.
 func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint64, start time.Time, latency time.Duration) *World {
 	return &World{wz: resources, rates: rates, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), now: start,
-		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), summons: make(map[uint32]*response.SpawnSummon), castAt: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
+		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), summons: make(map[uint32]*response.SpawnSummon), castAt: make(map[uint32]time.Time), cooled: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
 		unanswered: make(map[string]int), uncast: make(map[uint32]int)}
 }
 

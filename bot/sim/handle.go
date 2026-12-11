@@ -108,7 +108,9 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 		return
 	}
 	data := w.levelData(info.Skill)
-	w.pay(data)
+	if !w.use(info.Skill, data) {
+		return
+	}
 	if script := attackScripts[constant.SkillID(info.Skill)]; script != nil && data != nil {
 		script(w, data)
 	}
@@ -267,7 +269,10 @@ func (w *World) loot(p *request.ItemLoot) {
 // cast spends the skill's MP and gives the buff the recorded run got from it, until its time ends.
 func (w *World) cast(p *request.ActiveSkill) {
 	data := w.levelData(p.SkillID)
-	w.pay(data)
+	if !w.use(p.SkillID, data) {
+		w.stats(nil, true)
+		return
+	}
 	called, summons := w.rec.summons[p.SkillID]
 	if summons && data != nil {
 		w.call(called, data.Time)
@@ -498,6 +503,25 @@ func (w *World) gainExp(exp uint64) {
 		constant.StatMaxHP: maxHP, constant.StatMaxMP: maxMP, constant.StatHP: maxHP, constant.StatMP: maxMP,
 		constant.StatAvailableAP: int32(w.me.AP) + 5*gained, constant.StatAvailableSP: int32(w.me.SP) + 3*gained,
 	}, false)
+}
+
+// use is the gate every skill use passes, active or attack: one whose cooldown still runs is refused, and any other is
+// paid for and starts its cooldown, which the bot is told of as it starts and as it ends (services/game Skills.use,
+// SkillEntry.StartCooldown). The Battleship's starts only as it sinks, which this world has none of.
+func (w *World) use(skill uint32, data *wz.SkillLevelData) bool {
+	if data == nil {
+		return true
+	}
+	if w.now.Before(w.cooled[skill]) {
+		return false
+	}
+	w.pay(data)
+	if data.Cooldown > 0 && skill != uint32(constant.SkillBattleship) {
+		w.cooled[skill] = w.now.Add(data.Cooldown)
+		w.send(&response.SkillCooldown{SkillID: skill, RemainingSec: uint32(data.Cooldown.Seconds())})
+		w.At(w.cooled[skill], func() { w.send(&response.SkillCooldown{SkillID: skill}) })
+	}
+	return true
 }
 
 // pay takes what a skill at data costs: its MP, which Element Amplification raises by its x% for a spell, Infinity

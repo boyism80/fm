@@ -38,7 +38,7 @@ func (a *BotActor) dropWorth(d wz.Drop) float64 {
 	if d.Item == 0 {
 		return chance * d.MeanMeso() * rates.Meso
 	}
-	if d.Quest != 0 {
+	if a.wz.DropQuest(d) != 0 {
 		return 0
 	}
 	count := 1.0

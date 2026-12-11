@@ -239,8 +239,9 @@ func (f *field) kill(m *mob) {
 }
 
 // dropReward rolls the mob's drop rows and the global ones at the server's drop rate (a bot has no drop bonus, so
-// both take the rate alone) and puts what drops on the ground
-// around the mob, every 25 px out from it by turns (services/game Mob.dropItems).
+// both take the rate alone) and puts what drops on the ground around the mob, every 25 px out from it by turns
+// (services/game Mob.dropItems). What a quest asks for, named by a mob's row or registered to its item, drops for none
+// who is not on it, as the character never is; a global row needs only its own.
 func (f *field) dropReward(m *mob) {
 	type rolled struct {
 		itemID uint32
@@ -248,16 +249,18 @@ func (f *field) dropReward(m *mob) {
 		meso   int32
 	}
 	var drops []rolled
-	rows := slices.Clone(f.w.wz.MobDrops[m.model.ID])
+	var rows []wz.Drop
+	for _, row := range f.w.wz.MobDrops[m.model.ID] {
+		if f.w.wz.DropQuest(row) == 0 {
+			rows = append(rows, row)
+		}
+	}
 	for _, g := range f.w.wz.GlobalDrops {
 		if g.Quest == 0 && g.IsAvailableAt(f.id) && g.IsAvailableFor(m.model) {
 			rows = append(rows, g.Drop)
 		}
 	}
 	for _, row := range rows {
-		if row.Quest != 0 {
-			continue
-		}
 		prob := float64(row.Prob) * f.w.rates.Drop
 		if f.w.rng.Float64() > min(prob, 1) {
 			continue

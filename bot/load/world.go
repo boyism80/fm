@@ -83,6 +83,9 @@ var (
 // fareRow is a row of a taxi script's routes: { map, fare, beginner fare }.
 var fareRow = regexp.MustCompile(`\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}`)
 
+// questItem is a row of the startup script: an item that drops only for a character on its quest.
+var questItem = regexp.MustCompile(`register_quest_item\((\d+),\s*(\d+)\)`)
+
 // What an NPC script asks of the player: its calls on it, the move to a map (at a portal, or the map's first), and
 // the level below which it refuses.
 var (
@@ -257,6 +260,13 @@ func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *W
 		}
 		w.lines[strings.TrimSuffix(filepath.Base(file), ".lua")] = timetable{docks: docks, entry: ms(entry), leaves: ms(takeoff), sails: ms(sail)}
 	}
+	// The game server registers them as it starts, for resources do not tell them (Resources.DropQuest).
+	startup, _ := os.ReadFile(filepath.Join(scripts, "startup.lua"))
+	for _, row := range questItem.FindAllStringSubmatch(string(startup), -1) {
+		item, _ := strconv.Atoi(row[1])
+		quest, _ := strconv.Atoi(row[2])
+		resources.QuestItems[uint32(item)] = uint32(quest)
+	}
 	w.obtainable = make(map[uint32]bool)
 	for _, sh := range resources.Shops {
 		for _, it := range sh.Items {
@@ -266,7 +276,7 @@ func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *W
 	for _, m := range resources.Maps {
 		for _, sp := range m.MobSpawns {
 			for _, d := range resources.MobDrops[sp.ID] {
-				if d.Quest == 0 {
+				if resources.DropQuest(d) == 0 {
 					w.obtainable[d.Item] = true
 				}
 			}

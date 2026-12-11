@@ -207,7 +207,8 @@ function grounds_lib.outdone(s, g)
 end
 
 -- The seconds the bot could hunt on what it has, all but what it owes, on whichever of the two grounds it lives on
--- (`purse.grounds`) it lasts longer on.
+-- (`purse.grounds`) it lasts longer on: what it keeps past that is meso that earns it no exp, which costs it more than
+-- the short trips out of a bot near the end of what it has (docs/bot-history.ko.md 2026-12-11).
 local function lasts(s, purse)
     local most = 0
     for _, g in ipairs(purse.grounds) do
