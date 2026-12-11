@@ -1405,8 +1405,8 @@ type routeAttempt struct {
 type Fire func(at types.Point[int16], after float64) float64
 
 // Striker decides at a tick of a planned walk whether the character attacks from where it stands then, facing the
-// way it faces, on a floor or in the air.
-type Striker func(at types.Point[int16], left, air bool) (Strike, bool)
+// way it faces, on a floor or in the air: flight is how long it flies on before it lands, 0 on a floor.
+type Striker func(at types.Point[int16], left bool, flight time.Duration) (Strike, bool)
 
 // Strike is an attack a walk makes: its packet and the action's time. The client gives the action the arrow keys'
 // place, so the character stops on a floor and flies on in the air (VecCtrlUser_ReadInput 0x809EF5), and starts no jump
@@ -2106,7 +2106,11 @@ func (w *walker) attack(by Striker) {
 	if by == nil || w.rope != 0 {
 		return
 	}
-	s, ok := by(types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, w.left, w.fh == 0)
+	flight := time.Duration(0)
+	if w.fh == 0 {
+		flight = time.Duration(max(w.flight(), MoveTick)) * time.Millisecond
+	}
+	s, ok := by(types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, w.left, flight)
 	if !ok {
 		return
 	}
@@ -2115,6 +2119,17 @@ func (w *walker) attack(by Striker) {
 	}
 	w.packets = append(w.packets, s.Packet)
 	w.act(s)
+}
+
+// flight is how long in ms the character, in the air, flies on before it lands on a floor or takes a rope with no key
+// held, as it flies while an attack plays: trialTime at most.
+func (w *walker) flight() int {
+	trial := *w
+	trial.path, trial.keys, trial.packets = slices.Clone(w.path), slices.Clone(w.keys), nil
+	trial.strike, trial.final, trial.fire, trial.limit = nil, nil, nil, w.spent+trialTime
+	for trial.fh == 0 && trial.rope == 0 && trial.tick(0, 0, false) {
+	}
+	return trial.spent - w.spent
 }
 
 // act holds the keys off and the next attack back for the action of an attack, as the client does, and has its Final

@@ -19,17 +19,17 @@ const (
 
 // aim is what pick finds in front of the bot, facing the way it faces, where it earns at the bot's pace what it costs
 // the walk: a strike on the floor holds the walk for its action (VecCtrlUser_ReadInput 0x809EF5 reads no input while
-// an attack plays), and one in the air does not, as the character flies on as it jumped; both spend MP.
+// an attack plays), and one in the air holds it only for what is left of the action once it lands (flight), as the
+// character flies on as it jumped and then stands until the action ends; both spend MP. Taking the whole action off
+// one in the air had the bot shoot a weak air attack just before it landed and wait out the action there for the
+// crowd attack it would have made at once.
 func (e *huntExec) aim(a *BotActor) strikeChoice {
-	return func(me types.Point[int16], facing, air bool, hit map[uint32]bool, left purse) (uint32, bool) {
-		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, air, hit, left)
+	return func(me types.Point[int16], facing bool, flight time.Duration, hit map[uint32]bool, left purse) (uint32, bool) {
+		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, flight > 0, hit, left)
 		if len(o.targets) == 0 {
 			return 0, false
 		}
-		cost := o.took
-		if air {
-			cost -= o.hold
-		}
+		cost := o.took - min(o.hold, flight.Seconds())
 		if o.worth < e.pace*cost {
 			return 0, false
 		}
