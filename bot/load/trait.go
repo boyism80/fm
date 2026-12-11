@@ -70,6 +70,10 @@ type trait struct {
 	// (Summon_TryAttack 0x6685B1); every other strikes the mob nearest its owner that it reaches, and a splash one the mobs
 	// in its attack box around that as well (Summon_TryAttack 0x66878A).
 	sweep, splash bool
+	// marks is Showdown: each mob it hits and leaves alive takes, on the skill's prop, x percent more of its exp to the
+	// one who kills it, and as much weapon and magic defense, for the skill's time (the game's combat.apply_showdown,
+	// Mob.expFor).
+	marks bool
 	// every is how long a summon waits between attacks, for one that waits less than most (summonInterval).
 	every time.Duration
 	// gives is what the skill's script does for the character beyond its data.
@@ -240,6 +244,8 @@ var traits = map[constant.SkillID]*trait{
 	constant.SkillPoisonBomb:          {shot: true, hold: time.Second},
 	constant.SkillNinjaAmbush:         {area: true, ambush: true},
 	constant.SkillNinjaAmbush4221004:  {area: true, ambush: true},
+	constant.SkillShowdown:            {marks: true},
+	constant.SkillShowdown4221003:     {marks: true},
 	constant.SkillAssassinate:         {grounded: true, shot: true},
 	constant.SkillBoomerangStep:       {grounded: true},
 	constant.SkillBackspinBlow:        {grounded: true, shove: shoveBack},

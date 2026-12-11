@@ -578,8 +578,10 @@ type attackOption struct {
 	jump    bool
 	targets []uint32
 	worth   float64
-	took    float64
-	hold    float64
+	// once is what the strike adds the first time only, as more casts of it do not: Showdown's mark.
+	once float64
+	took float64
+	hold float64
 }
 
 // pick chooses the attack of skills the bot can use now that is worth most a second on the mobs it would
@@ -617,16 +619,23 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 				continue
 			}
 			took := a.attackTime(skill, delay, len(targets)).Seconds() + price
-			w := 0.0
+			w, once := 0.0, 0.0
 			for _, f := range finds {
 				hits := f.hits[:min(len(f.hits), limit)]
 				for i, oid := range hits {
 					model := a.wz.Monsters[a.b.Mobs[oid].MobId]
-					w += f.share * s.worth(a, a.foe(oid), skill, i, len(hits), a.hpLeft(oid, model)) / math.Max(float64(model.MaxHP), 1) * float64(model.EXP)
+					hp := a.hpLeft(oid, model)
+					dealt := s.worth(a, a.foe(oid), skill, i, len(hits), hp)
+					exp := float64(model.EXP) / math.Max(float64(model.MaxHP), 1)
+					mark := float64(a.b.MobBuffs[oid][constant.MobBuffShowdown])
+					w += f.share * dealt * exp * (100 + mark) / 100
+					if x, prop := a.mark(skill); x > mark {
+						once += f.share * prop * math.Max(hp-dealt, 0) * exp * (x - mark) / 100
+					}
 				}
 			}
-			if best.took == 0 || w/took > best.worth/best.took {
-				*best = attackOption{skill: skill, left: left, targets: targets, worth: w, took: took, hold: hold}
+			if best.took == 0 || (w+once)/took > (best.worth+best.once)/best.took {
+				*best = attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold}
 			}
 		}
 	}
@@ -634,10 +643,24 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 	if c, ok := a.combo(); ok && finisher.worth > 0 && c.spends(main.worth, main.took, finisher.worth, finisher.took) {
 		best = finisher
 	}
-	if best.worth <= 0 {
+	if best.worth+best.once <= 0 {
 		return attackOption{}
 	}
 	return best
+}
+
+// mark is the exp percent Showdown's mark adds to a mob the skill hits, and the chance it marks one; 0 for a skill
+// that marks none.
+func (a *BotActor) mark(skill uint32) (x, prop float64) {
+	d := a.skill(skill)
+	if !traitOf(skill).marks || d == nil {
+		return 0, 0
+	}
+	prop = 1
+	if d.Prop > 0 {
+		prop = float64(d.Prop) / 100
+	}
+	return float64(d.X), prop
 }
 
 // strikeFrom is the attack worth most on the mobs the bot finds from at on a floor: one it makes standing there, or
@@ -1369,7 +1392,7 @@ func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs ar
 	if x.lost {
 		return 0
 	}
-	return casts * o.worth / (casts*o.took + mobs.after.Seconds() + left.Seconds() + x.over(a.prices(e.act)))
+	return (casts*o.worth + o.once) / (casts*o.took + mobs.after.Seconds() + left.Seconds() + x.over(a.prices(e.act)))
 }
 
 // prices are what the bot's losses cost it as it hunts by act: a death the way back, and the exp it takes at what the

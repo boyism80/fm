@@ -30,7 +30,7 @@ func (e *huntExec) aim(a *BotActor) strikeChoice {
 			return 0, false
 		}
 		cost := o.took - min(o.hold, flight.Seconds())
-		if o.worth < e.pace*cost {
+		if o.worth+o.once < e.pace*cost {
 			return 0, false
 		}
 		return o.skill, true
