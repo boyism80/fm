@@ -515,6 +515,10 @@ func (ch *Character) TakeHit(actx actor.Context, hit Hit) {
 		damage = ch.hitDamage(hit, mob, attack)
 	}
 
+	// A hit wears down the ship the character rides even while it takes no HP from it.
+	if damage > 0 {
+		ch.mount.takeDamage(damage)
+	}
 	if ch.invincible {
 		ch.listener.OnUpdateStats(ch, map[constant.Stat]int32{}, true)
 	} else {
@@ -628,10 +632,6 @@ func (ch *Character) block(actx actor.Context, hit Hit) {
 }
 
 func (ch *Character) TakeDamage(damage int32) {
-	if damage > 0 {
-		ch.mount.takeDamage(damage)
-	}
-
 	hp := int(ch.GetHp()) - int(damage)
 	if hp < 0 {
 		hp = 0
