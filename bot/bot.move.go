@@ -749,15 +749,18 @@ func (g *routeMap) actions(n int) []moveAction {
 	node := g.nodes[n]
 	var acts []moveAction
 	if node.chain < 0 {
-		rope, y := node.rope, (node.lo+node.hi)/2
+		rope := node.rope
+		// A climb off an end starts at the end, so the rest of the rope is climbed from wherever the bot holds it: one
+		// that started at the middle of the node had a bot near the top climb back down to it each time it searched its
+		// way again, and never get up a rope a mob kept under fire.
 		if node.lo <= float64(rope.Y1) && rope.UpperFloor {
-			acts = append(acts, moveAction{kind: moveRopeTop, y: y, rope: rope})
+			acts = append(acts, moveAction{kind: moveRopeTop, y: float64(rope.Y1), rope: rope})
 		}
 		if node.hi >= float64(rope.Y2) {
-			acts = append(acts, moveAction{kind: moveRopeBottom, y: y, rope: rope})
+			acts = append(acts, moveAction{kind: moveRopeBottom, y: float64(rope.Y2), rope: rope})
 		}
 		// A player jumps off the very top of a rope as well, to reach a ledge beside it.
-		heights := []float64{y}
+		heights := []float64{(node.lo + node.hi) / 2}
 		if node.lo <= float64(rope.Y1) {
 			heights = append(heights, float64(rope.Y1))
 		}
