@@ -264,7 +264,8 @@ func mastery(id uint32) bool {
 
 // share is the share of a hunt the skills at levels keep the state up, the bot landing lines hits a second: the time of
 // its source against the cooldown it waits out, or against the hits that gather its energy (the game's
-// on_energy_charge). A state the mobs' hits end is up for none.
+// on_energy_charge). The Battleship, which the mobs' hits sink, is up for none: a rider catches no rope
+// (VecCtrlUser_ReadInput 0x80A055), so a hunt over the floors of a ground is not made on it.
 func (p *skillPlan) share(levels map[uint32]int, st wz.SkillState, lines float64) float64 {
 	if st == wz.SkillStateAny {
 		return 1
@@ -449,8 +450,9 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			floors := 1 + float64(max(height-swingHeight, 0))/floorsApart
 			return min(float64(max(most, 1)), max(1, density*float64(width)/100*floors))
 		}
-		best, lines := 100*physical/swing, 1/swing
-		held := make(map[wz.SkillState]float64)
+		bare := 100 * physical / swing
+		best, lines := bare, 1/swing
+		made := make(map[*wz.Skill]float64)
 		summons := 0.0
 		for _, id := range order {
 			lv := levels[id]
@@ -519,18 +521,26 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 					took += float64(f.Prop) / 100 * finalAttackCost * swing
 				}
 			}
-			made := damage / took
-			switch st := sk.State(); {
-			case st != wz.SkillStateAny:
-				held[st] = max(held[st], made)
-			case made > best:
-				best, lines = made, float64(d.Hits())*mobs/took
+			made[sk] = damage / took
+			if sk.State() == wz.SkillStateAny && made[sk] > best {
+				best, lines = made[sk], float64(d.Hits())*mobs/took
 			}
 		}
-		// What an attack a state allows does over the best without it, for the share of the hunt the state is up.
+		// What the best attack of a state does over the best without it, for the share of the hunt the state is up. The
+		// client lets the character use only some of its skills in a state, so the best in it may be the lesser.
 		more := 0.0
-		for _, st := range slices.Sorted(maps.Keys(held)) {
-			more += max(held[st]-best, 0) * p.share(levels, st, lines)
+		for _, st := range wz.SkillStates {
+			share := p.share(levels, st, lines)
+			if share == 0 {
+				continue
+			}
+			held := bare
+			for sk, rate := range made {
+				if (sk.State() == st || sk.State() == wz.SkillStateAny) && st.Lets(sk) {
+					held = max(held, rate)
+				}
+			}
+			more += (held - best) * share
 		}
 		rate += crowd.share * (best + more + summons)
 	}

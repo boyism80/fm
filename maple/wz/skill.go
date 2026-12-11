@@ -282,13 +282,26 @@ func (s *Skill) Rideable() bool {
 	return slices.Contains(ridingSkills, s.ID)
 }
 
-// skillStates are the states a skill can ask of the character, past any.
-var skillStates = []SkillState{SkillStateMorph, SkillStateSuperMorph, SkillStateCombo, SkillStateFullEnergy, SkillStateCharge, SkillStateBattleship, SkillStateDarkSight}
+// SkillStates are the states a skill can ask of the character, past any.
+var SkillStates = []SkillState{SkillStateMorph, SkillStateSuperMorph, SkillStateCombo, SkillStateFullEnergy, SkillStateCharge, SkillStateBattleship, SkillStateDarkSight}
+
+// Lets reports whether the client lets a character in the state use the skill.
+func (st SkillState) Lets(s *Skill) bool {
+	switch st {
+	case SkillStateMorph, SkillStateSuperMorph:
+		return s.Morphable()
+	case SkillStateBattleship:
+		return s.Rideable()
+	case SkillStateDarkSight:
+		return s.Hideable()
+	}
+	return true
+}
 
 // GivesState reports whether the skill puts the character in a state another skill swings from: it is a buff then,
 // whatever damage it adds to the swings (a charge, Combo Attack).
 func (s *Skill) GivesState() bool {
-	return slices.ContainsFunc(skillStates, func(st SkillState) bool { return slices.Contains(st.Sources(), s.ID) })
+	return slices.ContainsFunc(SkillStates, func(st SkillState) bool { return slices.Contains(st.Sources(), s.ID) })
 }
 
 // Breaks reports whether the state ends under the mobs' hits rather than at its time: the Battleship falls apart

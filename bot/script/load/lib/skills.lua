@@ -77,7 +77,6 @@ skills.BUFFS = {
     [5121009] = true, -- Speed Infusion
     [5201003] = true, -- Gun Booster
     [5221000] = true, -- Maple Warrior (Corsair)
-    [5221006] = true, -- Battleship: Battleship Cannon and Torpedo fire only from it, and a ride keeps till it breaks
 }
 
 -- Summons the bot keeps out on its ground: the bot's client attacks with them on its own (summon.go). A warp leaves a
