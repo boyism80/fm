@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -277,7 +278,7 @@ func (w *World) cast(p *request.ActiveSkill) {
 	if summons && data != nil {
 		w.call(called, data.Time)
 	}
-	buff, ok := w.rec.buffs[p.SkillID]
+	buff, ok := w.buffOf(p.SkillID)
 	if !ok {
 		if data != nil && data.Time > 0 && !summons {
 			w.uncast[p.SkillID]++
@@ -297,9 +298,34 @@ func (w *World) cast(p *request.ActiveSkill) {
 	w.stats(nil, true)
 }
 
+// charges are the weapon charges, which give the same buff for their time, each its own element.
+var charges = []constant.SkillID{
+	constant.SkillFireChargeSword, constant.SkillFireChargeBw, constant.SkillIceChargeSword, constant.SkillBlizzardChargeBw,
+	constant.SkillThunderChargeSword, constant.SkillLightningChargeBw, constant.SkillHolyChargeSword,
+	constant.SkillDivineChargeMace, constant.SkillLightningCharge, constant.SkillRadiantCharge,
+}
+
+// buffOf is the buff a cast of the skill gives: the one the recording got. A weapon charge the recording never cast
+// gives that of another charge it cast, for the time of its own level.
+func (w *World) buffOf(skill uint32) (castBuff, bool) {
+	if buff, ok := w.rec.buffs[skill]; ok {
+		return buff, true
+	}
+	data := w.levelData(skill)
+	if data == nil || !slices.Contains(charges, constant.SkillID(skill)) {
+		return castBuff{}, false
+	}
+	for _, other := range charges {
+		if buff, ok := w.rec.buffs[uint32(other)]; ok {
+			return castBuff{duration: data.Time, entries: buff.entries}, true
+		}
+	}
+	return castBuff{}, false
+}
+
 // cancel takes off the buff of a skill.
 func (w *World) cancel(skill uint32) {
-	buff, ok := w.rec.buffs[skill]
+	buff, ok := w.buffOf(skill)
 	if !ok {
 		return
 	}

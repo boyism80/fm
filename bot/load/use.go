@@ -99,7 +99,7 @@ func (e *castExec) tick(a *BotActor) status {
 	}
 	// The character holds still while it casts, as it does while it swings: where a hit that can land meanwhile throws
 	// it off its floor, it casts later, from where it keeps it.
-	lock := max(a.meanDelay(e.skill, a.stats()), time.Second)
+	lock := a.castTime(e.skill, a.b.OnRope())
 	if me, ok := a.b.Position(a.wz); ok && !a.body.endures(me, lock) {
 		return failWith("EXPOSED")
 	}
@@ -112,6 +112,24 @@ func (e *castExec) tick(a *BotActor) status {
 	e.until = a.now.Add(lock)
 	a.metrics.add(&a.metrics.Casts, 1)
 	return status{kind: running}
+}
+
+// castTime is how long the character holds still casting skill: on a rope or ladder the client plays rope2 or ladder2
+// in place of the skill's own action (Skill_SendGenericPacket 0x7BFE6F); on a floor the bot holds the skill's action,
+// a second at least.
+func (a *BotActor) castTime(skill uint32, rope bool) time.Duration {
+	if !rope {
+		return max(a.meanDelay(skill, a.stats()), time.Second)
+	}
+	action := uint8(46)
+	if m := a.wz.Maps[a.b.Map]; m != nil {
+		for _, r := range m.LadderRopes {
+			if r.ID == -a.b.Foothold && r.Ladder {
+				action = 45
+			}
+		}
+	}
+	return a.actionDelay(skill, action, a.stats())
 }
 
 func (e *castExec) receive(a *BotActor, pkt any) {

@@ -1039,6 +1039,28 @@ func (a *BotActor) element(mob *wz.Mob, skill uint32, strength float64) float64 
 
 // charge is what the charge on the bot's weapon makes of a weapon hit on the mob: its damage percent, then its
 // element at its z percent strength (the server's attack.physical); 1 with no charge.
+// chargeWorth is what the charge skill does to a hit on the mobs that spawn on the bot's map, on the mean: its damage
+// percent by how each takes its element (charge); 0 for a skill that is no charge.
+func (a *BotActor) chargeWorth(skill uint32) float64 {
+	element, data := traitOf(skill).charge, a.skill(skill)
+	if element == "" || data == nil {
+		return 0
+	}
+	worth, n := 0.0, 0
+	if m := a.wz.Maps[a.b.Map]; m != nil {
+		for _, spawn := range m.MobSpawns {
+			if mob := a.wz.Monsters[spawn.ID]; mob != nil {
+				worth += elementFactor(mob, element, float64(data.Z)/100)
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		return float64(data.Damage) / 100
+	}
+	return float64(data.Damage) / 100 * worth / float64(n)
+}
+
 func (a *BotActor) charge(mob *wz.Mob) float64 {
 	for id := range a.buffs {
 		element := traitOf(id).charge

@@ -105,20 +105,22 @@ skills.ONE_OF = {
     { 3221005, 3211005 },
 }
 
--- Whether the bot keeps buff or summon `id` up: a buff it has that lasts longest of its one-of list at the levels the bot has,
--- the earlier on a tie, so a charge it put one point in does not keep it recasting.
+-- Whether the bot keeps buff or summon `id` up: a buff it has that is the best of its one-of list at the levels the bot
+-- has, the earlier on a tie. A charge is best by what it does to the mobs of the map (charge), so one it put a point in
+-- or whose element the mobs resist does not keep it recasting; another buff by how long it lasts.
 function skills.keeps(s, id)
     if not (skills.BUFFS[id] or skills.SUMMONS[id]) or s.skills[id] == nil then
         return false
     end
     for _, list in ipairs(skills.ONE_OF) do
-        local best, best_time = nil, -1
+        local best, best_score = nil, -1
         local listed = false
         for _, other in ipairs(list) do
             listed = listed or other == id
             local sk = s.skills[other] ~= nil and skill(other) or nil
-            if sk ~= nil and sk.time > best_time then
-                best, best_time = other, sk.time
+            local score = sk ~= nil and (sk.charge or sk.time) or nil
+            if score ~= nil and score > best_score then
+                best, best_score = other, score
             end
         end
         if listed and best ~= id then
@@ -128,15 +130,26 @@ function skills.keeps(s, id)
     return true
 end
 
--- The reflex that keeps the skills of a list (BUFFS or SUMMONS) up: it casts one again once no more than RENEW of its
--- time is left, the one that ends first before the others.
+-- How much of buff sk may be left as the bot casts it again. On a rope the cast holds the bot rope_seconds against
+-- cast_seconds on a floor, so it is cast early there as long as the time it saves pays for the buff time it throws
+-- away: rope_seconds over what the cast then keeps costs no more than cast_seconds over what one on the floor keeps.
+local function renew_at(s, sk)
+    local late = RENEW * sk.time + sk.seconds
+    if not s.on_rope or sk.rope_seconds >= sk.cast_seconds then
+        return late
+    end
+    return math.max(late, sk.time - (sk.time - late) * sk.rope_seconds / sk.cast_seconds)
+end
+
+-- The reflex that keeps the skills of a list (BUFFS or SUMMONS) up: it casts one again once no more of its time is
+-- left than renew_at allows, the one that ends first before the others.
 function skills.keep_up(list, why)
     return function(s)
         local next_id, least = nil, nil
         for id in pairs(s.skills) do
             local sk = list[id] and skills.keeps(s, id) and skill(id) or nil
             local left = s.buffs[id] or 0
-            if sk and left <= RENEW * sk.time + sk.seconds and (least == nil or left < least)
+            if sk and left <= renew_at(s, sk) and (least == nil or left < least)
                 and sk.refusal == "" and not blocked({ kind = "cast", skill = id }) then
                 next_id, least = id, left
             end

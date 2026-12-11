@@ -106,7 +106,8 @@ func (w *World) releaseCharge(damaged int) {
 			continue
 		}
 		for skill := range w.castAt {
-			for _, e := range w.rec.buffs[skill].entries {
+			buff, _ := w.buffOf(skill)
+			for _, e := range buff.entries {
 				if e.Buff == constant.BuffFlagWkCharge {
 					w.cancel(skill)
 					return
@@ -148,7 +149,7 @@ func (w *World) eatMP(damaged []*mob) {
 // (services/game Buffs.SetBuffValue).
 func (w *World) setBuffValue(flag constant.BuffFlag, value int32) {
 	for skill, at := range w.castAt {
-		buff, ok := w.rec.buffs[skill]
+		buff, ok := w.buffOf(skill)
 		if !ok {
 			continue
 		}

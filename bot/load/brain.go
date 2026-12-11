@@ -406,6 +406,11 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 		t.RawSetString("mends", lua.LNumber(mends))
 	}
 	t.RawSetString("seconds", lua.LNumber(strikeTime(id, a.meanDelay(id, a.stats())).Seconds()))
+	if worth := a.chargeWorth(id); worth > 0 {
+		t.RawSetString("charge", lua.LNumber(worth))
+	}
+	t.RawSetString("cast_seconds", lua.LNumber(a.castTime(id, false).Seconds()))
+	t.RawSetString("rope_seconds", lua.LNumber(a.castTime(id, true).Seconds()))
 	return t
 }
 
@@ -723,6 +728,7 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	}
 	s.RawSetString("soul_arrow", lua.LBool(a.soulArrow()))
 	s.RawSetString("dead", lua.LBool(b.HP == 0))
+	s.RawSetString("on_rope", lua.LBool(b.OnRope()))
 	set(s, "now", float64(a.now.UnixMilli())/1000)
 
 	items := L.NewTable()
