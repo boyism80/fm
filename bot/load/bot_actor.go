@@ -357,11 +357,14 @@ func (a *BotActor) decide() {
 	events := a.events
 	a.events = nil
 	start := time.Now()
-	plan, keep := a.brain.Decide(a, events)
+	plan, aside, keep := a.brain.Decide(a, events)
 	a.metrics.spent(&a.metrics.DecideTime, start)
 	a.metrics.add(&a.metrics.Decisions, 1)
 	if !keep {
 		a.orders.put(a, plan, a.activity.path)
+	}
+	if aside != nil || !keep {
+		a.orders.lay(a, aside)
 	}
 	if s, ok := a.orders.beside(a); ok {
 		a.started(s.via, s.reflex, s.act, events)

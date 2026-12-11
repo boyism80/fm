@@ -38,26 +38,15 @@ type orders struct {
 }
 
 // put gives the bot a plan from the leaf at path leaf. A leaf's plan replaces the bot's plan; a reflex's goes before
-// it, in place of what an earlier reflex put, since a reflex answers the facts of its own decision, and an item a
-// reflex uses goes beside it in place of the last (Action.anytime). The plan of a leaf the bot has left is over, even
-// when a reflex cuts in before the new leaf is asked. A plan already running goes on as it is: a leaf's from the
-// running order to the last, a reflex's as the first orders.
+// it, in place of what an earlier reflex put, since a reflex answers the facts of its own decision. The plan of a leaf
+// the bot has left is over, even when a reflex cuts in before the new leaf is asked. A plan already running goes on as
+// it is: a leaf's from the running order to the last, a reflex's as the first orders.
 func (o *orders) put(a *BotActor, plan []*order, leaf string) {
 	reflex := len(plan) > 0 && plan[0].reflex
 	if reflex && o.leaf != leaf {
 		o.clear(a)
 	}
 	o.leaf = leaf
-	if reflex && len(plan) == 1 && plan[0].act.anytime() {
-		if o.aside != nil && o.aside.act.same(plan[0].act) {
-			return
-		}
-		if o.aside != nil && o.aside.exec != nil {
-			o.aside.exec.stop(a)
-		}
-		o.aside = plan[0]
-		return
-	}
 	if o.holds(plan, reflex) {
 		return
 	}
@@ -79,6 +68,20 @@ func (o *orders) put(a *BotActor, plan []*order, leaf string) {
 		}
 	}
 	o.list = list
+}
+
+// lay puts the item a reflex uses beside the plan, whatever the plan is, in place of the last; one the bot uses
+// already goes on. Nil when no reflex uses any.
+func (o *orders) lay(a *BotActor, ord *order) {
+	if o.aside != nil {
+		if ord != nil && o.aside.act.same(ord.act) {
+			return
+		}
+		if o.aside.exec != nil {
+			o.aside.exec.stop(a)
+		}
+	}
+	o.aside = ord
 }
 
 func (o *orders) holds(plan []*order, prefix bool) bool {
@@ -181,13 +184,10 @@ func (o *orders) finish(a *BotActor, ord *order, ok bool) *Action {
 	return ord.act
 }
 
-// clear stops the running order and the item beside it, and drops the plan.
+// clear stops the running order and drops the plan.
 func (o *orders) clear(a *BotActor) {
 	if o.running != nil {
 		o.running.exec.stop(a)
 	}
-	if o.aside != nil && o.aside.exec != nil {
-		o.aside.exec.stop(a)
-	}
-	o.list, o.running, o.aside = nil, nil, nil
+	o.list, o.running = nil, nil
 }

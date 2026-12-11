@@ -411,17 +411,18 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 
 // Decide runs the script on a fresh snapshot of the bot. `observe(s)` first takes in what happened, so no event is
 // lost to whatever acts. Then it descends the activity tree (`tree`) and moves the bot to the nodes it settles on.
-// The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity. When none
-// acts, the leaf plans: its `act(s)` answers one action or a list of them, and is asked only as the bot comes to the
-// leaf or its plan runs out, so keep is true while the leaf's plan runs on. A leaf that answers nothing changed what
-// the tree stands on (it chose a ground, finished its errands), so the tree is descended again, up to treePasses
-// times.
-func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool) {
+// The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity. The first that
+// uses an item goes beside whatever the bot does (Action.anytime), as aside, and keeps neither another reflex nor the
+// leaf from acting; the first of any other action is the plan. When none is, the leaf plans: its `act(s)` answers one
+// action or a list of them, and is asked only as the bot comes to the leaf or its plan runs out, so keep is true while
+// the leaf's plan runs on. A leaf that answers nothing changed what the tree stands on (it chose a ground, finished its
+// errands), so the tree is descended again, up to treePasses times.
+func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *order, keep bool) {
 	if a.L == nil {
 		L, err := br.state(a)
 		if err != nil {
 			a.note("brain: " + err.Error())
-			return nil, false
+			return nil, nil, false
 		}
 		a.L = L
 		a.skillRows = make(map[uint32]lua.LValue)
@@ -433,29 +434,30 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool)
 	if observe := L.GetGlobal("observe"); observe != lua.LNil {
 		if err := L.CallByParam(lua.P{Fn: observe, NRet: 0, Protect: true}, s); err != nil {
 			a.note("brain: " + err.Error())
-			return nil, false
+			return nil, nil, false
 		}
 	}
 	root, ok := L.GetGlobal("tree").(*lua.LTable)
 	if !ok {
 		a.note("brain: no activity tree")
-		return nil, false
+		return nil, nil, false
 	}
 
 	for range treePasses {
 		nodes, names, err := br.descend(L, root, s)
 		if err != nil {
 			a.note("brain: " + err.Error())
-			return nil, false
+			return nil, nil, false
 		}
 		leaf := nodes[len(nodes)-1]
 		stayed := len(a.activity.nodes) > 0 && a.activity.nodes[len(a.activity.nodes)-1] == leaf
 		if err := br.move(L, a, nodes, s); err != nil {
 			a.note("brain: " + err.Error())
-			return nil, false
+			return nil, nil, false
 		}
 		a.activity.path = strings.Join(names, "/")
 
+		aside = nil
 		for _, n := range nodes {
 			reflexes, ok := n.RawGetString("reflexes").(*lua.LTable)
 			if !ok {
@@ -465,28 +467,36 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, keep bool)
 				ret, via, err := br.answer(L, reflexes.RawGetInt(i), s)
 				if err != nil {
 					a.note("brain: " + err.Error())
-					return nil, false
+					return nil, nil, false
 				}
-				if t, ok := ret.(*lua.LTable); ok {
-					return parsePlan(t, via, true, a.now), false
+				t, ok := ret.(*lua.LTable)
+				if !ok {
+					continue
+				}
+				cut := parsePlan(t, via, true, a.now)
+				if len(cut) != 1 || !cut[0].act.anytime() {
+					return cut, aside, false
+				}
+				if aside == nil {
+					aside = cut[0]
 				}
 			}
 		}
 
 		if stayed && a.orders.active() {
-			return nil, true
+			return nil, aside, true
 		}
 		ret, via, err := br.answer(L, leaf.RawGetString("act"), s)
 		if err != nil {
 			a.note("brain: " + err.Error())
-			return nil, false
+			return nil, nil, false
 		}
 		if t, ok := ret.(*lua.LTable); ok {
-			return parsePlan(t, via, false, a.now), false
+			return parsePlan(t, via, false, a.now), aside, false
 		}
 	}
 	a.note("brain: the activity tree settled on no action")
-	return nil, false
+	return nil, aside, false
 }
 
 // rule asks the script's rule `rules[name](s, to, why, town)` for the next step of an order, from a fresh snapshot:
