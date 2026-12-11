@@ -28,18 +28,18 @@ local function left(s, g)
     return 1 - math.min(seconds or travel.HORIZON, travel.HORIZON) / travel.HORIZON
 end
 
--- Grounds the bot can walk to, grounds the towns of the return scrolls it carries open, and grounds across the sea,
--- which weigh a voyage more.
-local function candidates(s)
+-- The grounds of levels lo to hi the bot can get to: those it can walk to, those the towns of the return scrolls it
+-- carries open, and those across the sea, which weigh a voyage more (g.voyages).
+local function within(s, lo, hi)
     local list, seen = {}, {}
-    for _, g in ipairs(grounds(1, s.level + ABOVE, s.map)) do
+    for _, g in ipairs(grounds(lo, hi, s.map)) do
         seen[g.map] = true
         list[#list + 1] = g
     end
     for id, n in pairs(s.items) do
         local town = n > 0 and scroll_town(id, s.map) or nil
         if town ~= nil then
-            for _, g in ipairs(grounds(1, s.level + ABOVE, town)) do
+            for _, g in ipairs(grounds(lo, hi, town)) do
                 if not seen[g.map] then
                     seen[g.map] = true
                     list[#list + 1] = g
@@ -64,7 +64,7 @@ local function candidates(s)
     end
     for _, voyages in ipairs(lands) do
         local dock = voyages[#voyages].dest
-        for _, g in ipairs(grounds(1, s.level + ABOVE, dock)) do
+        for _, g in ipairs(grounds(lo, hi, dock)) do
             if not seen[g.map] and route(dock, g.map) ~= nil then
                 seen[g.map] = true
                 g.voyages = voyages
@@ -75,25 +75,24 @@ local function candidates(s)
     return list
 end
 
--- The grounds the bot weighs: the one its profile pins (GROUND), at any level it walks to and whatever the bot would
--- make of it, or the candidate across the sea that it is; or every candidate where its hunt did not fail lately.
-local function offered(s)
-    local list = {}
-    if GROUND ~= 0 then
-        for _, g in ipairs(grounds(0, 300, s.map)) do
-            if g.map == GROUND then
-                list[1] = g
-                return list
-            end
+-- The ground on map `map`, of any level, with the way the bot gets there; nil when none leads there.
+local function at(s, map)
+    for _, g in ipairs(within(s, 0, 300)) do
+        if g.map == map then
+            return g
         end
-        for _, g in ipairs(candidates(s)) do
-            if g.map == GROUND then
-                list[1] = g
-            end
-        end
-        return list
     end
-    for _, g in ipairs(candidates(s)) do
+    return nil
+end
+
+-- The grounds the bot weighs: the one its profile pins (GROUND), whatever the bot would make of it, or every ground up
+-- to ABOVE its level where its hunt did not fail lately.
+local function offered(s)
+    if GROUND ~= 0 then
+        return { at(s, GROUND) }
+    end
+    local list = {}
+    for _, g in ipairs(within(s, 1, s.level + ABOVE)) do
         if not blocked({ kind = "hunt", map = g.map }) then
             list[#list + 1] = g
         end
@@ -255,15 +254,13 @@ function grounds_lib.choose(s)
     return best
 end
 
--- The ground on map `map`, as the bot would see it, forecast at the prices there.
+-- The ground on map `map`, as the bot would see it, forecast at the prices there; nil when no way leads there.
 function grounds_lib.find(s, map)
-    for _, g in ipairs(grounds(0, 300, s.map)) do
-        if g.map == map then
-            forecast_ground(s, g)
-            return g
-        end
+    local g = at(s, map)
+    if g ~= nil then
+        forecast_ground(s, g)
     end
-    return nil
+    return g
 end
 
 return grounds_lib
