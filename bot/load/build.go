@@ -72,13 +72,11 @@ const blinkSpeed = 40
 // walks to the next.
 const gatherFactor = 1.5
 
-// huntMPTime and huntHPTime are the seconds of hunting a point of MP and of HP costs a bot in potions, and the way to
-// town for them: the mean of what the bots of 77 classes and levels paid on the grounds they chose, weighed by how many
-// they spent (travel.point_time, docs/bot-history.ko.md 2026-12-11).
-const (
-	huntMPTime = 0.0006
-	huntHPTime = 0.0005
-)
+// huntRefill is the seconds of hunting a bot pays in potions, and the way to town for them, for as much HP or MP as it
+// has: a potion fills a share of the bar (bag.gain), so a point costs a class of more MP less. On the grounds the bots
+// of 77 classes and levels chose, a bar cost 0.3 to 1.5 seconds, about 0.7 over all and 1 at levels 125 and 150, where a
+// point of MP cost 0.0001 to 0.002 (travel.point_time, docs/bot-history.ko.md 2026-12-12).
+const huntRefill = 0.8
 
 // huntBlow is the share of max HP the hardest blow of a ground takes, over which the bot keeps its HP (bag.band).
 const huntBlow = 0.2
@@ -354,6 +352,7 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 	order := slices.Sorted(maps.Keys(levels))
 	weapon := p.weapons[0]
 	kind := weaponOf(weapon)
+	line := lineOf(int(p.class))
 	swing := huntSwing.Seconds()
 	speed, pad, mad, stat, partner, amp, charge, expUp, move := 0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0
 	casting, stance := 0.0, 0.0
@@ -406,7 +405,8 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			charge *= rage(d)
 			continue
 		}
-		if sk.Passive || sk.Attack || d.Time <= 0 {
+		// A summon's attack and magic are its own, not the character's: the summons below weigh them.
+		if sk.Passive || sk.Attack || sk.SummonMobCount > 0 || d.Time <= 0 {
 			continue
 		}
 		uptime, cast := kept(d, swing)
@@ -485,7 +485,7 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		for _, id := range order {
 			lv := levels[id]
 			sk := p.wz.Skills[id]
-			if lv <= 0 || sk == nil || !sk.Attack || sk.Meso || !p.fits(sk) {
+			if lv <= 0 || sk == nil || !sk.Attack && sk.SummonMobCount == 0 || sk.Meso || !p.fits(sk) {
 				continue
 			}
 			d := sk.LevelData[lv]
@@ -534,10 +534,10 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 				mp *= spellMP
 			}
 			if traitOf(id).roar {
-				hp = float64(d.X) / 100 * float64(lineOf(int(p.class)).hp*p.level)
+				hp = float64(d.X) / 100 * float64(line.hp*p.level)
 				took += float64(d.Y)
 			}
-			took += mp*(1-free)*huntMPTime + hp*huntHPTime
+			took += (mp*(1-free)/float64(line.mp*p.level) + hp/float64(line.hp*p.level)) * huntRefill
 			damage := mobs * p.dealt(each)
 			for fa, weapons := range sk.FinalAttacks {
 				fd := p.wz.Skills[fa]
