@@ -1140,7 +1140,9 @@ func (m *Map) SpawnMob(mobId uint32, position types.Point[int16], mobSpawn *MobS
 		if footholdID == 0 {
 			footholdID = foothold.ID
 		}
-		spawnPoint.Y = y
+		// The client drops a mob that starts below its foothold, and y is the slope cut to whole pixels, so the mob
+		// starts one pixel above it as on the original server.
+		spawnPoint.Y = y - 1
 	}
 
 	mob := &Mob{

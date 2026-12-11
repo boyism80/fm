@@ -165,7 +165,8 @@ func (s *spawnPoint) removed(now time.Time, players int, delayRate float64, coin
 	s.nextAt = now.Add(delay + max(0, s.wz.MobTime))
 }
 
-// spawnFrom puts the spawn point's mob on the foothold below its point (services/game Map.spawnFrom, Map.SpawnMob).
+// spawnFrom puts the spawn point's mob one pixel above the foothold below its point (services/game
+// Map.spawnFrom, Map.SpawnMob).
 func (f *field) spawnFrom(s *spawnPoint) bool {
 	model, ok := f.w.wz.Monsters[s.wz.ID]
 	if !ok {
@@ -181,7 +182,7 @@ func (f *field) spawnFrom(s *spawnPoint) bool {
 		if foothold == 0 {
 			foothold = fh.ID
 		}
-		pos.Y = y
+		pos.Y = y - 1
 	}
 	f.oid++
 	m := &mob{oid: f.oid, model: model, spawn: s, pos: types.Vector2[int16]{X: pos.X, Y: pos.Y}, stance: 5, foothold: foothold,
