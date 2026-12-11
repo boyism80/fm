@@ -53,6 +53,8 @@ type Bot struct {
 	Stood int16
 	// Pace is how fast along X the character's last move left it going: a walk that goes on from there keeps it.
 	Pace int16
+	// Rising is whether the character's last move left it climbing up a rope.
+	Rising bool
 	// routes is the route graph the bot walks its map by; holding it keeps it in routeMaps for the bot's next
 	// route and for every bot of the same key.
 	routes        *routeMap
@@ -211,7 +213,7 @@ func (b *Bot) Send(pkt Outbound) error {
 	if move, ok := pkt.(*request.MovePlayer); ok {
 		pos, stance, fh := MoveEnd(move.Position, b.Stance, b.Foothold, move.Fragments)
 		b.Moved, b.Stance, b.Foothold = &pos, stance, fh
-		b.Stood, b.Pace = stoodOn(b.Stood, move.Fragments), paceOf(move.Fragments)
+		b.Stood, b.Pace, b.Rising = stoodOn(b.Stood, move.Fragments), paceOf(move.Fragments), risesOn(move)
 	}
 	return nil
 }
@@ -619,6 +621,19 @@ func paceOf(fragments []dto.MoveFragment) int16 {
 	return 0
 }
 
+// risesOn reports whether the last fragment of move climbs up a rope.
+func risesOn(move *request.MovePlayer) bool {
+	rises, y := false, move.Position.Y
+	for _, frag := range move.Fragments {
+		f, ok := frag.(*dto.AbsoluteLifeMovement)
+		rises = ok && f.Foothold < 0 && f.Position.Y < y
+		if ok {
+			y = f.Position.Y
+		}
+	}
+	return rises
+}
+
 // storeMobBuffs keeps the buffs a mob shows when the bot sees it, its x for each, in place of any it knew.
 func (b *Bot) storeMobBuffs(mob *dto.Mob) {
 	delete(b.MobBuffs, mob.OID)
@@ -1012,6 +1027,17 @@ func (b *Bot) Knock(resources *wz.Resources, vx, vy float64, busy time.Duration,
 	})
 }
 
+// Footing is what holds the character as a hit finds it.
+type Footing int
+
+const (
+	InAir Footing = iota
+	OnFloor
+	OnRope
+	// ClimbingUp is on a rope, on the way up it.
+	ClimbingUp
+)
+
 // Dodge is a plan of what a player does about a hit coming: the packets, where it leaves the character, and when and
 // where the hit pushed it, if it did.
 type Dodge struct {
@@ -1037,13 +1063,13 @@ func (d Dodge) Beats(o Dodge) bool {
 
 // Dodge plans a player on a floor or a rope meeting a hit coming within horizon ms: it stands or holds the rope wait
 // ms, jumps toward dir (-1 left, 1 right; 0 stays) and holds the arrow keys x and y while in the air. Each tick hit
-// tells, from where the character is then, on a floor or not, and the ms since the plan began, whether the hit finds
+// tells, from where the character is then, what holds it, and the ms since the plan began, whether the hit finds
 // it and with what push; the first that does pushes it. Up held catches a rope the character passes on the way down;
 // the client lets it catch one whenever it falls with up held and plays no action (VecCtrlUser_ReadInput 0x80A190),
 // a hit or a jump just before notwithstanding. A hit that throws the character out of the map, below every floor of it
 // or through a touched portal, is the worst a plan can end in: the plan holds no packets and ends at the bottom of
 // the map.
-func (b *Bot) Dodge(resources *wz.Resources, wait, horizon, dir, x, y int, hit func(at types.Point[int16], floor bool, after int) (float64, float64, bool)) (Dodge, bool) {
+func (b *Bot) Dodge(resources *wz.Resources, wait, horizon, dir, x, y int, hit func(at types.Point[int16], on Footing, after int) (float64, float64, bool)) (Dodge, bool) {
 	var d Dodge
 	if dir == 0 {
 		x, y = 0, 0
@@ -1072,7 +1098,7 @@ func (b *Bot) Dodge(resources *wz.Resources, wait, horizon, dir, x, y int, hit f
 				return true
 			}
 			at := types.Point[int16]{X: int16(w.x), Y: int16(w.y)}
-			if vx, vy, found := hit(at, w.fh != 0, t); found {
+			if vx, vy, found := hit(at, w.footing(), t); found {
 				d.Struck, d.At, d.After = true, at, t
 				w.knock(vx, vy)
 			}

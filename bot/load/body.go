@@ -63,12 +63,30 @@ func (bd *body) placed() {
 	bd.fall = &moveExec{route: func(time.Duration) ([]bot.Outbound, types.Point[int16], bool) { return a.b.Land(a.wz) }, mapID: a.b.Map}
 }
 
-// push is the push of a hit away from the mob to the left or right, on a character standing on a floor or not.
-func (bd *body) push(left bool, attack *wz.MobAttack, floor bool) (float64, float64) {
+// footing is what holds the character now. One whose climb has played out holds the rope still.
+func (bd *body) footing() bot.Footing {
+	b := bd.a.b
+	switch {
+	case b.Foothold > 0:
+		return bot.OnFloor
+	case b.Foothold == 0:
+		return bot.InAir
+	case b.Rising && bd.a.now.Before(bd.a.played):
+		return bot.ClimbingUp
+	}
+	return bot.OnRope
+}
+
+// push is the push of a hit away from the mob to the left or right, on a character held as on tells. The touch of a
+// mob does not push one that climbs up a rope (UserLocal_Update 0x7A323E).
+func (bd *body) push(left bool, attack *wz.MobAttack, on bot.Footing) (float64, float64) {
+	if attack == nil && on == bot.ClimbingUp {
+		return 0, 0
+	}
 	vx, vy := bot.HitPush, -bot.HitPush
 	if attack != nil && attack.Knockback {
 		vx, vy = knockbackAirPush, 0
-		if floor {
+		if on == bot.OnFloor {
 			vx = knockbackPush
 		}
 	}
@@ -88,7 +106,10 @@ func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	if stance, ok := a.b.Buff(constant.BuffFlagStance); ok && a.rng.IntN(100) < min(int(stance), 100) {
 		return
 	}
-	vx, vy := bd.push(left, attack, a.b.Foothold != 0)
+	vx, vy := bd.push(left, attack, bd.footing())
+	if vx == 0 && vy == 0 {
+		return
+	}
 	if !a.b.Keeps(a.wz, vx, vy) {
 		a.metrics.add(&a.metrics.KnockFalls, 1)
 	}
@@ -106,7 +127,7 @@ func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 // holds reports whether a mob's touch, pushing the character standing at at to the left or right, leaves it on that
 // floor.
 func (bd *body) holds(at types.Point[int16], left bool) bool {
-	vx, vy := bd.push(left, nil, true)
+	vx, vy := bd.push(left, nil, bot.OnFloor)
 	return bd.a.b.KeepsAt(bd.a.wz, at, vx, vy)
 }
 
@@ -303,13 +324,13 @@ type threat struct {
 	damage int
 }
 
-// finds reports the push of the threat on the character at at, on a floor or not, after ms from now.
-func (bd *body) finds(th threat, at types.Point[int16], floor bool, after int) (float64, float64, bool) {
+// finds reports the push of the threat on the character at at, held as on tells, after ms from now.
+func (bd *body) finds(th threat, at types.Point[int16], on bot.Footing, after int) (float64, float64, bool) {
 	if th.attack != nil {
 		if after < th.due || after >= th.due+bot.MoveTick || !covers(th.attack, th.pos, at, th.facing) {
 			return 0, 0, false
 		}
-		vx, vy := bd.push(at.X < th.pos.X, th.attack, floor)
+		vx, vy := bd.push(at.X < th.pos.X, th.attack, on)
 		return vx, vy, true
 	}
 	x := int(th.pos.X) + int(th.pace*float64(after)/1000)
@@ -317,7 +338,7 @@ func (bd *body) finds(th threat, at types.Point[int16], floor bool, after int) (
 	if dx < -30 || dx > 30 || dy < -60 || dy > 20 {
 		return 0, 0, false
 	}
-	vx, vy := bd.push(dx < 0, nil, floor)
+	vx, vy := bd.push(dx < 0, nil, on)
 	return vx, vy, true
 }
 
@@ -374,7 +395,7 @@ func (bd *body) endures(me types.Point[int16], lock time.Duration) bool {
 			if from.Add(time.Duration(after) * time.Millisecond).Before(bd.invincible) {
 				continue
 			}
-			if vx, vy, found := bd.finds(th, me, true, after); found {
+			if vx, vy, found := bd.finds(th, me, bot.OnFloor, after); found {
 				first, push = after, [2]float64{vx, vy}
 				break
 			}
@@ -437,7 +458,7 @@ func (bd *body) clears(packets []bot.Outbound) bool {
 				continue
 			}
 			for _, th := range list {
-				if vx, vy, found := bd.finds(th, st.at, false, after); found && !a.b.KeepsAt(a.wz, st.at, vx, vy) {
+				if vx, vy, found := bd.finds(th, st.at, bot.InAir, after); found && !a.b.KeepsAt(a.wz, st.at, vx, vy) {
 					return false
 				}
 			}
@@ -472,14 +493,19 @@ func (bd *body) brace() {
 		return
 	}
 	horizon := int(dodgeLead / time.Millisecond)
+	now := bd.footing()
 	plan := func(wait, dir, x, y int) (bot.Dodge, int, bool) {
 		by := -1
-		d, ok := a.b.Dodge(a.wz, wait, horizon, dir, x, y, func(at types.Point[int16], floor bool, after int) (float64, float64, bool) {
+		d, ok := a.b.Dodge(a.wz, wait, horizon, dir, x, y, func(at types.Point[int16], on bot.Footing, after int) (float64, float64, bool) {
+			// One that jumps nowhere goes on as it does now.
+			if dir == 0 {
+				on = now
+			}
 			if from.Add(time.Duration(after) * time.Millisecond).Before(bd.invincible) {
 				return 0, 0, false
 			}
 			for i, th := range list {
-				if vx, vy, found := bd.finds(th, at, floor, after); found {
+				if vx, vy, found := bd.finds(th, at, on, after); found {
 					by = i
 					return vx, vy, true
 				}

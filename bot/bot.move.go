@@ -2142,9 +2142,24 @@ func (w *walker) flashJump() {
 	w.flashed = true
 }
 
-// knock takes a push off the floor or rope the bot is on. A velocity short of the push in its direction gains the
-// push, up to the push itself; one already past it keeps (VecCtrl_TakeImpact 0x7F6F26).
+// footing is what holds the bot.
+func (w *walker) footing() Footing {
+	switch {
+	case w.rope != 0:
+		return OnRope
+	case w.fh != 0:
+		return OnFloor
+	}
+	return InAir
+}
+
+// knock takes a push off the floor or rope the bot is on; a hit that pushes neither way leaves it there
+// (UserLocal_SetDamaged 0x7AED12). A velocity short of the push in its direction gains the push, up to the push
+// itself; one already past it keeps (VecCtrl_TakeImpact 0x7F6F26).
 func (w *walker) knock(vx, vy float64) {
+	if vx == 0 && vy == 0 {
+		return
+	}
 	w.fh, w.rope, w.fallFrom = 0, 0, 0
 	gain := func(v, push float64) float64 {
 		switch {
