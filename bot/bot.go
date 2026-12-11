@@ -707,34 +707,42 @@ func moveLimits(speed, jump int) (int, int) {
 	return min(max(speed, 80), 140), min(max(jump, 80), 123)
 }
 
-// route is the key of the graph the bot walks its map by: its speed and jump, and the Flash Jump it learned.
-func (b *Bot) route() routeKey {
+// route is the key of the graph the bot walks its map by: its speed and jump, the Flash Jump it learned, and the
+// Teleport it learned while its MP pays for one.
+func (b *Bot) route(resources *wz.Resources) routeKey {
 	speed, jump := b.MoveStats()
-	return b.routeOn(b.Map, speed, jump)
+	return b.routeOn(resources, b.Map, speed, jump, int(b.MP))
 }
 
 // forecastRoute is the key of the graph a forecast walks map id by (Walks, Falls): the speed and jump of what
 // the bot wears, as the buffs it has up come and go while the walks a forecast found serve the next (travels).
-func (b *Bot) forecastRoute(id uint32) routeKey {
+func (b *Bot) forecastRoute(resources *wz.Resources, id uint32) routeKey {
 	speed, jump := moveLimits(b.gearMove())
-	return b.routeOn(id, speed, jump)
+	return b.routeOn(resources, id, speed, jump, int(b.MaxMP))
 }
 
-// routeOn is the key of the graph of map id walked at speed and jump, with the Flash Jump the bot learned.
-func (b *Bot) routeOn(id uint32, speed, jump int) routeKey {
+// routeOn is the key of the graph of map id walked at speed and jump, with the Flash Jump the bot learned and the
+// Teleport it learned where mp pays for one.
+func (b *Bot) routeOn(resources *wz.Resources, id uint32, speed, jump, mp int) routeKey {
 	key := routeKey{mapID: id, speed: speed, jump: jump}
 	for _, skill := range []constant.SkillID{constant.SkillFlashJump, constant.SkillFlashJumpCygnus} {
 		if level := b.Skills[uint32(skill)]; level > 0 {
 			key.flash, key.flashLevel = uint32(skill), int(level)
 		}
 	}
+	for _, skill := range []constant.SkillID{constant.SkillTeleport, constant.SkillTeleport2201002, constant.SkillTeleport2301001, constant.SkillTeleportCygnus} {
+		level := b.Skills[uint32(skill)]
+		if sk := resources.Skills[uint32(skill)]; level > 0 && sk != nil && sk.LevelData[int(level)] != nil && sk.LevelData[int(level)].MPCon <= mp {
+			key.teleport, key.teleportLevel, key.teleportRange = uint32(skill), int(level), int(sk.LevelData[int(level)].Range)
+		}
+	}
 	return key
 }
 
-// graph is the route graph of the bot's map for its speed, jump, and Flash Jump, which the bot holds while it walks
+// graph is the route graph of the bot's map for its speed, jump, Flash Jump, and Teleport, which the bot holds while it walks
 // by it.
 func (b *Bot) graph(resources *wz.Resources) *routeMap {
-	key := b.route()
+	key := b.route(resources)
 	if b.routes == nil || b.routes.key != key {
 		b.routes = routeMaps.find(key, resources.Maps[b.Map])
 	}
@@ -851,7 +859,7 @@ func (b *Bot) Way(resources *wz.Resources, from, to types.Point[int16], fire Fir
 // The walks from a point are found together, by one search of the graph the first time a walk from there is asked,
 // and kept (travels): a later choice of ground finds them without the graph.
 func (b *Bot) Walks(resources *wz.Resources, id uint32, points []types.Point[int16]) func(from, to types.Point[int16]) (time.Duration, bool) {
-	key := b.forecastRoute(id)
+	key := b.forecastRoute(resources, id)
 	rows := make(map[types.Point[int16]]map[types.Point[int16]]travelTime)
 	row := func(from types.Point[int16]) map[types.Point[int16]]travelTime {
 		travels.mu.Lock()
@@ -936,12 +944,12 @@ func (g *routeMap) way(labels map[int]*routeLabel, pos types.Point[int16]) (Way,
 	if !ok || !reached {
 		return Way{}, false
 	}
-	at, rate := float64(pos.X), WalkSpeed*g.speed
+	rest := g.floorTime(math.Abs(float64(pos.X) - l.at))
 	if g.nodes[n].chain < 0 {
-		at, rate = y, climbRate
+		rest = math.Abs(y-l.at) / climbRate * 1000
 	}
 	return Way{
-		Time:    time.Duration((l.cost + math.Abs(at-l.at)/rate*1000) * float64(time.Millisecond)),
+		Time:    time.Duration((l.cost + rest) * float64(time.Millisecond)),
 		Hits:    time.Duration(l.hits * float64(time.Millisecond)),
 		Exposed: l.exposed,
 	}, true
@@ -1001,34 +1009,9 @@ func (b *Bot) Leap(resources *wz.Resources, dir int, turn bool, last Strike, str
 	})
 }
 
-// Teleport plans the teleport of the skill to the floor reach px toward dir. The client looks for a floor up to 80 px
-// above or below that point and takes the nearer (UserLocal_TeleportInField 0x7AD9DD); the path records the
-// character there in one fragment of attribute 4 (MovePath_Record 0x5C7BBB called from 0x7A54A5).
-func (b *Bot) Teleport(resources *wz.Resources, dir, reach int) ([]Outbound, types.Point[int16], bool) {
-	return b.walk(resources, func(w *walker) bool {
-		if w.fh == 0 {
-			return false
-		}
-		x := w.x + float64(dir*reach)
-		fh, top, ok := w.g.below(x, w.y-teleportDrop, 0)
-		if !ok || top > w.y+teleportDrop {
-			return false
-		}
-		if under, low, found := w.g.below(x, w.y, 0); found && low <= w.y+teleportDrop && low-w.y < w.y-top {
-			fh, top = under, low
-		}
-		w.x, w.speed = x, 0
-		w.stand(fh)
-		stance := uint8(constant.StanceStandingRight)
-		if w.left {
-			stance++
-		}
-		pos := types.Point[int16]{X: int16(w.x), Y: int16(w.y)}
-		w.packets = append(w.packets, &request.MovePlayer{Position: w.start, Bounds: types.Rect[int16]{Left: min(w.start.X, pos.X), Top: min(w.start.Y, pos.Y), Right: max(w.start.X, pos.X), Bottom: max(w.start.Y, pos.Y)}, Fragments: []dto.MoveFragment{
-			&dto.TeleportMovement{BasicMovement: &dto.BasicMovement{Command: attrTeleport, Stance: stance}, Position: pos, Foothold: fh.ID},
-		}})
-		return true
-	})
+// Teleport plans the teleport across toward dir that the bot's Teleport takes from where it stands (walker.teleport).
+func (b *Bot) Teleport(resources *wz.Resources, dir int) ([]Outbound, types.Point[int16], bool) {
+	return b.walk(resources, func(w *walker) bool { return w.teleport(dir, 0) })
 }
 
 // Land plans the fall the client plays where it puts the character in a map, down to the floor under it, or into a
@@ -1198,7 +1181,7 @@ func (b *Bot) Fall(resources *wz.Resources, at types.Point[int16]) (back, flight
 // Falls is Fall on map id on the forecast's graph (forecastRoute), at the points of stands the bot forecasts standing
 // at there. The fall at a point is found the first time it is asked and kept (travels), as the walks are (Walks).
 func (b *Bot) Falls(resources *wz.Resources, id uint32, stands []types.Point[int16]) func(at types.Point[int16]) (back, flight time.Duration, ok bool) {
-	key := b.forecastRoute(id)
+	key := b.forecastRoute(resources, id)
 	falls := make(map[types.Point[int16]]knockCost, len(stands))
 	return func(at types.Point[int16]) (time.Duration, time.Duration, bool) {
 		c, ok := falls[at]

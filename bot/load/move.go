@@ -122,6 +122,11 @@ func (e *moveExec) tick(a *BotActor) status {
 			}
 			continue
 		}
+		// A skill the walk takes, a Flash Jump or a Teleport, is a request the client sends one at a time
+		// (Skill_SendGenericPacket 0x7BFD9D): the walk waits for its turn.
+		if _, skill := pkt.(*request.ActiveSkill); skill && !a.lockExclusive(skillUseGap) {
+			break
+		}
 		e.next++
 		if err := a.b.Send(pkt); err != nil {
 			return failWith("SEND")

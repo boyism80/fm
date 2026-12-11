@@ -7,7 +7,6 @@ import (
 
 	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/wz"
-	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/types"
 )
 
@@ -385,13 +384,7 @@ func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 	for _, dir := range dirs {
 		jump := &moveExec{mapID: a.b.Map}
 		jump.route = func(time.Time) ([]bot.Outbound, types.Point[int16], bool) {
-			packets, end, ok := a.b.Teleport(a.wz, dir, d.Range)
-			if !ok {
-				return nil, end, false
-			}
-			tick := a.tick32()
-			use := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill])}
-			return append([]bot.Outbound{use}, packets...), end, true
+			return a.b.Teleport(a.wz, dir)
 		}
 		if e.lands(a, me, jump) {
 			a.metrics.add(&a.metrics.Teleports, 1)

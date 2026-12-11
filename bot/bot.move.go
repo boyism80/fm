@@ -67,8 +67,12 @@ const (
 	attrFlashJump = 6
 	attrJumpDown  = 15
 
-	// teleportDrop is how far above or below its point a teleport finds a floor (UserLocal_TeleportInField 0x7AD9DD).
+	// teleportDrop is how far above or below its point a teleport across finds a floor (UserLocal_TeleportInField
+	// 0x7AD9DD).
 	teleportDrop = 80.0
+	// teleportGap is how long after a teleport the next goes at the earliest: the skill is a request the client sends
+	// one at a time, 300 ms apart (Skill_SendGenericPacket 0x7BFD9D).
+	teleportGap = 300
 
 	// The up key takes a portal whose box holds the character: 20 px to either side and 50 px above and below it
 	// (PortalList_FindAt 0x602909, UserLocal_TryPortal 0x7A54B1). A touched portal's box is 50 px every way
@@ -113,10 +117,12 @@ const (
 	moveRopeJump
 	movePortal
 	moveFlashJump
+	moveTeleport
 )
 
 // moveAction is one step of a route. It starts at x on a foothold chain, or at y on rope for the rope actions; a
-// run jump runs from x and jumps at takeoff. dir is the side key, or the up or down key of a grab; a jump holds the
+// run jump runs from x and jumps at takeoff. dir is the side key, or the up or down key of a grab or a teleport (rise
+// tells which a teleport takes); a jump holds the
 // other side key for its first turn ticks in the air, which cuts it short; catch holds up in the air to catch a rope.
 // A portal action enters portal, standing under it.
 type moveAction struct {
@@ -127,6 +133,7 @@ type moveAction struct {
 	turn    int
 	rope    wz.LadderRope
 	catch   bool
+	rise    bool
 	portal  innerPortal
 }
 
@@ -263,6 +270,10 @@ type routeKey struct {
 	speed, jump int
 	flash       uint32
 	flashLevel  int
+	// teleport is the Teleport the character takes, 0 without one, at its level and how far it goes.
+	teleport      uint32
+	teleportLevel int
+	teleportRange int
 }
 
 func (c *routeCache) find(key routeKey, m *wz.Map) *routeMap {
@@ -344,6 +355,13 @@ type routeMap struct {
 	flash          uint32
 	flashLevel     int
 	flashX, flashY float64
+	// flashReach and flashTime are how far a Flash Jump taken running carries the character over level ground and
+	// how long it is in the air, 0 without the skill (flashHop).
+	flashReach, flashTime float64
+	// teleport is the Teleport the character takes from a floor, 0 without one, its level, and how far it goes.
+	teleport      uint32
+	teleportLevel int
+	teleportRange float64
 	// zmass is the map's own group, the lowest that holds footholds: its walls and ceilings stop everyone
 	// (VecCtrl_CollideFootholds 0x7F8093, set at 0x86C500).
 	zmass int16
@@ -376,6 +394,7 @@ func (g *routeMap) build(m *wz.Map) {
 		g.flash, g.flashLevel = key.flash, key.flashLevel
 		g.flashX, g.flashY = float64(350+40*(key.flashLevel/4)), float64(-250-20*(key.flashLevel/4))
 	}
+	g.teleport, g.teleportLevel, g.teleportRange = key.teleport, key.teleportLevel, float64(key.teleportRange)
 	id := key.mapID
 	if m == nil || m.Footholds == nil {
 		return
@@ -386,6 +405,7 @@ func (g *routeMap) build(m *wz.Map) {
 	}
 	g.leaps = g.flights(0)
 	g.catches = g.leaps
+	g.flashReach, g.flashTime = g.flashHop()
 	if g.swim {
 		g.catches = g.flights(-1)
 	}
@@ -469,6 +489,26 @@ func (g *routeMap) build(m *wz.Map) {
 			g.nodes = append(g.nodes, routeNode{chain: -1, rope: rope, lo: float64(rope.Y1) + float64(i)*height, hi: float64(rope.Y1) + float64(i+1)*height})
 		}
 	}
+}
+
+// flashHop plays a Flash Jump taken running, before the graph has its floors: how far it carries the character back
+// down to the height it jumped from, and in how many ms.
+func (g *routeMap) flashHop() (float64, float64) {
+	if g.flash == 0 || g.swim {
+		return 0, 0
+	}
+	w := &walker{g: g, fh: 1, limit: trialTime}
+	force, limit := g.walkPower()
+	w.vx = min(limit, math.Sqrt(2*force/shoeMass*runUp))
+	if !w.flashUp(1) {
+		return 0, 0
+	}
+	for w.y < 0 {
+		if !w.step(1, 0, false) {
+			return 0, 0
+		}
+	}
+	return w.x, float64(w.spent)
 }
 
 // flights plays every leap, with grab as the up key, before the graph has its floors: a walker jumping where nothing
@@ -850,6 +890,14 @@ func (g *routeMap) actions(n int) []moveAction {
 			}
 		}
 	}
+	// A node is a stretch of floor shorter than a teleport goes, so one from its middle each way does.
+	if g.teleport != 0 && !g.swim {
+		for _, dir := range []int{-1, 1} {
+			for _, rise := range []bool{false, true} {
+				acts = append(acts, moveAction{kind: moveTeleport, x: x, dir: dir, rise: rise})
+			}
+		}
+	}
 	for d, other := range g.chains {
 		if d == node.chain {
 			continue
@@ -1038,13 +1086,32 @@ func (g *routeMap) estimate(n int, at, tx, ty float64) float64 {
 		x = at
 		y, _ = g.surface(node.chain, at)
 	}
-	t := math.Abs(tx-x) / (ropeJumpBoost * g.speed)
+	fastest := max(ropeJumpBoost*g.speed, g.teleportRange*1000/teleportGap)
+	if g.flashTime > 0 {
+		fastest = max(fastest, g.flashReach*1000/g.flashTime)
+	}
+	t := math.Abs(tx-x) / fastest
 	if dy := ty - y; dy > 0 {
 		t = max(t, dy/fallSpeed)
 	} else {
 		t = max(t, -dy/(jumpSpeed*g.jump))
 	}
 	return t * 1000
+}
+
+// floorTime is how long, in ms, the character takes to cross d px of a floor: walking, or with Teleport or Flash Jump,
+// teleporting or jumping as far as one carries at a time and walking the rest (walker.walkTo).
+func (g *routeMap) floorTime(d float64) float64 {
+	rate := WalkSpeed * g.speed
+	reach, took := g.teleportRange, float64(teleportGap)
+	if g.teleport == 0 {
+		reach, took = g.flashReach, g.flashTime
+	}
+	if reach <= 0 || took >= reach/rate*1000 {
+		return d / rate * 1000
+	}
+	hops := math.Floor(d / reach)
+	return hops*took + (d-hops*reach)/rate*1000
 }
 
 func (g *routeMap) query(left, top, right, bottom float64) []wz.Foothold {
@@ -1067,6 +1134,25 @@ func (g *routeMap) below(x, y float64, skip int16) (wz.Foothold, float64, bool) 
 			continue
 		}
 		if y2 := float64(fh.SurfaceY(int16(x))); y2 >= y && y2 < top {
+			found, top = fh, y2
+		}
+	}
+	return found, top, found.ID != 0
+}
+
+// above is the floor whose surface at x is the nearest at or over y and under floor, a foothold that runs left to
+// right (sub_86CC50, which UserLocal_TeleportInField asks for the floor a teleport down lands on).
+func (g *routeMap) above(x, y, floor float64) (wz.Foothold, float64, bool) {
+	var found wz.Foothold
+	top := floor
+	if g.tree == nil {
+		return found, top, false
+	}
+	for _, fh := range g.query(x, floor, x, y) {
+		if fh.Wall || fh.X1 >= fh.X2 || x < float64(fh.X1) || x > float64(fh.X2) {
+			continue
+		}
+		if y2 := float64(fh.SurfaceY(int16(x))); y2 <= y && y2 > top {
 			found, top = fh, y2
 		}
 	}
@@ -1300,6 +1386,8 @@ type walker struct {
 	finalIn int
 	// held is the foothold, or the rope's id negated, the last recorded fragment has the character on.
 	held int16
+	// ready is the time spent when the next teleport may go.
+	ready int
 	// misled are the actions of the move under way that did not take the bot where their trials did, from the node
 	// it took them on; the route search leaves them out.
 	misled map[routeAttempt]bool
@@ -1618,7 +1706,11 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 			if chain >= 0 && w.leaves(chain, l.at, at) {
 				continue
 			}
-			relax(n, at, math.Abs(at-l.at)/rate*1000, nil, exposure(at).and(climb(at)))
+			walk := math.Abs(at-l.at) / rate * 1000
+			if chain >= 0 {
+				walk = w.g.floorTime(math.Abs(at - l.at))
+			}
+			relax(n, at, walk, nil, exposure(at).and(climb(at)))
 		}
 		for _, e := range w.g.edges(cur) {
 			if w.misled[routeAttempt{node: cur, act: e.act}] {
@@ -1632,6 +1724,9 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 				continue
 			}
 			walk := math.Abs(from-l.at) / rate * 1000
+			if chain >= 0 {
+				walk = w.g.floorTime(math.Abs(from - l.at))
+			}
 			hit := exposure(from).and(climb(from)).and(w.hitLoss(e.flight, spent+l.cost+walk))
 			relax(e.to, e.at, walk+e.cost, &e.act, hit)
 		}
@@ -1684,21 +1779,28 @@ func (w *walker) do(act moveAction) bool {
 		}
 	case moveFlashJump:
 		air = act.dir
-		if !w.step(act.dir, 0, true) {
+		if !w.flashUp(act.dir) {
 			return false
-		}
-		for w.fh == 0 && w.rope == 0 && w.vy < 0 {
-			if !w.step(act.dir, 0, false) {
-				return false
-			}
-		}
-		if w.fh == 0 && w.rope == 0 {
-			w.flashJump()
 		}
 	case moveJumpDown:
 		if !w.step(0, 1, true) {
 			return false
 		}
+	case moveTeleport:
+		// The character stands until the skill may go again, which the move pays for, so the next teleports at once.
+		dx, dy := act.dir, 0
+		if act.rise {
+			dx, dy = 0, act.dir
+		}
+		if !w.teleport(dx, dy) {
+			return false
+		}
+		for w.spent < w.ready {
+			if !w.step(0, 0, false) {
+				return false
+			}
+		}
+		return true
 	case moveGrab:
 		jump := false
 		if act.dir < 0 {
@@ -1852,6 +1954,33 @@ func (w *walker) walkTo(x float64) bool {
 	for math.Abs(x-w.x) > stopSlack || w.speed != 0 && w.g.footholds[w.fh].Force == 0 {
 		if w.fh == 0 {
 			return true
+		}
+		// A character with Teleport crosses the floor by it while the skill goes and x is the range away or more,
+		// walking on between, as a player holding the arrow key does; a teleport that would land on another floor is
+		// walked instead.
+		if dir := cmp.Compare(x-w.x, 0); w.g.teleport != 0 && w.spent >= w.ready && math.Abs(x-w.x) >= w.g.teleportRange {
+			if fh, _, _, ok := w.teleportLanding(dir, 0); ok && w.g.chainOf[fh.ID] == w.g.chainOf[w.fh] {
+				if !w.teleport(dir, 0) {
+					return false
+				}
+				continue
+			}
+		}
+		// A character with Flash Jump crosses it so where x is a Flash Jump away or more and one lands it back on the
+		// floor short of x; one that would land elsewhere is walked instead.
+		if dir := cmp.Compare(x-w.x, 0); w.g.flashReach > 0 && math.Abs(x-w.x) >= w.g.flashReach && w.hopsTo(dir, x) {
+			if !w.flashUp(dir) {
+				return false
+			}
+			for w.fh == 0 && w.rope == 0 {
+				if !w.step(dir, 0, false) {
+					return false
+				}
+			}
+			if w.fh == 0 {
+				return true
+			}
+			continue
 		}
 		// Each tick the bot holds toward x, lets go, or holds against its motion, whichever first keeps it from
 		// stopping past x, as a player brakes short of a ledge: judged before the push, the bot overshoots a short
@@ -2163,6 +2292,22 @@ func (w *walker) hold(rope wz.LadderRope) {
 	w.x, w.vx, w.vy, w.speed = float64(rope.X), 0, 0, 0
 }
 
+// flashUp jumps toward dir and takes the Flash Jump at the top of the jump, where nothing caught the character first.
+func (w *walker) flashUp(dir int) bool {
+	if !w.step(dir, 0, true) {
+		return false
+	}
+	for w.fh == 0 && w.rope == 0 && w.vy < 0 {
+		if !w.step(dir, 0, false) {
+			return false
+		}
+	}
+	if w.fh == 0 && w.rope == 0 {
+		w.flashJump()
+	}
+	return true
+}
+
 // flashJump takes the Flash Jump at the top of a jump (UserLocal_TryFlashJump 0x7BEBC4): the skill goes out after the
 // path so far, and the character flies on at the skill's speed the way it faces, in a move the path records as its
 // own (UserLocal_RecordMove, attribute 6).
@@ -2177,6 +2322,99 @@ func (w *walker) flashJump() {
 	}
 	w.vx, w.vy = dir*w.g.flashX, w.g.flashY
 	w.flashed = true
+}
+
+// teleport takes the character standing on a floor to where the skill's range toward the arrow key lands it
+// (teleportLanding), once the last one lets the skill go again. The skill goes out after the path so far, then the move
+// in one fragment of attribute 4 (UserLocal_RecordMove 0x7A5404).
+func (w *walker) teleport(dx, dy int) bool {
+	for w.spent < w.ready {
+		if !w.step(0, 0, false) {
+			return false
+		}
+	}
+	fh, x, y, ok := w.teleportLanding(dx, dy)
+	if !ok {
+		return false
+	}
+	if len(w.path) > 0 {
+		w.flush()
+	}
+	w.packets = append(w.packets, &request.ActiveSkill{SkillID: w.g.teleport, SkillLevel: uint8(w.g.teleportLevel)})
+	w.x, w.y, w.speed = x, y, 0
+	w.stand(fh)
+	stance := uint8(constant.StanceStandingRight)
+	if w.left {
+		stance++
+	}
+	pos := types.Point[int16]{X: int16(w.x), Y: int16(w.y)}
+	w.packets = append(w.packets, &request.MovePlayer{Position: w.start, Bounds: types.Rect[int16]{Left: min(w.start.X, pos.X), Top: min(w.start.Y, pos.Y), Right: max(w.start.X, pos.X), Bottom: max(w.start.Y, pos.Y)}, Fragments: []dto.MoveFragment{
+		&dto.TeleportMovement{BasicMovement: &dto.BasicMovement{Command: attrTeleport, Stance: stance}, Position: pos, Foothold: fh.ID},
+	}})
+	w.start = pos
+	w.ready = w.spent + teleportGap
+	return true
+}
+
+// hopsTo reports whether a Flash Jump toward dir lands the character back on the floor it runs on, short of x, where
+// the walk on stops at x: a trial of it that strikes nothing on the way.
+func (w *walker) hopsTo(dir int, x float64) bool {
+	trial := *w
+	trial.path, trial.keys, trial.packets = slices.Clone(w.path), slices.Clone(w.keys), nil
+	trial.strike, trial.final, trial.fire, trial.limit = nil, nil, nil, w.spent+trialTime
+	if !trial.flashUp(dir) {
+		return false
+	}
+	for trial.fh == 0 && trial.rope == 0 {
+		if !trial.step(dir, 0, false) {
+			return false
+		}
+	}
+	if trial.fh == 0 || w.g.chainOf[trial.fh] != w.g.chainOf[w.fh] || float64(dir)*(x-trial.x) < -stopSlack {
+		return false
+	}
+	// It lands fast: the walk on from there must still stop at x on the floor.
+	return trial.walkTo(x) && trial.fh != 0 && w.g.chainOf[trial.fh] == w.g.chainOf[w.fh]
+}
+
+// teleportLanding is the floor a teleport from where the character stands toward the arrow key lands it on, and where
+// (UserLocal_TeleportInField 0x7AD9DD): across, the floor nearest the point the range away within teleportDrop above
+// or below it; down, the lowest floor between here and the range below, else the first in the range under that; up,
+// the first floor under the point the range above, where no floor lies between it and the character (sub_86CF80).
+// False without the skill, off a floor, and where no floor takes the character.
+func (w *walker) teleportLanding(dx, dy int) (wz.Foothold, float64, float64, bool) {
+	var fh wz.Foothold
+	if w.fh == 0 || w.g.teleport == 0 {
+		return fh, 0, 0, false
+	}
+	reach := w.g.teleportRange
+	x, y := w.x+float64(dx)*reach, w.y
+	var ok bool
+	switch {
+	case dx != 0:
+		var top float64
+		if fh, top, ok = w.g.below(x, w.y-teleportDrop, 0); !ok || top > w.y+teleportDrop {
+			return fh, 0, 0, false
+		}
+		if under, low, found := w.g.below(x, w.y, 0); found && low <= w.y+teleportDrop && low-w.y < w.y-top {
+			fh, top = under, low
+		}
+		y = top
+	case dy > 0:
+		if fh, y, ok = w.g.above(x, w.y+reach, w.y); !ok || fh.ID == w.fh {
+			if fh, y, ok = w.g.below(x, w.y+reach, w.fh); !ok || y > w.y+2*reach {
+				return fh, 0, 0, false
+			}
+		}
+	default:
+		if fh, y, ok = w.g.below(x, w.y-reach, 0); !ok || y >= w.y || fh.ID == w.fh {
+			return fh, 0, 0, false
+		}
+		if _, between, found := w.g.below(x, y, fh.ID); found && between < w.y {
+			return fh, 0, 0, false
+		}
+	}
+	return fh, x, y, true
 }
 
 // footing is what holds the bot.
