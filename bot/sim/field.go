@@ -229,6 +229,9 @@ func (f *field) hit(m *mob, damage uint64) {
 // Map.RemoveMob).
 func (f *field) kill(m *mob) {
 	exp := uint64(m.model.EXP)
+	if b, ok := m.buffs[constant.MobBuffShowdown]; ok {
+		exp = exp * uint64(100+int(b.x)) / 100
+	}
 	if _, cursed := f.w.debuffs[constant.DebuffFlagCurse]; cursed {
 		exp /= 2
 	}

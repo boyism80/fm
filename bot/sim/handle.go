@@ -158,11 +158,35 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 	if info.Skill == uint32(constant.SkillChargedBlow) {
 		w.releaseCharge(len(damaged))
 	}
+	if info.Skill == uint32(constant.SkillShowdown) || info.Skill == uint32(constant.SkillShowdown4221003) {
+		w.showdown(info.Skill, damaged, data)
+	}
 	if magic {
 		w.eatMP(damaged)
 	}
 	if n, ok := comboFinishers[info.Skill]; ok {
 		w.spendOrbs(n)
+	}
+}
+
+// showdown marks the mobs an attack of Showdown damaged and left alive, each on the skill's prop (100 with none): x
+// percent more of their exp to the one who kills them and as much weapon and magic defense, for the skill's time
+// (script/lib/combat.lua apply_showdown, services/game Mob.expFor).
+func (w *World) showdown(skill uint32, damaged []*mob, data *wz.SkillLevelData) {
+	if data == nil || data.X <= 0 || data.Time <= 0 {
+		return
+	}
+	prop := data.Prop
+	if prop <= 0 {
+		prop = 100
+	}
+	for _, m := range damaged {
+		if m.hp == 0 || w.rng.IntN(100)+1 > prop {
+			continue
+		}
+		for _, flag := range []constant.MobBuffFlag{constant.MobBuffShowdown, constant.MobBuffMdef, constant.MobBuffWdef} {
+			w.here.buffMob(m, flag, int16(data.X), skill, data.Time)
+		}
 	}
 }
 
