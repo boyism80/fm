@@ -552,13 +552,14 @@ func (a attack) magic() (damageRange, bool) {
 	return d, true
 }
 
+// summon is what a physical summon hits for, as the client reckons it (0x6578BF): an explorer's by DEX over STR,
+// whatever the class, and only a Cygnus Knight's by the stats of its class.
 func (a attack) summon() damageRange {
 	p, secondary := a.stats.DEX, a.stats.STR
 	switch {
-	case a.stats.Class.Of(constant.ClassWarrior) || a.stats.Class.Of(constant.ClassDawnWarrior1),
-		a.stats.Class.Of(constant.ClassPirate) || a.stats.Class.Of(constant.ClassThunderBreaker1):
+	case a.stats.Class.Of(constant.ClassDawnWarrior1) || a.stats.Class.Of(constant.ClassThunderBreaker1):
 		p, secondary = a.stats.STR, a.stats.DEX
-	case a.stats.Class.Of(constant.ClassThief) || a.stats.Class.Of(constant.ClassNightWalker1):
+	case a.stats.Class.Of(constant.ClassNightWalker1):
 		p, secondary = a.stats.LUK, a.stats.DEX
 	}
 

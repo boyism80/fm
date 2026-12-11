@@ -10,8 +10,8 @@ type jobLine struct {
 	wears int
 	// first is the level of the first advancement.
 	first int
-	// main and second are the stats the line puts its ability points on, and calls the two its summons strike by (the
-	// server's attack.summon).
+	// main and second are the stats the line puts its ability points on, and calls the two its summons strike by: DEX
+	// over STR for every explorer (0x6578BF, the server's attack.summon).
 	main, second string
 	calls        [2]string
 	// hp and mp are how far HP and MP grow a level on average (class_lib level_up).
@@ -57,7 +57,7 @@ var jobLines = func() map[int]*jobLine {
 
 	warrior := with(beginner, func(l *jobLine) {
 		l.wears, l.standard, l.guard = 1<<0, 1, heavyGuard
-		l.calls, l.hp, l.mp = [2]string{"힘", "덱스"}, 26, 5
+		l.hp, l.mp = 26, 5
 	})
 	magician := with(beginner, func(l *jobLine) {
 		l.wears, l.standard, l.ward = 1<<1, 2, 0.3
@@ -70,11 +70,11 @@ var jobLines = func() map[int]*jobLine {
 	})
 	thief := with(marksman, func(l *jobLine) {
 		l.wears, l.standard, l.least, l.most = 1<<3, 4, 5, 95
-		l.weapons, l.main, l.second, l.calls = []int{47}, "럭", "덱스", [2]string{"럭", "덱스"}
+		l.weapons, l.main, l.second = []int{47}, "럭", "덱스"
 	})
 	pirate := with(marksman, func(l *jobLine) {
 		l.wears, l.standard, l.mp = 1<<4, 5, 20
-		l.weapons, l.main, l.second, l.calls = []int{48}, "힘", "덱스", [2]string{"힘", "덱스"}
+		l.weapons, l.main, l.second = []int{48}, "힘", "덱스"
 	})
 	brawler := with(pirate, func(l *jobLine) { l.hp = 39 })
 	return map[int]*jobLine{
