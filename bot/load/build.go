@@ -529,6 +529,10 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 				}
 				took += ends * swing
 			}
+			// A sparing attack leaves the mobs it hits 1 HP: another swing finishes them.
+			if traitOf(id).sparing {
+				took += swing
+			}
 			mp, hp := float64(d.MPCon), float64(d.HPCon)
 			if traitOf(id).amplified {
 				mp *= spellMP
