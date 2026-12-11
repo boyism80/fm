@@ -1224,7 +1224,7 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, 
 						if len(o.targets) == 0 {
 							continue
 						}
-						if r := e.rate(a, s, at, mobs, o, leaving(at)); r > rate {
+						if r := e.rate(a, s, at, mobs, o, leaving(at, o.targets)); r > rate {
 							rate, found = r, true
 							best = spotChoice{at: at, rate: r, skill: o.skill, targets: len(o.targets), walk: walk}
 						}
@@ -1236,25 +1236,37 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, 
 	return best, found
 }
 
-// leaving tells what the hits on the way back to prey's floor lose once the bot has gone to a point of another, prey being
-// where the mobs stand it strikes from where it is: the mobs it provoked go on chasing it, and hold the ropes their
-// attacks reach, wherever on their floor it comes back by then. A player kills such mobs before it leaves them, and leaves those that only touch it.
-// The way back is paid sooner or later, as the hunt goes round the floors of its ground.
-func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.Point[int16]) time.Duration {
+// leaving tells what going to a point of another floor than prey's costs on top of the way there, prey being where the
+// mobs stand the bot strikes from where it is: the way back, its time and the hits on it, when mobs the strike there
+// (struck) leaves alive stay on prey's floor. The mobs it provoked go on chasing it and hold the ropes their attacks
+// reach, wherever on their floor it comes back by then. A strike that takes every mob of that floor along needs no way
+// back: the hunt goes on from there. Counting the way down and not the climb back made a drop to pick off one mob look
+// cheap, and the climb to a floor that strikes the mobs below with those around it dear (docs/bot-history.ko.md
+// 2026-12-12).
+func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.Point[int16], struck []uint32) time.Duration {
 	m := a.wz.Maps[a.b.Map]
 	home, fire := lanes.find(m, prey), a.mobs.fire()
 	later := func(at types.Point[int16], after float64) float64 { return fire(at, after+chaseBase.Seconds()*1000) }
-	hits := make(map[*lane]time.Duration)
-	return func(to types.Point[int16]) time.Duration {
+	var left []uint32
+	if home != nil {
+		for oid, mob := range a.b.Mobs {
+			model := a.wz.Monsters[mob.MobId]
+			if model != nil && !model.Invincible && e.inZone(a, mob.Position) && !a.blocked(mobKey(oid)) && lanes.find(m, mob.Position) == home {
+				left = append(left, oid)
+			}
+		}
+	}
+	back := make(map[*lane]time.Duration)
+	return func(to types.Point[int16], struck []uint32) time.Duration {
 		floor := lanes.find(m, to)
-		if home == nil || floor == nil || floor == home {
+		if home == nil || floor == nil || floor == home || !slices.ContainsFunc(left, func(oid uint32) bool { return !slices.Contains(struck, oid) }) {
 			return 0
 		}
-		lost, ok := hits[floor]
+		lost, ok := back[floor]
 		if !ok {
 			way, _ := a.b.Way(a.wz, to, prey, later)
-			lost = way.Hits
-			hits[floor] = lost
+			lost = way.Time + way.Hits
+			back[floor] = lost
 		}
 		return lost
 	}
@@ -1483,7 +1495,7 @@ func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle
 		if !ok || way.Exposed || striking && way.Hits > 0 {
 			continue
 		}
-		if gain := l.earn - (way.Time + leaving(l.pos)).Seconds(); gain > bestGain {
+		if gain := l.earn - (way.Time + leaving(l.pos, nil)).Seconds(); gain > bestGain {
 			best, pos, bestGain, found = l.oid, l.pos, gain, true
 		}
 	}
