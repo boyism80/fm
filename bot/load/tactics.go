@@ -23,7 +23,7 @@ const (
 // an attack plays), and one in the air does not, as the character flies on as it jumped; both spend MP.
 func (e *huntExec) aim(a *BotActor) strikeChoice {
 	return func(me types.Point[int16], facing, air bool, hit map[uint32]bool, left purse) (uint32, uint8, []uint32) {
-		o := e.pick(a, me, e.walkAttacks(a), []bool{facing}, air, hit, left)
+		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, air, hit, left)
 		cost := o.took
 		if air {
 			cost -= o.hold
@@ -239,9 +239,9 @@ type exposure struct {
 	lost         bool
 }
 
-// exposure is what standing at at for stand seconds costs the bot in blows, from the mobs of its map as they stand
-// now.
-func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], stand float64) exposure {
+// exposure is what standing at at for stand seconds costs the bot in blows, from the mobs of its map as it finds them
+// there.
+func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mobs arrival, stand float64) exposure {
 	var x exposure
 	m := a.wz.Maps[a.b.Map]
 	floor := lanes.find(m, at)
@@ -250,7 +250,7 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], sta
 	}
 	for oid, mob := range a.b.Mobs {
 		if model := a.wz.Monsters[mob.MobId]; model != nil {
-			x.meet(a, s, a.mobs.floor(oid, mob.Position) == floor, model, mob.Position, at, 1, stand, e.act.HPTime, e.act.MPTime)
+			x.meet(a, s, a.mobs.floor(oid, mob.Position) == floor, model, mobs.finds(oid, mob, at), at, 1, stand, e.act.HPTime, e.act.MPTime)
 		}
 	}
 	x.end(stand, func() (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at) })

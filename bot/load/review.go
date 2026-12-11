@@ -76,7 +76,7 @@ func (e *huntExec) clear(a *BotActor, s charStats, me types.Point[int16], first,
 			if !ok {
 				continue
 			}
-			hits := e.reached(a, skill, area, me, dead)
+			hits := e.reached(a, skill, area, me, arrival{}, dead)
 			hits = hits[:min(len(hits), limit)]
 			dmgs := make([]float64, len(hits))
 			sum := 0.0

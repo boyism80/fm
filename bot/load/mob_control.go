@@ -475,12 +475,59 @@ func (c *controlled) position() types.Point[int16] {
 // before it plays, and it plays up to a flush (MovePath_ShouldFlush 0x5C7864).
 const fireAhead = offFloorLead + 500*time.Millisecond
 
-// assailant is a provoked mob free to act as a search starts: where it stands, the floor it walks along chasing the
-// character (nil for one that keeps its place), how fast, and the attacks it has the MP for.
+// pursuer is a mob chasing a character: where it stands, the floor it walks along after it (nil for one that keeps its
+// place or flies), and how fast.
+type pursuer struct {
+	pos  types.Point[int16]
+	lane *lane
+	pace float64
+}
+
+// pursuer is how the provoked mob the bot sees as mob comes on.
+func (mc *mobControl) pursuer(oid uint32, mob dto.Mob) pursuer {
+	p := pursuer{pos: mob.Position}
+	if c, ok := mc.mobs[oid]; ok {
+		p.pos = c.position()
+	}
+	model := mc.a.wz.Monsters[mob.MobId]
+	if held, _ := mc.bound(oid); !held && model != nil && model.Mobile && !model.Fly && model.Speed > -100 {
+		p.lane, p.pace = mc.floor(oid, p.pos), walkPace(model)
+	}
+	return p
+}
+
+// herd is the mobs of the map that chase the bot. One another client controls chases that client's character.
+type herd map[uint32]pursuer
+
+// herd is the mobs that chase the bot now.
+func (mc *mobControl) herd() herd {
+	h := make(herd)
+	for oid, c := range mc.mobs {
+		if mob, ok := mc.a.b.Mobs[oid]; ok && c.aggro {
+			h[oid] = mc.pursuer(oid, mob)
+		}
+	}
+	return h
+}
+
+// arrival is the mobs as the bot finds them once a walk of after gets it there: those that chase it came on along
+// their floors meanwhile. With no herd it is the mobs as they stand now.
+type arrival struct {
+	herd  herd
+	after time.Duration
+}
+
+// finds is where the bot at at finds the mob it sees as mob now.
+func (r arrival) finds(oid uint32, mob dto.Mob, at types.Point[int16]) types.Point[int16] {
+	if p, ok := r.herd[oid]; ok && p.lane != nil {
+		return p.closing(at, r.after)
+	}
+	return mob.Position
+}
+
+// assailant is a provoked mob free to act as a search starts, and the attacks it has the MP for.
 type assailant struct {
-	pos     types.Point[int16]
-	lane    *lane
-	pace    float64
+	pursuer
 	attacks []*wz.MobAttack
 }
 
@@ -489,7 +536,6 @@ type assailant struct {
 // at, after ms, from where it walked meanwhile toward at along its floor (closing), till the character gets there and
 // stands there, whichever way it faces as it turns to the one it chases.
 func (mc *mobControl) fire() bot.Fire {
-	m := mc.a.wz.Maps[mc.a.b.Map]
 	var assailants []assailant
 	for oid, mob := range mc.a.b.Mobs {
 		model := mc.a.wz.Monsters[mob.MobId]
@@ -499,16 +545,16 @@ func (mc *mobControl) fire() bot.Fire {
 		if _, silenced := mc.bound(oid); silenced {
 			continue
 		}
-		pos, mp := mob.Position, model.MaxMP
+		mp := model.MaxMP
 		if c, ok := mc.mobs[oid]; ok {
 			if !c.aggro {
 				continue
 			}
-			pos, mp = c.position(), int(c.mp)
+			mp = int(c.mp)
 		} else if !mc.provoked[oid] {
 			continue
 		}
-		t := assailant{pos: pos}
+		t := assailant{pursuer: mc.pursuer(oid, mob)}
 		for i := range model.Attacks {
 			if model.Attacks[i].MpCon <= mp {
 				t.attacks = append(t.attacks, &model.Attacks[i])
@@ -516,9 +562,6 @@ func (mc *mobControl) fire() bot.Fire {
 		}
 		if len(t.attacks) == 0 {
 			continue
-		}
-		if model.Mobile && !model.Fly && model.Speed > -100 {
-			t.lane, t.pace = lanes.find(m, pos), walkPace(model)
 		}
 		assailants = append(assailants, t)
 	}
@@ -537,7 +580,7 @@ func (mc *mobControl) fire() bot.Fire {
 }
 
 // closing is where the mob gets on walking its floor toward at for the time given.
-func (t assailant) closing(at types.Point[int16], walk time.Duration) types.Point[int16] {
+func (t pursuer) closing(at types.Point[int16], walk time.Duration) types.Point[int16] {
 	if t.lane == nil {
 		return t.pos
 	}
