@@ -15,11 +15,9 @@ local START = 600
 
 local grounds_lib = {}
 
--- What of ground g's value is left to the bot: its share of the mobs the map keeps alive among the bots there on its
--- channel (others), for a bot fills its swing only with as many again coming back from the respawn, and with fewer it
--- walks and waits; and the part of the horizon the way there leaves. The ways back to town and out again for potions
--- are in the price of the HP and MP the forecast spends (travel.drink), the same on every ground. With the share of the
--- mobs alone, what is left once the bot is there.
+-- What of ground g's value is left to the bot: the part of the horizon the way there leaves. The ways back to town and
+-- out again for potions are in the price of the HP and MP the forecast spends (travel.drink), the same on every ground,
+-- and the bots that hunt it already are in the forecast.
 local function left(s, g)
     local seconds
     if g.voyages ~= nil then
@@ -27,8 +25,7 @@ local function left(s, g)
     else
         seconds = travel.trip(s, s.map, g.map, g.town)
     end
-    local share = math.min(1, g.room / (g.others + 1) / (2 * math.max(g.targets, 1)))
-    return share, share * (1 - math.min(seconds or travel.HORIZON, travel.HORIZON) / travel.HORIZON)
+    return 1 - math.min(seconds or travel.HORIZON, travel.HORIZON) / travel.HORIZON
 end
 
 -- Grounds the bot can walk to, grounds the towns of the return scrolls it carries open, and grounds across the sea,
@@ -158,7 +155,7 @@ local function pick(s, list, exp_worth, meso_worth)
         end
         if g.exp == nil then
             forecast_ground(s, g)
-            g.share, g.left = left(s, g)
+            g.left = left(s, g)
         end
         local exp, meso = earns(g)
         local worth = exp_worth * exp + meso_worth * meso
@@ -206,7 +203,7 @@ end
 function grounds_lib.outdone(s, g)
     local rival = g.rival
     return rival ~= nil and
-        value(g, g.meso_worth) * (s.map == g.map and g.share or g.left) < value(rival, g.meso_worth) * rival.left
+        value(g, g.meso_worth) * (s.map == g.map and 1 or g.left) < value(rival, g.meso_worth) * rival.left
 end
 
 -- The ground the bot goes to, with how long its trips out there lasted when chosen: of the two it lives on, the one of
@@ -251,9 +248,9 @@ function grounds_lib.choose(s)
     memory.meso_time = worth / value(best, worth)
     forecast_ground(s, best)
     log(string.format(
-        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f room %d others %d score %.0f next %d wealth %d floor %d goal %d payer %d worth %.3f",
+        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d floor %d goal %d payer %d worth %.3f",
         best.map, best.level, best.exp, yielded(best.map), best.targets, best.mp_time, best.hp_time, best.spend,
-        best.picks * yielded(best.map), best.room, best.others, value(best, worth) * best.left,
+        best.picks * yielded(best.map), best.hunters, value(best, worth) * best.left,
         best.rival and best.rival.map or 0, s.wealth, best.floor or 0, memory.goal or 0, payer and payer.map or 0, worth))
     return best
 end

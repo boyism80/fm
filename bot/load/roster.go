@@ -54,14 +54,14 @@ func (r *roster) claim(name string, channel int, ground uint32) {
 	r.bots[name] = row
 }
 
-// crowd is how many bots of the run other than the named one chose the ground on channel: each channel keeps its own
+// crowd is how many bots of the run other than those named chose the ground on channel: each channel keeps its own
 // mobs of a map.
-func (r *roster) crowd(ground uint32, channel int, name string) int {
+func (r *roster) crowd(ground uint32, channel int, names map[string]bool) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := 0
 	for _, row := range r.bots {
-		if row.Ground == ground && row.Channel == channel && row.Name != name {
+		if row.Ground == ground && row.Channel == channel && !names[row.Name] {
 			n++
 		}
 	}

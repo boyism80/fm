@@ -163,8 +163,7 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			row.RawSetString("level", lua.LNumber(g.level))
 			row.RawSetString("hit", lua.LNumber(hit))
 			row.RawSetString("mp_hit", lua.LNumber(mpHit))
-			row.RawSetString("room", lua.LNumber(g.room))
-			row.RawSetString("others", lua.LNumber(a.roster.crowd(g.mapID, a.b.Channel(), a.b.Name)))
+			row.RawSetString("hunters", lua.LNumber(a.hunters(g.mapID)))
 			t.Append(row)
 		}
 		L.Push(t)
@@ -178,7 +177,8 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 7
 	}))
 	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
-		exp, meso := a.ceiling(uint32(L.CheckInt(1)), nil)
+		id := uint32(L.CheckInt(1))
+		exp, meso := a.ceiling(id, nil, a.hunters(id))
 		L.Push(lua.LNumber(exp))
 		L.Push(lua.LNumber(meso))
 		return 2

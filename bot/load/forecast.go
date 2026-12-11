@@ -99,15 +99,16 @@ func (a *BotActor) crowds(m *wz.Map, z zone) []*crowd {
 
 // refill is how a map brings back the mobs of its spawn points (the game's Map.TickMobSpawns): once an interval, the
 // field ticking each second, it puts out a share of the mobs it lacks, one at most from a point, and none from a point
-// whose mob died less than wait ago.
+// whose mob died less than wait ago. So many hunters strike the map down meanwhile, each on its own lap of it.
 type refill struct {
-	interval, wait, share float64
+	interval, wait, share, hunters float64
 }
 
-// refillOf is the refill of map m with the bot alone on it: a dead mob holds its point for 3.6 seconds or twice that
-// (MobSpawn.removed).
-func refillOf(m *wz.Map) refill {
-	return refill{interval: math.Max(m.MobSpawnInterval.Seconds(), 1), wait: 3.6 * 1.5 * m.MobRespawnDelayRate, share: 1 / float64(m.MobSpawnQuotaDivisor)}
+// refillOf is the refill of map m with so many hunters on it: a dead mob holds its point for 4 seconds, less 0.4 for
+// each of them and 2 at least, or twice that (MobSpawn.removed).
+func refillOf(m *wz.Map, hunters int) refill {
+	return refill{interval: math.Max(m.MobSpawnInterval.Seconds(), 1), wait: math.Max(2, 4-0.4*float64(hunters)) * 1.5 * m.MobRespawnDelayRate,
+		share: 1 / float64(m.MobSpawnQuotaDivisor), hunters: float64(hunters)}
 }
 
 // after is when n refills have come on average since a point's last mob died.
@@ -116,29 +117,46 @@ func (r refill) after(n float64) float64 { return r.wait + n*r.interval }
 // rounds is how many refills fill a point that holds two again, or, where each brings a share of what lacks, all but.
 func (r refill) rounds() float64 { return math.Ceil(2 / r.share) }
 
-// held is how many of the full mobs of a point are back on average seconds after the last of them died.
-func (r refill) held(full, seconds float64) float64 {
-	lacks := full
-	for n := (seconds - r.wait) / r.interval; n > 0; n-- {
-		lacks -= min(n, 1) * min(1, lacks*r.share)
+// held is how many of the full mobs of a point the bot finds back on average as it comes round to it once a lap of
+// the seconds given. Each other hunter struck the point down once in that time too, at any moment of it, so a mob is
+// back only where none of them came since: the chance that none did falls from one to nothing over the lap.
+func (r refill) held(full, lap float64) float64 {
+	// since is the seconds from a to b after the point was last struck down, each counted by the chance that it still
+	// was not struck again.
+	since := func(a, b float64) float64 {
+		return lap / r.hunters * (math.Pow(1-a/lap, r.hunters) - math.Pow(1-b/lap, r.hunters))
 	}
-	return full - lacks
+	found, lacks := 0.0, full
+	for from := r.wait; from < lap; from += r.interval {
+		comes := min(1, lacks*r.share)
+		found += comes * since(from, min(from+r.interval, lap)) / r.interval
+		lacks -= comes
+	}
+	return found
 }
 
-// ceiling is the most exp and meso a second forecast can find on map id, within zone z of it (all of it for nil): every
-// mob the map puts out, killed as it comes.
-func (a *BotActor) ceiling(id uint32, z zone) (exp, meso float64) {
+// hunters is how many hunt map id with the bot there, each on its own lap: the bot, and those of the run outside its
+// party that chose the ground on its channel (roster.crowd). Its mates take other pieces of the ground, or share its
+// piece by what they earn there together (BotActor.zone), and come in no other's way.
+func (a *BotActor) hunters(id uint32) int {
+	return 1 + a.roster.crowd(id, a.b.Channel(), a.mates())
+}
+
+// ceiling is the most exp and meso a second forecast can find on map id, within zone z of it (all of it for nil), for
+// one of so many hunters there: its part of every mob the map puts out, killed as it comes.
+func (a *BotActor) ceiling(id uint32, z zone, hunters int) (exp, meso float64) {
 	m := a.wz.Maps[id]
 	if m == nil {
 		return 0, 0
 	}
-	back := refillOf(m)
+	back := refillOf(m, hunters)
 	for _, c := range a.crowds(m, z) {
 		comes := min(1, c.full*back.share)
 		exp += comes * float64(c.mob.EXP)
 		meso += comes * c.meso
 	}
-	return exp / back.interval, meso / back.interval * a.ledger.share(id)
+	each := back.interval * float64(hunters)
+	return exp / each, meso / each * a.ledger.share(id)
 }
 
 // knownSeconds is how many seconds of hunting a ground what the bot knew of it before weigh as much as: what it
@@ -220,24 +238,25 @@ func (a *BotActor) mobsYielded(id uint32) float64 {
 	return yield
 }
 
-// forecast is the exp a second the bot would earn hunting map id alone, how many mobs a crowd it strikes holds on
-// average, the HP and MP it spends a second there, the meso its stars, bullets or arrows cost a second (ammoCost), and
-// the meso its kills bring a second (dropWorth), at hpTime and mpTime seconds of hunting a point of HP and of MP costs
-// it. It plays one lap of the map as a hunter does: from the floor that keeps the most exp, under a spawn point with
-// mobs left it strikes, with its best attack from its best place on that floor, the crowd it reaches there until that
-// crowd is dead, picks up their drops where they fell, then walks the route graph (ropes, jumps and floors) to the
-// nearest point with mobs left, and turns back to where it began after the crowd that leaves the lap earning most a
-// second. The walks go from spawn point to spawn point, as the place it strikes from lies on the floor beside its
-// point: they are the same at any price, so the next choice of ground finds them again (Bot.Walks). A lap finds the mobs
-// the map brought back since the last one (refill), so a short one finds few. A spread map loses its time to the walks; a
-// crowded one to nothing but the strikes. Blows land as they do on the hunt (huntExec.exposure): from each mob left
-// near the place the bot strikes from, its crowd's and the others', for as long as it stands there, and a hit throws it
-// into a flight and, where it comes down off its floor, costs the way back (Bot.Falls), so a crowd it kills in fewer
-// strikes lands fewer blows. A place where a hit throws it below every floor is none it strikes from. It promises the
-// ledger the exp a second the bot earns there with nothing priced (ledger.promises), against which its hunting there is
-// held.
+// forecast is the exp a second the bot would earn hunting map id beside those who hunt it now (hunters), how many mobs
+// a crowd it strikes holds on average, the HP and MP it spends a second there, the meso its stars, bullets or arrows
+// cost a second (ammoCost), and the meso its kills bring a second (dropWorth), at hpTime and mpTime seconds of hunting
+// a point of HP and of MP costs it. It plays one lap of the map as a hunter does: from the floor that keeps the most
+// exp, under a spawn point with mobs left it strikes, with its best attack from its best place on that floor, the crowd
+// it reaches there until that crowd is dead, picks up their drops where they fell, then walks the route graph (ropes,
+// jumps and floors) to the nearest point with mobs left, and turns back to where it began after the crowd that leaves
+// the lap earning most a second. The walks go from spawn point to spawn point, as the place it strikes from lies on the
+// floor beside its point: they are the same at any price, so the next choice of ground finds them again (Bot.Walks). A
+// lap finds the mobs the map brought back since the last one (refill), so a short one finds few. The others on the map
+// play such laps too, so the bot finds at a crowd what came back since the last of them struck it down (refill.held):
+// the more of them, the longer a lap has to be to find as much. A spread map loses its time to the walks; a crowded one
+// to nothing but the strikes. Blows land as they do on the hunt (huntExec.exposure): from each mob left near the place
+// the bot strikes from, its crowd's and the others', for as long as it stands there, and a hit throws it into a flight
+// and, where it comes down off its floor, costs the way back (Bot.Falls), so a crowd it kills in fewer strikes lands
+// fewer blows. A place where a hit throws it below every floor is none it strikes from. It promises the ledger the exp
+// a second the bot earns there with nothing priced (ledger.promises), against which its hunting there is held.
 func (a *BotActor) forecast(id uint32, hpTime, mpTime float64) lapped {
-	l := a.lap(id, hpTime, mpTime, nil)
+	l := a.lap(id, hpTime, mpTime, nil, a.hunters(id))
 	a.ledger.promises(id, l.pace*a.brain.world.rates.Exp)
 	l.income *= a.ledger.share(id)
 	return l
@@ -250,8 +269,9 @@ type lapped struct {
 	rate, pace, targets, hpUse, mpUse, ammo, income, seconds, hpPrice float64
 }
 
-// lap is the forecast of the bot's best lap of map id, within zone z of it (all of it for nil).
-func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
+// lap is the forecast of the bot's best lap of map id, within zone z of it (all of it for nil), as one of so many
+// hunters there.
+func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone, hunters int) lapped {
 	m := a.wz.Maps[id]
 	if m == nil {
 		return lapped{}
@@ -421,7 +441,7 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 		return best
 	}
 
-	back := refillOf(m)
+	back := refillOf(m, hunters)
 	// The lap begins on the floor whose points keep the most exp, at its middle point: a hunter settles where the mobs
 	// are thickest and goes farther only while that pays.
 	floors := make(map[*lane]float64)
@@ -528,14 +548,15 @@ func (a *BotActor) lap(id uint32, hpTime, mpTime float64, z zone) lapped {
 		}
 		return best
 	}
-	// The longer the lap, the fuller it finds its crowds: it is tried at each half of the intervals that fill them.
+	// The longer the lap, the fuller it finds its crowds: it is tried at each half of the intervals that fill them, as
+	// many times longer as there are hunters to come round in it.
 	var best lapped
 	for n := 0.5; n <= back.rounds(); n += 0.5 {
-		longest := back.after(n + 0.5)
+		longest := back.after(n+0.5) * back.hunters
 		if n == back.rounds() {
 			longest = math.Inf(1)
 		}
-		if l := lap(back.after(n), longest); l.rate > best.rate {
+		if l := lap(back.after(n)*back.hunters, longest); l.rate > best.rate {
 			best = l
 		}
 	}

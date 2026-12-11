@@ -32,8 +32,6 @@ type ground struct {
 	// mobs are every mob the map spawns, the bosses and the timed ones it does not hunt as well: each strikes the bot
 	// there.
 	mobs map[uint32]int
-	// room is the most mobs the map keeps alive at once (MobLimit, TickMobSpawns in the game server).
-	room int
 }
 
 // How long a warp through a portal takes, from the request to standing in the next map.
@@ -441,7 +439,6 @@ func (w *World) summarize(m *wz.Map) (ground, bool) {
 		return ground{}, false
 	}
 	g.level /= float64(g.spawns)
-	g.room = m.MobLimit
 	// A ground is there for a bot of any level: every gate is open.
 	if !w.reachable(town, len(w.bars))[m.ID] {
 		return ground{}, false

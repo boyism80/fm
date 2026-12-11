@@ -76,6 +76,19 @@ func (a *BotActor) publish() {
 	}
 }
 
+// mates are the names of the bots of the bot's party, its own among them.
+func (a *BotActor) mates() map[string]bool {
+	names := map[string]bool{a.b.Name: true}
+	if c := a.crew; c != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, m := range c.mates {
+			names[m.name] = true
+		}
+	}
+	return names
+}
+
 // mayLoot reports whether the server lets the bot pick up drop d: its own, or a party drop a mate's kill left
 // (Map.isDropOwnerInParty).
 func (a *BotActor) mayLoot(d bot.Drop) bool {
@@ -160,6 +173,7 @@ func (a *BotActor) heals(mpTime float64) (amount, seconds float64) {
 func (a *BotActor) zone(act *Action) zone {
 	c := a.crew
 	id := a.b.Map
+	hunters := a.hunters(id)
 	splits := make([][]zone, c.size)
 	ceilings := make([][]float64, c.size)
 	for k := range c.size {
@@ -168,7 +182,7 @@ func (a *BotActor) zone(act *Action) zone {
 			splits[k] = a.brain.world.pieces(id, k+1)
 		}
 		for _, z := range splits[k] {
-			exp, _ := a.ceiling(id, z)
+			exp, _ := a.ceiling(id, z, hunters)
 			ceilings[k] = append(ceilings[k], exp)
 		}
 	}
@@ -186,7 +200,7 @@ func (a *BotActor) zone(act *Action) zone {
 		laps = make([][]lapped, len(splits))
 		for k, pieces := range splits {
 			for _, z := range pieces {
-				laps[k] = append(laps[k], a.lap(id, act.HPTime, act.MPTime, z))
+				laps[k] = append(laps[k], a.lap(id, act.HPTime, act.MPTime, z, hunters))
 			}
 		}
 		amount, seconds := a.heals(act.MPTime)
