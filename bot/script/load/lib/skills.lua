@@ -5,6 +5,11 @@ local skills = {}
 skills.HEAL = 2301002
 skills.BERSERK = 1320006
 
+-- The share of a buff's time that may be left as the bot casts it again. A cast waits for the swing, the flight or the
+-- hit under way, for the buffs that end with it, and for a place where no hit throws the bot off its floor, so a bot
+-- that waits for the last moment stands without the buff: a mage whose Magic Guard is out dies of one blow.
+local RENEW = 0.1
+
 -- Buffs a player keeps up while hunting, by skill id.
 skills.BUFFS = {
     [1001003] = true, -- Iron Body
@@ -124,16 +129,21 @@ function skills.keeps(s, id)
     return true
 end
 
--- The reflex that keeps the skills of a list (BUFFS or SUMMONS) up: it casts one again as what is left of it runs out
--- in the time the cast takes, so it neither lapses nor throws away time it still had.
+-- The reflex that keeps the skills of a list (BUFFS or SUMMONS) up: it casts one again once no more than RENEW of its
+-- time is left, the one that ends first before the others.
 function skills.keep_up(list, why)
     return function(s)
+        local next_id, least = nil, nil
         for id in pairs(s.skills) do
             local sk = list[id] and skills.keeps(s, id) and skill(id) or nil
-            local cast = { kind = "cast", skill = id }
-            if sk and (s.buffs[id] or 0) <= sk.seconds and sk.refusal == "" and not blocked(cast) then
-                return cast, why
+            local left = s.buffs[id] or 0
+            if sk and left <= RENEW * sk.time + sk.seconds and (least == nil or left < least)
+                and sk.refusal == "" and not blocked({ kind = "cast", skill = id }) then
+                next_id, least = id, left
             end
+        end
+        if next_id ~= nil then
+            return { kind = "cast", skill = next_id }, why
         end
     end
 end
