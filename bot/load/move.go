@@ -128,6 +128,9 @@ func (e *moveExec) tick(a *BotActor) status {
 			break
 		}
 		e.next++
+		if e.strikes != nil {
+			pkt = e.strikes.now(pkt)
+		}
 		if err := a.b.Send(pkt); err != nil {
 			return failWith("SEND")
 		}

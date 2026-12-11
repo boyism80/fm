@@ -16,7 +16,10 @@ import (
 
 // strike is an attack the bot built, kept until it goes out: then the bot notes the mobs it hit and the push it gave.
 type strike struct {
-	skill   uint32
+	skill uint32
+	// action and from are the action the attack plays and where the character makes it.
+	action  uint8
+	from    types.Point[int16]
 	targets []uint32
 	pairs   []dto.AttackPair
 	// dealt is the damage the attack's hits rolled on its targets, past what HP they had; most is what it does on
@@ -59,7 +62,7 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 	if data != nil {
 		hits = data.Hits()
 	}
-	st := &strike{skill: skill, left: left, delay: a.actionDelay(skill, action, s), unhides: a.wz.Skills[skill] != nil && a.wz.Skills[skill].Unhides()}
+	st := &strike{skill: skill, action: action, from: me, left: left, delay: a.actionDelay(skill, action, s), unhides: a.wz.Skills[skill] != nil && a.wz.Skills[skill].Unhides()}
 	if t := a.wz.Actions[actionNames[action]]; t.Delay > 0 {
 		st.hit = st.delay * time.Duration(t.Hit) / time.Duration(t.Delay)
 	}
@@ -351,6 +354,27 @@ func (s *striker) plan(pkt bot.Outbound, st *strike, air bool) bot.Strike {
 func (s *striker) pays(pkt bot.Outbound) bool {
 	st := s.planned[pkt]
 	return st == nil || s.a.spare().pays(st.cost)
+}
+
+// now rolls planned attack pkt again as the walk sends it. The client figures an attack's damage as it makes it, on the
+// buffs the mobs and the character have then, and the server checks it on those; a walk plans its attacks before it
+// goes, and a Weapon Defense Up a mob put on since, a buff of the bot's that ran out or the Combo orbs a finisher before
+// took would have the server refuse what the plan rolled. A target gone since is left out, as the client finds none
+// there. Another packet goes as it is.
+func (s *striker) now(pkt bot.Outbound) bot.Outbound {
+	st := s.planned[pkt]
+	if st == nil {
+		return pkt
+	}
+	targets := slices.DeleteFunc(slices.Clone(st.targets), func(oid uint32) bool {
+		_, ok := s.a.b.Mobs[oid]
+		return !ok
+	})
+	fresh, rolled := s.a.attack(st.skill, st.action, st.from, st.left, targets, 0)
+	rolled.final, rolled.walk, rolled.air = st.final, st.walk, st.air
+	delete(s.planned, pkt)
+	s.planned[fresh] = rolled
+	return fresh
 }
 
 // sent notes a planned attack the walk sent; another packet it leaves alone.
