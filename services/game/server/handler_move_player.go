@@ -37,6 +37,8 @@ func (h *MovePlayer) Handle(ctx *core.ClientContext, req *request.MovePlayer) er
 			character.Place(move.Position)
 		case *dto.JumpDownMovement:
 			character.Place(move.Position)
+		case *dto.TeleportMovement:
+			character.Place(move.Position)
 		}
 		character.SetStance(frag.GetStance())
 	}
