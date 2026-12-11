@@ -339,6 +339,8 @@ func (a *BotActor) lap(id uint32, cost prices, z zone, hunters int) lapped {
 	// weighed with the one it learned whether or not one is out as it chooses.
 	s := a.stats()
 	s.partner, _ = a.given(giftPartner)
+	// Infinity is up for a part of the hunt, whether or not it is on as the bot chooses.
+	mpShare := a.mpShare()
 	// An attack finds its mobs in the same zone wherever it is made from, moved there (strikeZone.moved).
 	type attack struct {
 		skill   uint32
@@ -371,7 +373,7 @@ func (a *BotActor) lap(id uint32, cost prices, z zone, hunters int) lapped {
 	var attacks []attack
 	add := func(skill uint32) {
 		atk := attack{skill: skill, limit: a.mobCount(skill), hold: a.attackTime(skill, a.meanDelay(skill, s), a.mobCount(skill)).Seconds(),
-			mp: float64(a.mpCost(skill)), hp: float64(a.hpCost(skill)), ammo: a.ammoCost(skill)}
+			mp: float64(a.mpWant(skill)), hp: float64(a.hpCost(skill)), ammo: a.ammoCost(skill)}
 		for i, left := range []bool{false, true} {
 			atk.zones[i], atk.reaches[i] = a.meanArea(skill, s, types.Point[int16]{}, left)
 		}
@@ -381,7 +383,7 @@ func (a *BotActor) lap(id uint32, cost prices, z zone, hunters int) lapped {
 	for skill := range a.b.Skills {
 		// A skill with a cooldown is no attack a hunt keeps making, and one that costs more than the bot spends is none it
 		// makes at all.
-		if d := a.skill(skill); a.strikes(skill) && d != nil && d.Cooldown == 0 && most.pays(a.cost(skill)) {
+		if d := a.skill(skill); a.strikes(skill) && d != nil && d.Cooldown == 0 && most.pays(purse{hp: a.hpCost(skill), mp: a.mpWant(skill)}) {
 			add(skill)
 		}
 	}
@@ -480,7 +482,7 @@ func (a *BotActor) lap(id uint32, cost prices, z zone, hunters int) lapped {
 						continue
 					}
 					stand := casts * atk.hold
-					spells, spent := casts*atk.mp, casts*atk.hp
+					spent := casts * atk.hp
 					var x exposure
 					for _, o := range crowds {
 						if o.alive > 0 {
@@ -494,6 +496,8 @@ func (a *BotActor) lap(id uint32, cost prices, z zone, hunters int) lapped {
 					if x.lost {
 						continue
 					}
+					x.mp *= mpShare
+					spells := casts * atk.mp * mpShare
 					took := stand + spells*cost.mp + spent*cost.hp + x.over(cost)
 					lost := x.deaths * deathExp
 					if best.took == 0 || (exp-lost)/took > (best.exp-best.lost)/best.took {

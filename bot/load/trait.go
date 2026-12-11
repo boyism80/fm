@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
 )
 
 // trait is what the client or the game's scripts do with a skill that its WZ data does not say. What a skill is to
@@ -109,6 +110,15 @@ const (
 	// giftFree lets the character use its skills for no MP.
 	giftFree
 )
+
+// kept is the share of its time a buff is up with a character that casts it again as soon as it ends and it may, and
+// the share its casts take, each swing seconds.
+func kept(d *wz.SkillLevelData, swing float64) (uptime, cast float64) {
+	if d.Cooldown > d.Time {
+		return d.Time.Seconds() / d.Cooldown.Seconds(), swing / d.Cooldown.Seconds()
+	}
+	return max(1-swing/d.Time.Seconds(), 0), swing / d.Time.Seconds()
+}
 
 // traits are the skills that have any.
 var traits = map[constant.SkillID]*trait{

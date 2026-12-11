@@ -380,12 +380,7 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 		if sk.Passive || sk.Attack || d.Time <= 0 {
 			continue
 		}
-		// A buff the bot casts again as it ends, a swing each time, up for its time out of its cooldown.
-		uptime, cast := 1-swing/d.Time.Seconds(), swing/d.Time.Seconds()
-		if d.Cooldown > d.Time {
-			uptime, cast = d.Time.Seconds()/d.Cooldown.Seconds(), swing/d.Cooldown.Seconds()
-		}
-		uptime = max(uptime, 0)
+		uptime, cast := kept(d, swing)
 		valued := true
 		switch {
 		// A booster speeds the swings by its x; a debuff on mobs (Threaten, Disorder) lowers two stats by x and y.

@@ -1205,6 +1205,9 @@ func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs ar
 // ground promises a second, as the ledger books it (BotActor.earned).
 func (a *BotActor) prices(act *Action) prices {
 	p := prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime}
+	if a.free() {
+		p.mp = 0
+	}
 	if rate := a.ledger.promise[a.b.Map]; rate > 0 {
 		p.death += a.deathExp() / rate
 	}

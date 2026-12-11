@@ -330,9 +330,37 @@ func (a *BotActor) selfStun(skill uint32) time.Duration {
 	return 0
 }
 
-// mpCost is the MP the client takes for the skill (Skill_CheckUseCost 0x638F48): its mpCon, times the amplifier's x for
-// an amplified spell, none under Infinity, and Concentrate's percent off, rounded up.
+// mpCost is the MP the client takes now for the skill (Skill_CheckUseCost 0x638F48): its mpWant, none under Infinity,
+// and Concentrate's percent off, rounded up.
 func (a *BotActor) mpCost(skill uint32) int {
+	if a.free() {
+		return 0
+	}
+	cost := a.mpWant(skill)
+	if cut, _ := a.b.Buff(constant.BuffFlagConcentrate); cut != 0 {
+		cost = int(float64(100-int(cut))*float64(cost)*0.01 + 0.99)
+	}
+	return cost
+}
+
+// free is whether Infinity is on: neither a skill nor Magic Guard's share of a blow takes MP then.
+func (a *BotActor) free() bool {
+	infinity, _ := a.b.Buff(constant.BuffFlagInfinity)
+	return infinity != 0
+}
+
+// mpShare is the share of a hunt in which the bot spends MP: what its Infinity leaves, cast again whenever it may be.
+func (a *BotActor) mpShare() float64 {
+	d, _ := a.given(giftFree)
+	if d == nil || d.Time <= 0 {
+		return 1
+	}
+	uptime, _ := kept(d, 0)
+	return 1 - uptime
+}
+
+// mpWant is the MP a skill wants with no buff on: its mpCon, times the amplifier's x for an amplified spell.
+func (a *BotActor) mpWant(skill uint32) int {
 	d := a.skill(skill)
 	if d == nil {
 		return 0
@@ -340,12 +368,6 @@ func (a *BotActor) mpCost(skill uint32) int {
 	cost := d.MPCon
 	if amp := a.amplifier(); amp != nil && traitOf(skill).amplified {
 		cost = cost * amp.X / 100
-	}
-	if infinity, _ := a.b.Buff(constant.BuffFlagInfinity); infinity != 0 {
-		return 0
-	}
-	if cut, _ := a.b.Buff(constant.BuffFlagConcentrate); cut != 0 {
-		cost = int(float64(100-int(cut))*float64(cost)*0.01 + 0.99)
 	}
 	return cost
 }
