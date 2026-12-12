@@ -161,6 +161,8 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 	if info.Skill == uint32(constant.SkillShowdown) || info.Skill == uint32(constant.SkillShowdown4221003) {
 		w.showdown(info.Skill, damaged, data)
 	}
+	w.poisonAfter(info.Skill, data, damaged)
+	w.venomAfter(info.Skill, damaged)
 	if magic {
 		w.eatMP(damaged)
 	}
@@ -298,6 +300,7 @@ func (w *World) cast(p *request.ActiveSkill) {
 		w.stats(nil, true)
 		return
 	}
+	w.ambushAt(p.SkillID, data)
 	called, summons := w.rec.summons[p.SkillID]
 	if summons && data != nil {
 		w.call(called, data.Time)

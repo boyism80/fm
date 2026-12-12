@@ -43,6 +43,8 @@ type mobBuff struct {
 	x      int16
 	reason uint32
 	gen    int
+	// stack is how many times the venom on the mob was laid.
+	stack int
 }
 
 // mobSkills is the skills of a mob of model that the world casts, in the mob's order.

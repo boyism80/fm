@@ -91,6 +91,7 @@ func (w *World) Load(tape string, scratch *bot.Bot) error {
 	}
 	w.replaying = false
 	w.warp(w.me.Map, w.me.Spawn)
+	w.Every(dotEvery, w.tickDots)
 	w.Every(fieldTick, func() {
 		if w.here != nil {
 			w.here.refill()
