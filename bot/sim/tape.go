@@ -27,8 +27,9 @@ type tapeLine struct {
 }
 
 // recording is what a live run recorded: the packets that made the character, up to its ready notice, and what the
-// game server's scripts decide that the world takes as recorded, since it cannot run them: the buff each skill gave and
-// the summon it called, how much a level grew the HP and MP, and how many of each rechargeable item a slot held.
+// game server's scripts decide that the world takes as recorded, since it cannot run them: the buff each skill gave,
+// whether cast on the tape or on before it began, the summon it called, how much a level grew the HP and MP, and how
+// many of each rechargeable item a slot held.
 type recording struct {
 	made    []tapeLine
 	buffs   map[uint32]castBuff
@@ -96,6 +97,12 @@ func study(lines []tapeLine, scratch *bot.Bot) (*recording, error) {
 			if !ready {
 				rec.made = append(rec.made, line)
 			}
+			continue
+		}
+		// A buff of its own skill before the ready notice was on when the tape began (services/game StartTape): it is
+		// what the skill gives, and the character starts without it, as a load bot does, to cast it itself.
+		if b, ok := pkt.(*response.UpdateSelfBuff); ok && !ready && scratch.Skills[uint32(b.BuffID)] > 0 {
+			rec.buffs[uint32(b.BuffID)] = castBuff{duration: b.Duration, entries: b.Buffs}
 			continue
 		}
 		level, maxHP, maxMP := scratch.Level, scratch.MaxHP, scratch.MaxMP

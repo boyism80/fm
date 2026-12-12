@@ -115,27 +115,7 @@ func (l *CharacterListenerImpl) OnBuffAdded(ch *game.Character, buffID int32, re
 	if len(values) == 0 {
 		return
 	}
-	dtoBuffs := make([]dto.BuffEntry, 0, len(values))
-	for flag, value := range values {
-		dtoBuffs = append(dtoBuffs, dto.BuffEntry{Buff: flag, Value: value})
-	}
-
-	var selfPacket types.Packet
-	if mountID, ok := values[constant.BuffFlagMonsterRiding]; ok {
-		selfPacket = &response.UpdateSelfRidding{
-			BuffID:  buffID,
-			MountID: mountID,
-			Buffs:   dtoBuffs,
-		}
-	} else {
-		selfPacket = &response.UpdateSelfBuff{
-			BuffID:   buffID,
-			Duration: remainingDuration,
-			Buffs:    dtoBuffs,
-		}
-	}
-
-	ch.Send(selfPacket, types.SEND_POLICY_ENCRYPT)
+	ch.Send(game.SelfBuffPacket(buffID, remainingDuration, values), types.SEND_POLICY_ENCRYPT)
 	ch.Broadcast(game.RemoteBuffPacket(ch.GetID(), buffID, remainingDuration, values), nil)
 }
 

@@ -17,6 +17,18 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
+// SelfBuffPacket is the packet the character itself gets for a buff; OnBuffAdded and the hunt tape share it.
+func SelfBuffPacket(buffID int32, remaining time.Duration, values map[constant.BuffFlag]int32) types.Packet {
+	buffs := make([]dto.BuffEntry, 0, len(values))
+	for flag, value := range values {
+		buffs = append(buffs, dto.BuffEntry{Buff: flag, Value: value})
+	}
+	if mountID, ok := values[constant.BuffFlagMonsterRiding]; ok {
+		return &response.UpdateSelfRidding{BuffID: buffID, MountID: mountID, Buffs: buffs}
+	}
+	return &response.UpdateSelfBuff{BuffID: buffID, Duration: remaining, Buffs: buffs}
+}
+
 // RemoteBuffPacket is the packet other characters see for a buff; spawn sync and OnBuffAdded share it.
 func RemoteBuffPacket(characterID uint32, buffID int32, remaining time.Duration, values map[constant.BuffFlag]int32) types.Packet {
 	if mountID, ok := values[constant.BuffFlagMonsterRiding]; ok {
