@@ -36,6 +36,9 @@ type weaponKind struct {
 	// moves are the swings of one that shoots it figures apart, by action.
 	hit, swung formula
 	apt, moves map[string]formula
+	// swinging is how the client figures a hit of a weapon but a sword or dagger whose action is a swing (swingO1 to
+	// swingPF, 0x65567D), and roared a Dragon Roar's of a spear or polearm (0x655954); hit figures the rest.
+	swinging, roared *formula
 }
 
 // formula is the damage of a hit at 100 percent: part of the main stat, rolled by the mastery, and the others' whole,
@@ -76,18 +79,19 @@ var weaponKinds = func() map[int]*weaponKind {
 	crossbow := bow
 	crossbow.masteries, crossbow.expert, crossbow.ammo, crossbow.plain = []uint32{3200000}, 3220004, 2061, 2061000
 	crossbow.hit = aimed(3.6, 100)
+	swingOneHanded, swingTwoHanded, swingSpear, swingPolearm, roar := strong(4.4), strong(4.8), strong(3), strong(5), strong(4)
 	return map[int]*weaponKind{
 		30: {masteries: []uint32{1100000, 1200000}, hit: strong(4)},
-		31: {masteries: []uint32{1100001}, hit: strong(4)},
-		32: {masteries: []uint32{1200001}, hit: strong(4)},
+		31: {masteries: []uint32{1100001}, hit: strong(3.2), swinging: &swingOneHanded},
+		32: {masteries: []uint32{1200001}, hit: strong(3.2), swinging: &swingOneHanded},
 		33: {masteries: []uint32{4200000}, hit: strong(4), apt: map[string]formula{"럭": sly(3.6, 100)}},
-		37: {casts: true, hit: strong(4)},
-		38: {casts: true, hit: strong(4)},
+		37: {casts: true, hit: strong(3.2), swinging: &swingOneHanded},
+		38: {casts: true, hit: strong(3.2), swinging: &swingOneHanded},
 		40: {masteries: []uint32{1100000, 1200000}, hit: strong(4.6)},
-		41: {masteries: []uint32{1100001}, hit: strong(3.4)},
-		42: {masteries: []uint32{1200001}, hit: strong(3.4)},
-		43: {masteries: []uint32{1300000}, boost: uint32(constant.SkillBeholder), hit: strong(3)},
-		44: {masteries: []uint32{1300001}, boost: uint32(constant.SkillBeholder), hit: strong(3)},
+		41: {masteries: []uint32{1100001}, hit: strong(3.4), swinging: &swingTwoHanded},
+		42: {masteries: []uint32{1200001}, hit: strong(3.4), swinging: &swingTwoHanded},
+		43: {masteries: []uint32{1300000}, boost: uint32(constant.SkillBeholder), hit: strong(5), swinging: &swingSpear, roared: &roar},
+		44: {masteries: []uint32{1300001}, boost: uint32(constant.SkillBeholder), hit: strong(3), swinging: &swingPolearm, roared: &roar},
 		45: &bow,
 		46: &crossbow,
 		47: {masteries: []uint32{4100000}, criticals: []uint32{4100001, 14100001}, reach: 200, longer: []uint32{4000001, 14000001},

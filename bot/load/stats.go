@@ -772,7 +772,7 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 		w = min(max(w+float64(incPAD(fired)-incPAD(bullet)), 0), 5000)
 		half = fired/1000 != group
 	}
-	base := a.formula(s, skill, shot, action).figure(s, w, main)
+	base := a.formula(s, skill, shot, action, a.swinging(skill, s, roll)).figure(s, w, main)
 	if traitOf(skill).lucky {
 		base = 5 * roll(0.5*float64(s.luk), float64(s.luk)) * w / 100
 	}
@@ -811,14 +811,20 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 }
 
 // formula is how the client figures a hit of the skill with the weapon the character holds, a shot or a swing
-// (0x6548E4).
-func (a *BotActor) formula(s charStats, skill uint32, shot bool, action string) formula {
+// (0x6548E4). swing tells a melee action the client counts a swing (swinging).
+func (a *BotActor) formula(s charStats, skill uint32, shot bool, action string, swing bool) formula {
 	k := s.weapon
 	t := traitOf(skill)
 	switch {
 	case !k.shoots():
 		if f, ok := k.apt[s.line.main]; ok {
 			return f
+		}
+		if t.roar && k.roared != nil {
+			return *k.roared
+		}
+		if swing && k.swinging != nil {
+			return *k.swinging
 		}
 		return k.hit
 	case t.knockBack:
@@ -830,6 +836,23 @@ func (a *BotActor) formula(s charStats, skill uint32, shot bool, action string) 
 		return f
 	}
 	return k.swung
+}
+
+// swinging reports whether the client counts the attack's action a swing (0x65567D): the share of its actions that
+// are swingO1 to swingPF, of which the client plays one at random (attackActions), or for a Rush three times in five
+// (0x65513E), each drawn by roll; a mean counts it a swing where most are.
+func (a *BotActor) swinging(skill uint32, s charStats, roll func(lo, hi float64) float64) bool {
+	if traitOf(skill).shove == shoveRush {
+		return roll(0, 5) < 3
+	}
+	actions := a.attackActions(skill, s)
+	swings := 0
+	for _, action := range actions {
+		if action >= actionCodes["swingO1"] && action <= actionCodes["swingPF"] {
+			swings++
+		}
+	}
+	return roll(0, float64(len(actions))) < float64(swings)
 }
 
 // percent is the damage percent of the skill with data, or of the skill that raises it, 0 for one that has none.
