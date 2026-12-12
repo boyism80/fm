@@ -443,13 +443,14 @@ function renderOnline() {
           b => `<tr><td class="mono"><button class="link" data-follow="${esc(b.name)}" title="/따라가기 ${esc(b.name)} 복사">${esc(b.name)}</button></td>
 <td class="num">${b.level}</td><td class="num">${b.class}</td>
 <td>${esc(b.map_name || '-')}<span class="sub">${b.map}</span></td>
+<td class="num">${b.channel + 1}<span class="sub">ch${b.channel}</span></td>
 <td class="num mono">${b.x}, ${b.y}</td>
 <td class="num">${b.max_hp ? `${b.hp}/${b.max_hp}` : '-'}</td>
 <td class="mono">${esc(b.activity || '-')}</td>
 <td class="mono faint">${esc(b.run)}</td></tr>`,
         )
         .join('')
-    : `<tr><td colspan="8" class="empty">${bots.length ? '조건에 맞는 봇이 없습니다' : '접속 중인 봇이 없습니다 · 부하 실행이 이 Master에 알리면 여기에 나옵니다'}</td></tr>`;
+    : `<tr><td colspan="9" class="empty">${bots.length ? '조건에 맞는 봇이 없습니다' : '접속 중인 봇이 없습니다 · 부하 실행이 이 Master에 알리면 여기에 나옵니다'}</td></tr>`;
 }
 
 function show(view) {
