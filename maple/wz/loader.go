@@ -2261,6 +2261,11 @@ func loadMob(path string) (*Mob, error) {
 	for _, name := range []string{"stand", "move", "fly"} {
 		if motion := root.find(name); motion != nil && len(motion.Canvases) > 0 {
 			model.Body = GetRectFromWzNode(&motion.Canvases[0])
+			for _, v := range motion.Canvases[0].Vectors {
+				if v.Name == "origin" {
+					model.OriginX = int32(v.X)
+				}
+			}
 			break
 		}
 	}

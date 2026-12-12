@@ -1056,6 +1056,20 @@ func (b *Bot) Knock(resources *wz.Resources, vx, vy float64, last Strike, strike
 	})
 }
 
+// Slide plays the rest of the last attack's action where the character stands, with the slide the attack gives it, and
+// has it stand where the slide leaves it.
+func (b *Bot) Slide(resources *wz.Resources, last Strike) ([]Outbound, types.Point[int16], bool) {
+	return b.walk(resources, func(w *walker) bool {
+		w.act(last)
+		for len(w.slide) > 0 {
+			if !w.tick(0, 0, false) {
+				return false
+			}
+		}
+		return w.settle() || w.exited != ""
+	})
+}
+
 // Footing is what holds the character as a hit finds it.
 type Footing int
 

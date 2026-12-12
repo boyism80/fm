@@ -28,6 +28,8 @@ type strike struct {
 	left        bool
 	odds        pushOdds
 	shove       shove
+	// slide is how the client moves the character from the attack on, a tick at a time; none for most attacks.
+	slide []bot.Slip
 	// delay is how long the action holds the bot, hit when within it the attack lands.
 	delay, hit time.Duration
 	// cost is the HP and MP the client took for it.
@@ -140,6 +142,9 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 	st.final = a.rollFinal(st)
 	if kind := traitOf(skill).shove; kind != 0 && data != nil {
 		st.shove = shove{kind: kind, x: float64(me.X), front: data.LT.X, back: data.RB.X}
+		if kind == shoveRush && len(st.targets) > 0 {
+			st.slide = rushSlide(data.LT.X, left)
+		}
 	}
 	switch {
 	case magic:
@@ -152,6 +157,36 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 		return &request.RangedAttack{RangedAttackInfo: dto.RangedAttackInfo{AttackHeader: header, Slot: uint16(slot), Damages: st.pairs, Position: me}}, st
 	}
 	return &request.Attack{CloseAttackInfo: dto.CloseAttackInfo{AttackHeader: header, Damages: st.pairs, Position: me}}, st
+}
+
+// rushRest is how long after a Rush that hit the client makes no swing that shoves mobs (UserLocal_TryNormalAttack
+// 0x7A96FE).
+const rushRest = 1770 * time.Millisecond
+
+// rushSlide is the slide a Rush that hits gives the character, the way it faces (UserLocal_TryNormalAttack 0x7A95F9):
+// |lt.x|/8 a tick for 90 ms, then for 180 ms that cut to 0.8 of itself before each tick. The first part looks for a
+// floor 30 px away at the least, which facing left is all it does (UserLocal_TickSkillSlide 0x7A5DB9).
+func rushSlide(lt int32, left bool) []bot.Slip {
+	v, dir := int(lt/8), 1
+	if v < 0 {
+		v = -v
+	}
+	if left {
+		dir = -1
+	}
+	var slide []bot.Slip
+	for range 90 / bot.MoveTick {
+		reach := v
+		if dir*v < 30 {
+			reach = 30
+		}
+		slide = append(slide, bot.Slip{X: dir * v, Reach: reach})
+	}
+	for range 180 / bot.MoveTick {
+		v = int(float64(v) * 0.8)
+		slide = append(slide, bot.Slip{X: dir * v, Reach: v})
+	}
+	return slide
 }
 
 // immune reports whether the server showed mob oid immune to the kind of the hit, magic or weapon: then the hit
@@ -225,6 +260,13 @@ func (a *BotActor) swingFinal(f *finalSwing, at types.Point[int16], left, air bo
 func (a *BotActor) strikeSent(st *strike) {
 	a.metrics.add(&a.metrics.Attacks, 1)
 	a.acting = a.now.Add(st.delay)
+	a.slid, a.slide = a.now, st.slide
+	if len(st.slide) > 0 {
+		a.shoves = a.now.Add(rushRest)
+		if !st.walk {
+			a.body.slid()
+		}
+	}
 	if a.final = st.final; a.final != nil {
 		a.final.at = a.now.Add(a.final.after)
 	}
@@ -343,7 +385,7 @@ func (s *striker) plan(pkt bot.Outbound, st *strike, air bool) bot.Strike {
 		s.felled[p.OID] = s.left[p.OID] <= 0
 	}
 	s.planned[pkt] = st
-	out := bot.Strike{Packet: pkt, Action: st.delay}
+	out := bot.Strike{Packet: pkt, Action: st.delay, Slide: st.slide}
 	if st.final != nil {
 		out.Final, out.FinalAfter = s.follow(st.final), st.final.after
 	}

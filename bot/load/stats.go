@@ -223,6 +223,9 @@ func (a *BotActor) refusal(skill uint32, mp int) string {
 	if a.b.Cooling(skill, a.now) {
 		return "COOLING"
 	}
+	if traitOf(skill).shove != 0 && a.now.Before(a.shoves) {
+		return "RUSHED"
+	}
 	sk := a.wz.Skills[skill]
 	if sk == nil {
 		return ""

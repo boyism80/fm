@@ -67,11 +67,24 @@ func newKnock(a *BotActor, vx, vy float64, choose strikeChoice) *moveExec {
 	return e
 }
 
+// newSlide plays the rest of the last attack's action where the character stands, with the slide it gives.
+func newSlide(a *BotActor) *moveExec {
+	e := &moveExec{mapID: a.b.Map}
+	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
+		last, _ := e.plan(a, nil, start)
+		return a.b.Slide(a.wz, last)
+	}
+	return e
+}
+
 // plan starts the strikes of a new route that goes at start, and gives what is left then of the last attack; a walk with
 // nothing to choose from makes the Final Attack still to come alone.
 func (e *moveExec) plan(a *BotActor, choose strikeChoice, start time.Time) (bot.Strike, bot.Striker) {
 	e.strikes = a.newStriker(choose)
 	last := bot.Strike{Action: max(a.acting.Sub(start), 0)}
+	if gone := int(start.Sub(a.slid) / (bot.MoveTick * time.Millisecond)); gone < len(a.slide) {
+		last.Slide = a.slide[max(gone, 0):]
+	}
 	if f := a.following(); f != nil {
 		last.Final, last.FinalAfter = e.strikes.follow(f), max(f.at.Sub(start), 0)
 	}

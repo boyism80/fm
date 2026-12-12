@@ -124,6 +124,11 @@ func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	bd.fall = newKnock(a, vx, vy, choose)
 }
 
+// slid has the character play the slide of an attack it made standing: the client moves it on its own meanwhile.
+func (bd *body) slid() {
+	bd.fall = newSlide(bd.a)
+}
+
 // holds reports whether a mob's touch, pushing the character standing at at to the left or right, leaves it on that
 // floor.
 func (bd *body) holds(at types.Point[int16], left bool) bool {

@@ -99,12 +99,13 @@ type shove struct {
 	back  int32
 }
 
-// to is where the shove sends a mob of the width, the attacker facing right or not: past the box by the mob's width
-// and a roll under 20, 35 px further ahead or 15 px further behind.
-func (s shove) to(width float64, roll int, right bool) float64 {
-	off := float64(-s.front+35+int32(roll)) + width
+// to is where the shove sends a mob whose frame's origin is at origin, the attacker facing right or not: past the box
+// by that origin's x and a roll under 20, 35 px further ahead or 15 px further behind (UserLocal_TryNormalAttack
+// 0x7A8DEB).
+func (s shove) to(origin float64, roll int, right bool) float64 {
+	off := float64(-s.front+35+int32(roll)) + origin
 	if mobShoves[s.kind].far < 0 {
-		off = float64(-s.back-15-int32(roll)) - width
+		off = float64(-s.back-15-int32(roll)) - origin
 	}
 	if !right {
 		off = -off
@@ -277,7 +278,7 @@ func (mc *mobControl) strike(pairs []dto.AttackPair, right bool, odds pushOdds, 
 		for i, d := range p.DamagePairs {
 			at := a.now.Add(time.Duration(i) * mobHitGap)
 			if sh.kind != 0 {
-				to := sh.to(float64(c.wz.Body.Right-c.wz.Body.Left), a.rng.IntN(20), right)
+				to := sh.to(float64(c.wz.OriginX), a.rng.IntN(20), right)
 				c.hits = append(c.hits, mobHit{at: at, kind: sh.kind, right: right, to: to})
 				continue
 			}

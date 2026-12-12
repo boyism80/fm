@@ -1381,6 +1381,8 @@ type walker struct {
 	strike Striker
 	fire   Fire
 	busy   int
+	// slide is what is left of the slide of the last attack, a tick at a time.
+	slide []Slip
 	// final makes the Final Attack of the last attack, finalIn ms from now; nil where none follows it.
 	final   Striker
 	finalIn int
@@ -1411,12 +1413,20 @@ type Striker func(at types.Point[int16], left bool, flight time.Duration) (Strik
 // Strike is an attack a walk makes: its packet and the action's time. The client gives the action the arrow keys'
 // place, so the character stops on a floor and flies on in the air (VecCtrlUser_ReadInput 0x809EF5), and starts no jump
 // until the action ends (UserLocal_TryJump 0x7A3EC6). Final makes the Final Attack that follows it after FinalAfter,
-// wherever the character is by then; it is nil where none does.
+// wherever the character is by then; it is nil where none does. Slide is how the client moves the character a tick at
+// a time from the attack on, none for most attacks.
 type Strike struct {
 	Packet     Outbound
 	Action     time.Duration
 	Final      Striker
 	FinalAfter time.Duration
+	Slide      []Slip
+}
+
+// Slip is a tick of the slide an attack gives the character (UserLocal_TickSkillSlide 0x7A5D1B): it moves X along x
+// onto the nearer floor within Reach below or above, and the slide ends where there is neither.
+type Slip struct {
+	X, Reach int
 }
 
 // newWalker starts a walk at from on what the character holds there as its last move sent it: the floor on, the rope
@@ -2137,6 +2147,28 @@ func (w *walker) flight() int {
 func (w *walker) act(s Strike) {
 	w.busy = int(s.Action / time.Millisecond)
 	w.final, w.finalIn = s.Final, int(s.FinalAfter/time.Millisecond)
+	w.slide = s.Slide
+}
+
+// slip moves the character a tick of its slide: onto the nearer floor within reach below or above the new x, the one
+// below on a tie, and ends the slide where there is neither (UserLocal_TickSkillSlide 0x7A5D1B).
+func (w *walker) slip() {
+	s := w.slide[0]
+	w.slide = w.slide[1:]
+	x, reach := w.x+float64(s.X), float64(s.Reach)
+	below, by, down := w.g.below(x, w.y, 0)
+	down = down && by-w.y <= reach
+	above, ay, up := w.g.above(x, w.y, w.y-reach)
+	fh, y := below, by
+	switch {
+	case up && (!down || w.y-ay < by-w.y):
+		fh, y = above, ay
+	case !down:
+		w.slide = nil
+		return
+	}
+	w.x, w.y = x, y
+	w.fh, w.fallFrom, w.zmass = fh.ID, 0, fh.ZMass
 }
 
 func (w *walker) tick(x, y int, jump bool) bool {
@@ -2185,6 +2217,9 @@ func (w *walker) tick(x, y int, jump bool) bool {
 	}
 	if x != 0 {
 		w.left = x < 0
+	}
+	if len(w.slide) > 0 {
+		w.slip()
 	}
 	w.record(x, MoveTick-spent)
 	if w.rope == 0 && y != 0 {

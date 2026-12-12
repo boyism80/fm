@@ -89,6 +89,12 @@ type BotActor struct {
 	// acting is when the action of the last attack sent ends; the client starts no attack or jump before it, whatever
 	// order made the attack (Avatar_GetOneTimeAction 0x44364A).
 	acting time.Time
+	// slide is the slide the last attack sent gives the character from slid on (bot.Strike).
+	slid  time.Time
+	slide []bot.Slip
+	// shoves is when the swings that shove mobs may go again after a Rush that hit (UserLocal_TryNormalAttack
+	// 0x7A96FE, checked at 0x7A7A7D).
+	shoves time.Time
 	// final is the Final Attack the last attack rolled, until it goes out (following); nil for none.
 	final *finalSwing
 	// played is when the other clients finish playing the moves the bot sent. They queue a character's paths and

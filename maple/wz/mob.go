@@ -68,6 +68,9 @@ type Mob struct {
 	Fly    bool
 	Hits   []int
 	Body   types.Rect[int32]
+	// OriginX is how far the image of that frame reaches behind the mob's position: its origin's x
+	// (Mob_GetFrameOriginX 0x5A8B74).
+	OriginX int32
 }
 
 // BodyAt is the box the client hits the mob by, standing at pos: the lt/rb of its frame, drawn facing left and
