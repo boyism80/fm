@@ -22,7 +22,10 @@ const (
 // an attack plays), and one in the air holds it only for what is left of the action once it lands (flight), as the
 // character flies on as it jumped and then stands until the action ends; both spend MP. Taking the whole action off
 // one in the air had the bot shoot a weak air attack just before it landed and wait out the action there for the
-// crowd attack it would have made at once.
+// crowd attack it would have made at once. What a strike on the way earns is what it adds to the plan (huntExec.lap):
+// what it takes of the mobs the plan does not strike, and the casts it saves the plan, which strikes until the mob it
+// takes longest to kill dies. Counting what it took of the plan's mobs had the bot hit the crowd it went for one mob at
+// a time: its Crusher struck 1.78 mobs, the user's 2.17 (docs/work-2026-12-12.ko.md 12-13).
 func (e *huntExec) aim(a *BotActor) strikeChoice {
 	return func(me types.Point[int16], facing bool, flight time.Duration, hit map[uint32]bool, left purse) (uint32, bool) {
 		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, flight > 0, hit, left)
@@ -30,7 +33,7 @@ func (e *huntExec) aim(a *BotActor) strikeChoice {
 			return 0, false
 		}
 		cost := o.took - min(o.hold, flight.Seconds())
-		if o.worth+o.once < e.pace*cost {
+		if o.besides(e.lap)+o.once+o.saves(e.lap)*e.pace < e.pace*cost {
 			return 0, false
 		}
 		return o.skill, true

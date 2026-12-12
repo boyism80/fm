@@ -54,9 +54,11 @@ type huntExec struct {
 	lastKill  time.Time
 	// pace is what the bot's plan earns a second, its MP and blows priced: the spot it walks to, or the strike it last
 	// stood to make; with no such plan, a hunt just begun or a walk to the nearest mob, what the ground promises
-	// (promised). A strike on the way holds the walk for its action, so it must earn at least that: with none to beat,
-	// the bot spent a sixth of its hunt on shots that reached what its main attack did not and did next to nothing.
+	// (promised). lap is the strike the plan makes there over and over, none without a plan. A strike on the way holds
+	// the walk for its action, so it must earn at least that (aim): with none to beat, the bot spent a sixth of its hunt
+	// on shots that reached what its main attack did not and did next to nothing.
 	pace float64
+	lap  attackOption
 }
 
 func newHuntExec(a *BotActor, act *Action) *huntExec {
@@ -171,7 +173,7 @@ func (e *huntExec) tick(a *BotActor) status {
 			e.walk.cut()
 			return status{kind: running}
 		}
-		e.pace = here
+		e.aimFor(here, o)
 		if e.advance(a, me, o) {
 			return status{kind: running}
 		}
@@ -192,7 +194,7 @@ func (e *huntExec) tick(a *BotActor) status {
 			a.fail(key, "UNREACHABLE")
 			a.chase.key = ""
 		}
-		e.pace = a.promised()
+		e.aimFor(a.promised(), attackOption{})
 		here := 0.0
 		if len(o.targets) > 0 {
 			here = e.rate(a, a.stats(), me, arrival{}, o, 0)
@@ -219,7 +221,7 @@ func (e *huntExec) tick(a *BotActor) status {
 				e.walk.cut()
 				return status{kind: running}
 			}
-			e.pace = here
+			e.aimFor(here, o)
 			if leap := newLeap(a, 0, o.left != facing, e.aim(a)); leap.prepare(a) && leap.struck() {
 				a.metrics.add(&a.metrics.Leaps, 1)
 				a.chase.key = ""
@@ -604,12 +606,46 @@ type attackOption struct {
 	casts int
 	cycle float64
 	again float64
+	// wounds are what the strike does to each mob it hits.
+	wounds map[uint32]wound
+}
+
+// wound is what a strike does to one mob: the exp its damage is worth, the damage, what a cast of it takes of the mob at
+// most, and the HP the mob had.
+type wound struct {
+	exp, dealt, cast, hp float64
 }
 
 // span is the seconds the casts that kill what the option hits take: one after another, each no sooner than the
 // client lets the skill go again.
 func (o attackOption) span() float64 {
 	return o.took + float64(o.casts-1)*max(o.took, o.again)
+}
+
+// besides is the exp of what the strike takes of the mobs lap, the strike a plan makes over and over where it goes,
+// does not hit: the hunt kills them later all the same.
+func (o attackOption) besides(lap attackOption) float64 {
+	exp := 0.0
+	for oid, b := range o.wounds {
+		if _, ok := lap.wounds[oid]; !ok {
+			exp += b.exp
+		}
+	}
+	return exp
+}
+
+// saves is the seconds the strike takes off lap's casts: lap strikes until the mob it takes longest to kill dies, so
+// what the strike takes of a mob lap hits counts only as it kills that mob in fewer casts of lap.
+func (o attackOption) saves(lap attackOption) float64 {
+	before, after := 0.0, 0.0
+	for oid, b := range lap.wounds {
+		if b.cast <= 0 {
+			continue
+		}
+		before = max(before, math.Ceil(b.hp/b.cast))
+		after = max(after, math.Ceil(math.Max(b.hp-o.wounds[oid].dealt, 0)/b.cast))
+	}
+	return (before - after) * max(lap.took, lap.again)
 }
 
 // pick chooses the attack of skills the bot can use now that is worth most a second on the mobs it would hit, over the
@@ -650,6 +686,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 			}
 			took := a.attackTime(skill, delay, len(targets)).Seconds() + price
 			w, once, cycle, casts := 0.0, 0.0, 0.0, 1
+			wounds := make(map[uint32]wound)
 			for _, f := range finds {
 				hits := f.hits[:min(len(f.hits), limit)]
 				for i, oid := range hits {
@@ -659,8 +696,11 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 					exp := float64(model.EXP) / math.Max(float64(model.MaxHP), 1)
 					mark := float64(a.b.MobBuffs[oid][constant.MobBuffShowdown])
 					w += f.share * dealt * exp * (100 + mark) / 100
+					dmg := s.worth(a, a.foe(oid), skill, i, len(hits), math.Inf(1))
+					prev := wounds[oid]
+					wounds[oid] = wound{exp: prev.exp + f.share*dealt*exp*(100+mark)/100, dealt: prev.dealt + f.share*dealt, cast: max(prev.cast, dmg), hp: hp}
 					// A mob the attack takes nothing of is not killed by its casts.
-					if dmg := s.worth(a, a.foe(oid), skill, i, len(hits), math.Inf(1)); dmg > 0 {
+					if dmg > 0 {
 						cycle += f.share * hp * exp * (100 + mark) / 100
 						casts = max(casts, int(math.Ceil(hp/dmg)))
 					}
@@ -669,7 +709,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 					}
 				}
 			}
-			o := attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold, casts: casts, cycle: cycle, again: a.again(skill).Seconds()}
+			o := attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold, casts: casts, cycle: cycle, again: a.again(skill).Seconds(), wounds: wounds}
 			if best.took == 0 || (o.cycle+o.once)/o.span() > (best.cycle+best.once)/best.span() {
 				*best = o
 			}
@@ -1244,6 +1284,7 @@ type spotChoice struct {
 	skill   uint32
 	targets int
 	walk    time.Duration
+	lap     attackOption
 }
 
 // spot is the point where the bot's attacks are worth most per second, the way there and the blows there counted
@@ -1322,7 +1363,7 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, 
 						}
 						if r := e.rate(a, s, at, mobs, o, leaving(at, o.targets)); r > rate {
 							rate, found = r, true
-							best = spotChoice{at: at, rate: r, skill: o.skill, targets: len(o.targets), walk: walk}
+							best = spotChoice{at: at, rate: r, skill: o.skill, targets: len(o.targets), walk: walk, lap: o}
 						}
 					}
 				}
@@ -1370,12 +1411,17 @@ func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.P
 	}
 }
 
+// aimFor makes the plan the bot hunts by: it earns pace a second, making strike lap over and over where it goes.
+func (e *huntExec) aimFor(pace float64, lap attackOption) {
+	e.pace, e.lap = pace, lap
+}
+
 // head walks to the spot picked over striking from here at rate here, and hunts at its pace.
 func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spotChoice) {
 	a.combatLog.write(fmt.Sprintf("%s %s spot from=(%d,%d) to=(%d,%d) here=%.0f there=%.0f skill=%d targets=%d walk=%.1fs map=%d",
 		a.now.Format("15:04:05.000"), a.b.Name, me.X, me.Y, c.at.X, c.at.Y, here, c.rate, c.skill, c.targets,
 		c.walk.Seconds(), a.b.Map))
-	e.pace = c.rate
+	e.aimFor(c.rate, c.lap)
 	e.goTo(a, c.at)
 }
 
