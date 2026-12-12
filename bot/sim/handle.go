@@ -329,13 +329,28 @@ var charges = []constant.SkillID{
 	constant.SkillDivineChargeMace, constant.SkillLightningCharge, constant.SkillRadiantCharge,
 }
 
-// buffOf is the buff a cast of the skill gives: the one the recording got. A weapon charge the recording never cast
-// gives that of another charge it cast, for the time of its own level.
+// buffOf is the buff a cast of the skill gives: the stats the recording got from it, for the time of the level the
+// character has now and with the values of that level where its data gives them, as a level gained since the
+// recording raises them. A weapon charge the recording never cast gives that of another charge it cast, for the time
+// of its own level.
 func (w *World) buffOf(skill uint32) (castBuff, bool) {
-	if buff, ok := w.rec.buffs[skill]; ok {
-		return buff, true
-	}
 	data := w.levelData(skill)
+	if buff, ok := w.rec.buffs[skill]; ok {
+		if data == nil {
+			return buff, true
+		}
+		now := castBuff{duration: buff.duration, entries: slices.Clone(buff.entries)}
+		if data.Time > 0 {
+			now.duration = data.Time
+		}
+		stats := data.StatBuffs()
+		for i, e := range now.entries {
+			if v, ok := stats[e.Buff]; ok {
+				now.entries[i].Value = v
+			}
+		}
+		return now, true
+	}
 	if data == nil || !slices.Contains(charges, constant.SkillID(skill)) {
 		return castBuff{}, false
 	}
