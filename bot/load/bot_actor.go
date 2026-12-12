@@ -83,6 +83,9 @@ type BotActor struct {
 	exclusive time.Time
 	locked    bool
 	claimed   bool
+	// lines are the shares of HP and MP under which the hunt asks the brain again, as the brain last told them
+	// (brain.lua lines); 0 for none.
+	lines struct{ hp, mp float64 }
 	// drank is when the bot last used an item.
 	drank   time.Time
 	inPlace inPlace

@@ -442,6 +442,17 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *ord
 			return nil, nil, false
 		}
 	}
+	if fn := L.GetGlobal("lines"); fn != lua.LNil {
+		if err := L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, s); err != nil {
+			a.note("brain: " + err.Error())
+			return nil, nil, false
+		}
+		t, _ := L.Get(-1).(*lua.LTable)
+		L.Pop(1)
+		if t != nil {
+			a.lines.hp, a.lines.mp = float64(lua.LVAsNumber(t.RawGetString("hp"))), float64(lua.LVAsNumber(t.RawGetString("mp")))
+		}
+	}
 	root, ok := L.GetGlobal("tree").(*lua.LTable)
 	if !ok {
 		a.note("brain: no activity tree")

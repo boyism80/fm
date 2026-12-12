@@ -4,6 +4,7 @@
 -- scroll_town, item, skill, zone, spot, return_map, blocked, log) come from Go. The tree is documented in
 -- docs/bot-brain.ko.md.
 
+local bag = require("lib.bag")
 local memory = require("lib.memory")
 local travel = require("lib.travel")
 local hunt = require("node.hunt")
@@ -15,6 +16,11 @@ function observe(s)
     memory.observe(s)
     hunt.observe(s)
     travel.observe(s)
+end
+
+-- The drink lines Go's hunt asks the brain again below (bag.lines), told with every decision.
+function lines(s)
+    return bag.lines(s)
 end
 
 -- The rules Go's executors ask as they run an order: a travel order asks `go` for each step.

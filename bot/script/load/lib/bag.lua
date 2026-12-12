@@ -217,12 +217,18 @@ function bag.fires(s, id)
     return s.ammo ~= nil and math.floor(id / s.ammo.of) == s.ammo.kind
 end
 
--- What Go's hunt asks the brain again below: the drink lines of HP and, while the bot has a drink of it, of MP, and what
--- sends the bot back to town.
-function bag.limits(s)
+-- The drink lines Go's hunt asks the brain again below, as shares: of HP, and of MP while the bot has a drink of it.
+-- They move with what a blow takes (bag.band), so every decision tells them anew.
+function bag.lines(s)
     return {
         hp = bag.band(s, "hp").low,
         mp = bag.drinks(s, "mp") > 0 and bag.band(s, "mp").low or nil,
+    }
+end
+
+-- What sends the bot back to town from Go's hunt.
+function bag.limits(s)
+    return {
         projectiles = bag.needs_projectiles(s) and SHOTS or nil,
         free_slots = SLOTS,
     }

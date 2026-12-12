@@ -99,10 +99,10 @@ func (e *huntExec) tick(a *BotActor) status {
 			return st
 		}
 	}
-	// HP or MP falling under its ratio asks the brain again while the hunt goes on, in a spell's action too, as the
-	// client drinks whatever the character does (Action.anytime).
+	// HP or MP falling under the line the brain last told (lines) asks it again while the hunt goes on, in a spell's
+	// action too, as the client drinks whatever the character does (Action.anytime).
 	b := a.b
-	low := b.MaxHP > 0 && float64(b.HP)/float64(b.MaxHP) < e.act.Until["hp"] || b.MaxMP > 0 && float64(b.MP)/float64(b.MaxMP) < e.act.Until["mp"]
+	low := b.MaxHP > 0 && float64(b.HP)/float64(b.MaxHP) < a.lines.hp || b.MaxMP > 0 && float64(b.MP)/float64(b.MaxMP) < a.lines.mp
 	if low && !e.low {
 		a.event("low")
 	}
