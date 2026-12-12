@@ -1178,7 +1178,8 @@ func (e *huntExec) nearest(a *BotActor, me types.Point[int16]) (uint32, types.Po
 	bestCost, found := math.MaxFloat64, false
 	for oid, mob := range a.b.Mobs {
 		model := a.wz.Monsters[mob.MobId]
-		if model == nil || model.Invincible || !e.inZone(a, mob.Position) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
+		// A mob that gives no exp is worth no strike (pick), so the bot that went to it would stand by it striking none.
+		if model == nil || model.Invincible || model.EXP == 0 || !e.inZone(a, mob.Position) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
 			continue
 		}
 		cost := math.Abs(float64(mob.Position.X-me.X)) + 3*math.Abs(float64(mob.Position.Y-me.Y))
