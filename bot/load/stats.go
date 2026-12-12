@@ -88,6 +88,13 @@ func (a *BotActor) measure() charStats {
 			s.pad += int(c.ScrollIncPAD)
 		}
 	}
+	// Maple Warrior raises the stats the character has of its own, not those its equipment gives.
+	if v, ok := b.Buff(constant.BuffFlagMapleWarrior); ok {
+		s.str += int(b.Str) * int(v) / 100
+		s.dex += int(b.Dex) * int(v) / 100
+		s.intl += int(b.Int) * int(v) / 100
+		s.luk += int(b.Luk) * int(v) / 100
+	}
 	s.mad += s.intl
 	s.acc += int(s.line.accDex*float64(s.dex) + s.line.accLuk*float64(s.luk))
 	s.eva += s.line.dodge(s.dex, s.luk)
