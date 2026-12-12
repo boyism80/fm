@@ -195,14 +195,15 @@ func (a *BotActor) bookDrop(pkt any) {
 	}
 }
 
-// pastime is what the bot spent the time from `at` on: in a hunt, the action of an attack, in the flight of a hit too
-// (body.knocked); a fall to its floor or a hit's flight; in a hunt, a walk the other clients still play, or neither; a
-// buff; anything else is away from the hunt. A drink takes none of it (Action.anytime).
+// pastime is what the bot spent the time from `at` on: in a hunt, the action of an attack or a keydown attack held
+// between its shots, in the flight of a hit too (body.knocked); a fall to its floor or a hit's flight; in a hunt, a
+// walk the other clients still play, or neither; a buff; anything else is away from the hunt. A drink takes none of it
+// (Action.anytime).
 func (a *BotActor) pastime(at time.Time) string {
 	r := a.orders.running
 	hunting := r != nil && r.act.Kind == "hunt"
 	switch {
-	case hunting && at.Before(a.acting):
+	case hunting && (at.Before(a.acting) || a.held != nil):
 		return "attack"
 	case a.body.falling():
 		return "fall"
