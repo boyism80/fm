@@ -195,8 +195,13 @@ func (w *World) showdown(skill uint32, damaged []*mob, data *wz.SkillLevelData) 
 // damaged takes the damage the bot reports, the bot's own client working out how much a hit does, as the server's
 // on_damaged hook does (services/game script/character/hook.lua): Divine Body takes none of it; Magic Guard takes its
 // share and the attack's MP burn from MP, and all of the MP it has when that is less; a deadly attack leaves 1 HP and
-// 1 MP; else the attack burns its MP and the rest comes off HP.
+// 1 MP; else the attack burns its MP and the rest comes off HP. A character recorded invincible (recording.invincible)
+// takes nothing, and the server answers with no stats.
 func (w *World) damaged(p *request.Damaged) {
+	if w.rec.invincible {
+		w.stats(map[constant.Stat]int32{}, true)
+		return
+	}
 	if p.Damage <= 0 || w.me.HP == 0 {
 		return
 	}

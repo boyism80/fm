@@ -498,8 +498,12 @@ func (s charStats) hardestHit(a *BotActor, mob *wz.Mob) (hp, mp float64) {
 	return a.guarded(d)
 }
 
-// guarded is what a blow of d damage takes of the character's HP, and of its MP where it has Magic Guard.
+// guarded is what a blow of d damage takes of the character's HP, and of its MP where it has Magic Guard: nothing of
+// a character the server keeps invincible (body.unhurt).
 func (a *BotActor) guarded(d float64) (hp, mp float64) {
+	if a.body.unhurt {
+		return 0, 0
+	}
 	for _, id := range []constant.SkillID{constant.SkillMagicGuard, constant.SkillMagicGuardCygnus} {
 		if data := a.skill(uint32(id)); data != nil {
 			mp = math.Floor(d * float64(data.X) / 100)

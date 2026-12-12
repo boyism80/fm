@@ -34,6 +34,10 @@ type body struct {
 	blows      []blow
 	braced     []braced
 	invincible time.Time
+	// struck tells a hit reported that the server has not answered; unhurt, that it answered the last one with no
+	// stats, as it does for a character it keeps invincible (services/game Character.invincible), which a hit takes
+	// nothing of (guarded).
+	struck, unhurt bool
 	// hp is the HP the server last gave the character.
 	hp        uint16
 	hpRegenAt time.Time
@@ -171,7 +175,11 @@ func (bd *body) receive(pkt any) {
 			bd.struckBy(p.OID, at, bd.a.now.Add(time.Duration(at.AttackAfter)*time.Millisecond))
 		}
 	case *response.UpdateStats:
-		if _, ok := p.Stats[constant.StatHP]; !ok {
+		_, hurt := p.Stats[constant.StatHP]
+		if bd.struck && (hurt || len(p.Stats) == 0) {
+			bd.struck, bd.unhurt = false, !hurt
+		}
+		if !hurt {
 			return
 		}
 		// The brain answers a hit once the server took it off: what the bot reported may not have landed, and the HP
@@ -245,6 +253,7 @@ func (bd *body) collide(oid uint32, me types.Point[int16], damage int) {
 		return
 	}
 	bd.invincible = a.now.Add(invincibleAfterHit)
+	bd.struck = true
 	var dir uint8
 	if me.X < mob.Position.X {
 		dir = 1
@@ -295,6 +304,7 @@ func (bd *body) land() {
 func (bd *body) strike(bl blow, pos, me types.Point[int16]) {
 	a := bd.a
 	bd.invincible = a.now.Add(invincibleAfterHit)
+	bd.struck = true
 	var dir uint8
 	if me.X < pos.X {
 		dir = 1
