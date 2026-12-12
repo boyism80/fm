@@ -418,7 +418,9 @@ func (mc *mobControl) bound(oid uint32) (held, silenced bool) {
 }
 
 // act starts what a chasing mob does instead of moving while it is free: the skill the server granted, or else an
-// attack whose range covers the bot, picked at random among those it has the MP for (Mob_Update 0x5AB641).
+// attack whose range covers the bot, picked at random among those it has the MP for (Mob_Update 0x5AB641). No attack
+// starts on a bot that climbs a rope or ladder (Mob_CanUseSkill 0x5AE3FD): the user's recording started 264 attacks,
+// none of them while the user held a rope.
 func (mc *mobControl) act(c *controlled, me types.Point[int16]) bool {
 	a := mc.a
 	if !c.aggro || a.now.Before(c.busy) {
@@ -434,6 +436,9 @@ func (mc *mobControl) act(c *controlled, me types.Point[int16]) bool {
 			mc.perform(c, constant.MobSkillCastActionMin+slot.Action, skill, level, slot.Duration)
 			return true
 		}
+		return false
+	}
+	if a.b.OnRope() {
 		return false
 	}
 	var picks []*wz.MobAttack
