@@ -209,13 +209,18 @@ func (b *Bot) Send(pkt Outbound) error {
 	if err := b.conn.Send(pkt); err != nil {
 		return err
 	}
-	// The server places the character where the absolute fragments of its last move leave it.
 	if move, ok := pkt.(*request.MovePlayer); ok {
-		pos, stance, fh := MoveEnd(move.Position, b.Stance, b.Foothold, move.Fragments)
-		b.Moved, b.Stance, b.Foothold = &pos, stance, fh
-		b.Stood, b.Pace, b.Rising = stoodOn(b.Stood, move.Fragments), paceOf(move.Fragments), risesOn(move)
+		b.Place(move)
 	}
 	return nil
+}
+
+// Place puts the character where the server places it after the move: where the absolute fragments of the move leave
+// it.
+func (b *Bot) Place(move *request.MovePlayer) {
+	pos, stance, fh := MoveEnd(move.Position, b.Stance, b.Foothold, move.Fragments)
+	b.Moved, b.Stance, b.Foothold = &pos, stance, fh
+	b.Stood, b.Pace, b.Rising = stoodOn(b.Stood, move.Fragments), paceOf(move.Fragments), risesOn(move)
 }
 
 // Attach connects the bot to a server run in its own process, at that server's clock, in place of logging in.

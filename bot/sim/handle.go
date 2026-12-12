@@ -23,7 +23,7 @@ func (w *World) handle(pkt bot.Outbound) {
 	}
 	switch p := pkt.(type) {
 	case *request.MovePlayer:
-		// The bot places itself where its move ends (Bot.Send), and the world needs no place of its own for it.
+		w.me.Place(p)
 	case *request.MoveMob:
 		w.moveMob(p)
 	case *request.Attack:
