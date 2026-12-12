@@ -192,7 +192,21 @@ func (g *gauntlet) pass(fire Fire, p types.Point[int16], after, ms float64, c kn
 	if !c.lost && c.loss == 0 {
 		return
 	}
-	strikes := fire(p, after) * ms
+	rate, _ := fire(p, after)
+	g.add(rate*ms, c)
+}
+
+// grab adds the strikes on their way to p when the character takes hold of a rope there, where the push of a hit costs
+// it c: no mob starts an attack on a character that holds a rope, so only those started before it took hold land.
+func (g *gauntlet) grab(fire Fire, p types.Point[int16], after float64, c knockCost) {
+	if !c.lost && c.loss == 0 {
+		return
+	}
+	_, aloft := fire(p, after)
+	g.add(aloft, c)
+}
+
+func (g *gauntlet) add(strikes float64, c knockCost) {
 	if strikes == 0 {
 		return
 	}
@@ -1401,10 +1415,11 @@ type routeAttempt struct {
 	act  moveAction
 }
 
-// Fire is how many times a ms the mobs strike the character at a point it gets to after ms from now: a mob walks on
-// meanwhile. A strike throws the character off a rope, and off a floor where the push carries it past its end, and the
-// route search prices the way back (gauntlet).
-type Fire func(at types.Point[int16], after float64) float64
+// Fire is how many times a ms the mobs strike the character at a point it gets to after ms from now, and how many of
+// their strikes are on their way there then: a mob walks on meanwhile. A strike throws the character off a rope, and off
+// a floor where the push carries it past its end, and the route search prices the way back (gauntlet). No mob starts an
+// attack on a character that holds a rope, so a climb meets only the strikes on their way where it takes hold.
+type Fire func(at types.Point[int16], after float64) (rate, aloft float64)
 
 // Striker decides at a tick of a planned walk whether the character attacks from where it stands then, facing the
 // way it faces, on a floor or in the air: flight is how long it flies on before it lands, 0 on a floor.
@@ -1641,23 +1656,6 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 	done := make(map[int]bool)
 	// Where the walk has come to when it searches, a mob has walked on for the time spent so far as well.
 	spent := float64(w.spent)
-	// fired caches what the fire on a rope costs by the tenth of a second the route gets there.
-	type firedKey struct{ n, at int }
-	fired := make(map[firedKey]knockCost)
-
-	ropeFire := func(n int, after float64) knockCost {
-		node := w.g.nodes[n]
-		if w.fire == nil || node.chain >= 0 {
-			return knockCost{}
-		}
-		key := firedKey{n: n, at: int((spent + after) / 100)}
-		hit, ok := fired[key]
-		if !ok {
-			hit = w.climbExposure(node.rope.X, node.lo, node.hi, float64(key.at*100))
-			fired[key] = hit
-		}
-		return hit
-	}
 	for {
 		if len(open) == 0 {
 			return labels, false
@@ -1681,7 +1679,9 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 			rate = climbRate
 		}
 		relax := func(to int, at, cost float64, act *moveAction, hit knockCost) {
-			hit = hit.and(ropeFire(to, l.cost+cost))
+			if node := w.g.nodes[to]; node.chain < 0 && (w.g.nodes[cur].chain >= 0 || w.g.nodes[cur].rope.ID != node.rope.ID) {
+				hit = hit.and(w.grabExposure(node.rope.X, at, spent+l.cost+cost))
+			}
 			next := &routeLabel{cost: l.cost + cost + hit.loss, hits: l.hits + hit.loss, at: at, exposed: l.exposed || hit.lost, prev: l}
 			old, seen := labels[to]
 			if done[to] || seen && !next.beats(old, next.cost, old.cost) {
@@ -1697,19 +1697,13 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 		}
 		// A walk on a floor past a point where a mob would strike the character off it costs the time the hit loses,
 		// but the bot gets away from where it stands, however it stands there, at no cost: where the walk begins, not
-		// where an action of it got to. On a rope any hit throws it off.
+		// where an action of it got to.
 		chain := w.g.nodes[cur].chain
 		exposure := func(x float64) knockCost {
 			if chain < 0 || cur == start && spent == 0 {
 				return knockCost{}
 			}
 			return w.exposure(chain, l.at, x, spent+l.cost)
-		}
-		climb := func(y float64) knockCost {
-			if chain >= 0 || cur != start {
-				return knockCost{}
-			}
-			return w.climbExposure(w.g.nodes[cur].rope.X, l.at, y, spent)
 		}
 		for _, n := range w.g.siblings(cur) {
 			at := min(max(l.at, w.g.nodes[n].lo), w.g.nodes[n].hi)
@@ -1720,7 +1714,7 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 			if chain >= 0 {
 				walk = w.g.floorTime(math.Abs(at - l.at))
 			}
-			relax(n, at, walk, nil, exposure(at).and(climb(at)))
+			relax(n, at, walk, nil, exposure(at))
 		}
 		for _, e := range w.g.edges(cur) {
 			if w.misled[routeAttempt{node: cur, act: e.act}] {
@@ -1737,7 +1731,7 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 			if chain >= 0 {
 				walk = w.g.floorTime(math.Abs(from - l.at))
 			}
-			hit := exposure(from).and(climb(from)).and(w.hitLoss(e.flight, spent+l.cost+walk))
+			hit := exposure(from).and(w.hitLoss(e.flight, spent+l.cost+walk))
 			relax(e.to, e.at, walk+e.cost, &e.act, hit)
 		}
 	}
@@ -1929,18 +1923,15 @@ func (w *walker) exposure(chain int, x1, x2, after float64) knockCost {
 	return hits.cost()
 }
 
-// climbExposure is the same for a climb of the rope at x between y1 and y2, where any hit throws the character off the
-// rope.
-func (w *walker) climbExposure(x int16, y1, y2, after float64) knockCost {
+// grabExposure is what taking hold of the rope at x at height y after ms from now costs: any hit throws the character
+// off the rope.
+func (w *walker) grabExposure(x int16, y, after float64) knockCost {
 	if w.fire == nil {
 		return knockCost{}
 	}
 	var hits gauntlet
-	const step = climbStep * 4
-	for y := min(y1, y2); y <= max(y1, y2); y += step {
-		p := types.Point[int16]{X: x, Y: int16(y)}
-		hits.pass(w.fire, p, after, step/climbRate*1000, w.g.fall(p))
-	}
+	p := types.Point[int16]{X: x, Y: int16(y)}
+	hits.grab(w.fire, p, after, w.g.fall(p))
 	return hits.cost()
 }
 

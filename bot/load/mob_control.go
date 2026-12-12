@@ -575,22 +575,23 @@ func (mc *mobControl) fire() bot.Fire {
 		}
 		assailants = append(assailants, t)
 	}
-	return func(at types.Point[int16], after float64) float64 {
+	return func(at types.Point[int16], after float64) (float64, float64) {
 		walk := fireAhead + time.Duration(after*float64(time.Millisecond))
-		rate := 0.0
+		rate, aloft := 0.0, 0.0
 		for _, t := range assailants {
 			pos := t.closing(at, walk)
-			picks, motion := 0, 0
+			picks, motion, lead := 0, 0, 0
 			for _, attack := range t.attacks {
 				if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
-					picks, motion = picks+1, motion+max(attack.Duration, mobMotion)
+					picks, motion, lead = picks+1, motion+max(attack.Duration, mobMotion), lead+attack.AttackAfter
 				}
 			}
 			if picks > 0 {
 				rate += float64(picks) / float64(motion)
+				aloft += float64(lead) / float64(motion)
 			}
 		}
-		return rate
+		return rate, aloft
 	}
 }
 

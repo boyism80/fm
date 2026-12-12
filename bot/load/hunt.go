@@ -1342,7 +1342,9 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, 
 func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.Point[int16], struck []uint32) time.Duration {
 	m := a.wz.Maps[a.b.Map]
 	home, fire := lanes.find(m, prey), a.mobs.fire()
-	later := func(at types.Point[int16], after float64) float64 { return fire(at, after+chaseBase.Seconds()*1000) }
+	later := func(at types.Point[int16], after float64) (float64, float64) {
+		return fire(at, after+chaseBase.Seconds()*1000)
+	}
 	var left []uint32
 	if home != nil {
 		for oid, mob := range a.b.Mobs {

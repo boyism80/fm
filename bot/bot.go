@@ -1243,9 +1243,9 @@ func (b *Bot) Exposed(resources *wz.Resources, move *request.MovePlayer, fire Fi
 			if c := w.exposure(graph.chainOf[f.Foothold], float64(from.X), float64(to.X), 0); c.lost || c.loss > 0 {
 				return true
 			}
-		case f.Foothold < 0:
+		case f.Foothold < 0 && f.Foothold != on:
 			// A climb holds the rope as the negative of its id.
-			if c := w.climbExposure(graph.findRopeByID(-f.Foothold).X, float64(from.Y), float64(to.Y), 0); c.lost || c.loss > 0 {
+			if c := w.grabExposure(graph.findRopeByID(-f.Foothold).X, float64(to.Y), 0); c.lost || c.loss > 0 {
 				return true
 			}
 		}
