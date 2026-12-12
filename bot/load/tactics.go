@@ -404,3 +404,225 @@ func (e *huntExec) teleport(a *BotActor) uint32 {
 	}
 	return 0
 }
+
+// rush makes the gathering swing (gather) where it is worth more a second than the strike here, here, and than every
+// spot the bot may walk to.
+func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], here float64, walking bool, plans [2]plan) (status, bool) {
+	g, rate := e.gather(a, me, plans)
+	if rate <= here {
+		return status{}, false
+	}
+	if c, ok := e.spot(a, me, prey, rate, nil); ok {
+		e.head(a, me, rate, c)
+		return status{kind: running}, true
+	}
+	if walking {
+		e.walk.cut()
+		return status{kind: running}, true
+	}
+	e.pace = rate
+	return e.swing(a, me, g.skill, g.targets), true
+}
+
+// await walks or stands for the mobs that come on (bide) where that is worth more a second than the strike here,
+// here, and than every spot the bot may walk to.
+func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], here float64, walking bool, plans [2]plan) (status, bool) {
+	p := plans[0]
+	if plans[1].rate > p.rate {
+		p = plans[1]
+	}
+	near := absDiff(p.to.X, me.X) < 6
+	if p.rate <= here || near && p.after == 0 {
+		return status{}, false
+	}
+	if c, ok := e.spot(a, me, prey, p.rate, nil); ok {
+		e.head(a, me, p.rate, c)
+		return status{kind: running}, true
+	}
+	switch {
+	case !near:
+		e.walkTo(a, p.to)
+	case walking:
+		e.walk.cut()
+	}
+	return status{kind: running}, true
+}
+
+// plan is a walk along the floor to the point to and a wait, after in all, before the strikes that kill what they
+// hit there, and what that is worth a second (onward).
+type plan struct {
+	to    types.Point[int16]
+	after time.Duration
+	rate  float64
+}
+
+// bide is the walk along its floor and the wait for the mobs that chase the bot (onward) it gains most by, to the left
+// and to the right. A player steps up to the mobs that come on, or stands for them, rather than striking the one
+// already in reach and then the next: this is also what the strikes after a gathering swing are weighed by (gather),
+// which the bot did not follow when it struck what stood in front at once.
+func (e *huntExec) bide(a *BotActor, me types.Point[int16]) [2]plan {
+	var plans [2]plan
+	floor := lanes.find(a.wz.Maps[a.b.Map], me)
+	if a.b.Foothold <= 0 || floor == nil {
+		return plans
+	}
+	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
+	if !ok {
+		return plans
+	}
+	s := a.stats()
+	herd := a.mobs.herd()
+	for i, dir := range []int16{-1, 1} {
+		plans[i] = e.onward(a, s, me, floor, travel, herd, dir, bideSteps, a.spare(), 0, nil)
+	}
+	return plans
+}
+
+// gathers are the waits for the mobs that chase the bot to come on that it weighs, gatherSteps the walks on the way a
+// gathering swing went after it, and bideSteps those from where it stands, as far as such a swing and a walk after it
+// take the character.
+var (
+	gathers     = []time.Duration{0, 450 * time.Millisecond, 900 * time.Millisecond}
+	gatherSteps = []int16{0, 40, 80, 120}
+	bideSteps   = []int16{0, 40, 80, 120, 160, 200, 240}
+)
+
+// gather is the swing that shoves the mobs it hits along (a Rush) the bot gains most by now, and what it is worth a
+// second: what its hits take of the mobs it leaves out, and the casts that kill those it puts together, from where the
+// swing leaves the character, after a walk of gatherSteps on and a wait of gathers for them to come on. A player
+// rushes the mobs that stand apart into one point and strikes them all there; weighed by its one swing, the Rush lost
+// to any strike and the bot hunted them one by one (docs/bot-brain.ko.md 17). The swing counts only for what the
+// gathering gives: it goes where it beats the same walks and waits from here without it, as far as the swing takes
+// the character on. Against the strike here alone, a Rush on one mob won by the walk and the wait it came with, and
+// the strike after it found no more (docs/work-2026-12-12.ko.md 23:55). Without a crowd attack the casts there are
+// worth no more than those here, so it rushes nothing.
+func (e *huntExec) gather(a *BotActor, me types.Point[int16], plans [2]plan) (attackOption, float64) {
+	var best attackOption
+	rate := 0.0
+	m := a.wz.Maps[a.b.Map]
+	floor := lanes.find(m, me)
+	if a.b.Foothold <= 0 || floor == nil {
+		return best, 0
+	}
+	s := a.stats()
+	spare := a.spare()
+	for _, skill := range a.attacks() {
+		kind, d := traitOf(skill).shove, a.skill(skill)
+		if kind == 0 || d == nil || !a.swings(skill, spare, false) {
+			continue
+		}
+		for _, left := range []bool{false, true} {
+			o := e.pick(a, me, arrival{}, []uint32{skill}, []bool{left}, false, nil, spare)
+			if len(o.targets) == 0 {
+				continue
+			}
+			sh := shove{kind: kind, x: float64(me.X), front: d.LT.X, back: d.RB.X}
+			herd := a.mobs.herd()
+			for _, oid := range o.targets {
+				c, ok := a.mobs.mobs[oid]
+				if !ok {
+					continue
+				}
+				p := a.mobs.pursuer(oid, a.b.Mobs[oid])
+				on := p.lane
+				if on == nil {
+					on = lanes.find(m, p.pos)
+				}
+				if on == nil {
+					continue
+				}
+				x := min(max(sh.to(float64(c.wz.OriginX), 9, !left), on.left), on.right)
+				_, y := on.at(x)
+				p.pos = types.Point[int16]{X: int16(x), Y: int16(y)}
+				herd[oid] = p
+			}
+			at := me
+			if kind == shoveRush {
+				x := float64(me.X)
+				for _, slip := range rushSlide(d.LT.X, left) {
+					x += float64(slip.X)
+				}
+				x = min(max(x, floor.left), floor.right)
+				_, y := floor.at(x)
+				at = types.Point[int16]{X: int16(x), Y: int16(y)}
+			}
+			dir := int16(1)
+			if left {
+				dir = -1
+			}
+			spent := purse{hp: spare.hp - a.hpCost(skill), mp: spare.mp - a.mpCost(skill)}
+			struck := func(next []uint32) float64 {
+				exp := 0.0
+				for i, oid := range o.targets {
+					if slices.Contains(next, oid) {
+						continue
+					}
+					model := a.wz.Monsters[a.b.Mobs[oid].MobId]
+					exp += s.worth(a, a.foe(oid), skill, i, len(o.targets), a.hpLeft(oid, model)) * float64(model.EXP) / math.Max(float64(model.MaxHP), 1)
+				}
+				return exp
+			}
+			way := func(to types.Point[int16]) (bot.Way, bool) { return a.b.Way(a.wz, at, to, a.mobs.fire()) }
+			r := e.onward(a, s, at, floor, way, herd, dir, gatherSteps, spent, o.took, struck).rate
+			if r <= rate || r <= plans[(dir+1)/2].rate {
+				continue
+			}
+			best, rate = o, r
+		}
+	}
+	return best, rate
+}
+
+// onward is the plan the bot gains most by from from on, walking one of steps along its floor the way dir goes (way) and
+// waiting one of gathers for the mobs of herd that chase it to come on, then striking standing until those it hits
+// are dead:
+// lead is the seconds it spends before it walks, and struck the exp it takes before of the mobs the strikes then leave
+// out.
+func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], floor *lane, way func(types.Point[int16]) (bot.Way, bool), herd herd, dir int16, steps []int16, left purse, lead float64, struck func(next []uint32) float64) plan {
+	best := plan{to: from}
+	last := from
+	attacks, faces := a.attacks(), []bool{false, true}
+	waits := gathers[:1]
+	for _, p := range herd {
+		if p.lane != nil {
+			waits = gathers
+			break
+		}
+	}
+	for _, step := range steps {
+		to := from
+		var walk time.Duration
+		if step > 0 {
+			x := min(max(float64(from.X+dir*step), floor.left), floor.right)
+			_, y := floor.at(x)
+			to = types.Point[int16]{X: int16(x), Y: int16(y)}
+			if to == last {
+				break
+			}
+			w, ok := way(to)
+			if !ok || w.Exposed {
+				continue
+			}
+			walk = w.Time
+		}
+		last = to
+		for _, wait := range waits {
+			mobs := arrival{herd: herd, after: walk + wait}
+			next := e.pick(a, to, mobs, attacks, faces, false, nil, left)
+			if len(next.targets) == 0 {
+				continue
+			}
+			exp, secs, ok := e.stay(a, s, to, mobs, next, 0)
+			if !ok {
+				continue
+			}
+			if struck != nil {
+				exp += struck(next.targets)
+			}
+			if r := exp / (lead + secs); r > best.rate {
+				best = plan{to: to, after: walk + wait, rate: r}
+			}
+		}
+	}
+	return best
+}

@@ -153,6 +153,13 @@ func (e *huntExec) tick(a *BotActor) status {
 		// only against the forecast pace of the ground, which the walks between crowds pull down, kept the bot shooting
 		// lone mobs from afar (docs/bot-history.ko.md 2026-12-10).
 		here := e.rate(a, a.stats(), me, arrival{}, o, 0)
+		plans := e.bide(a, me)
+		if st, ok := e.rush(a, me, prey, here, walking, plans); ok {
+			return st
+		}
+		if st, ok := e.await(a, me, prey, here, walking, plans); ok {
+			return st
+		}
 		if e.leads(a, here) {
 			return status{kind: running}
 		}
@@ -186,12 +193,19 @@ func (e *huntExec) tick(a *BotActor) status {
 			a.chase.key = ""
 		}
 		e.pace = a.promised()
-		if !walking && (e.leap(a, me, mob) || e.blink(a, me, 0)) {
-			return status{kind: running}
-		}
 		here := 0.0
 		if len(o.targets) > 0 {
 			here = e.rate(a, a.stats(), me, arrival{}, o, 0)
+		}
+		plans := e.bide(a, me)
+		if st, ok := e.rush(a, me, prey, here, walking, plans); ok {
+			return st
+		}
+		if st, ok := e.await(a, me, prey, here, walking, plans); ok {
+			return st
+		}
+		if !walking && (e.leap(a, me, mob) || e.blink(a, me, 0)) {
+			return status{kind: running}
 		}
 		if e.leads(a, here) {
 			return status{kind: running}
@@ -585,16 +599,29 @@ type attackOption struct {
 	once float64
 	took float64
 	hold float64
+	// casts is how many of it kill what it hits, cycle the exp of all their HP, and again the seconds before the client
+	// lets the skill go once more (BotActor.again).
+	casts int
+	cycle float64
+	again float64
 }
 
-// pick chooses the attack of skills the bot can use now that is worth most a second on the mobs it would
-// hit: the exp of the HP it takes of them over its action and its MP at the brain's price. A crowd attack on one mob
-// is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the
-// order of skills go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
-// worth spending (combo.spends). It weighs each action the client picks from by its chance, as the one it picks is known
-// only once the attack goes (swung): weighed with one rolled for each point, the point that rolled the longest swing
-// looked better than where the bot stood, and it walked on instead of striking. Weighing an attack by the kills it
-// brings, as the forecast weighs a crowd, cast Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
+// span is the seconds the casts that kill what the option hits take: one after another, each no sooner than the
+// client lets the skill go again.
+func (o attackOption) span() float64 {
+	return o.took + float64(o.casts-1)*max(o.took, o.again)
+}
+
+// pick chooses the attack of skills the bot can use now that is worth most a second on the mobs it would hit, over the
+// casts of it that kill them all: the exp of their HP over the actions, each no sooner than the client lets the skill
+// go again, and the MP at the brain's price. A player strikes a crowd until it is dead, so what a move that gathers one
+// is worth is told by those casts, not by the next swing alone (gather, docs/bot-brain.ko.md 17). A crowd attack on one
+// mob is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the order
+// of skills go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
+// worth spending (combo.spends). It weighs each action the client picks from by its chance, as the one it picks is
+// known only once the attack goes (swung): weighed with one rolled for each point, the point that rolled the longest
+// swing looked better than where the bot stood, and it walked on instead of striking. Weighing an attack by the kills
+// it brings, as the forecast weighs a crowd, cast Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
 func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills []uint32, faces []bool, air bool, hit map[uint32]bool, left purse) attackOption {
 	// The client makes no attack while the character holds a rope or ladder (UserLocal_TryNormalAttack 0x7A792A,
 	// TryShootAttack and TryMagicAttack read the same VecCtrl+0x11C).
@@ -622,7 +649,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 				continue
 			}
 			took := a.attackTime(skill, delay, len(targets)).Seconds() + price
-			w, once := 0.0, 0.0
+			w, once, cycle, casts := 0.0, 0.0, 0.0, 1
 			for _, f := range finds {
 				hits := f.hits[:min(len(f.hits), limit)]
 				for i, oid := range hits {
@@ -632,13 +659,19 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 					exp := float64(model.EXP) / math.Max(float64(model.MaxHP), 1)
 					mark := float64(a.b.MobBuffs[oid][constant.MobBuffShowdown])
 					w += f.share * dealt * exp * (100 + mark) / 100
+					// A mob the attack takes nothing of is not killed by its casts.
+					if dmg := s.worth(a, a.foe(oid), skill, i, len(hits), math.Inf(1)); dmg > 0 {
+						cycle += f.share * hp * exp * (100 + mark) / 100
+						casts = max(casts, int(math.Ceil(hp/dmg)))
+					}
 					if x, prop := a.mark(skill); x > mark {
 						once += f.share * prop * math.Max(hp-dealt, 0) * exp * (x - mark) / 100
 					}
 				}
 			}
-			if best.took == 0 || (w+once)/took > (best.worth+best.once)/best.took {
-				*best = attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold}
+			o := attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold, casts: casts, cycle: cycle, again: a.again(skill).Seconds()}
+			if best.took == 0 || (o.cycle+o.once)/o.span() > (best.cycle+best.once)/best.span() {
+				*best = o
 			}
 		}
 	}
@@ -646,10 +679,23 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 	if c, ok := a.combo(); ok && finisher.worth > 0 && c.spends(main.worth, main.took, finisher.worth, finisher.took) {
 		best = finisher
 	}
-	if best.worth+best.once <= 0 {
+	if best.cycle+best.once <= 0 {
 		return attackOption{}
 	}
 	return best
+}
+
+// again is how long after a cast of the skill the client lets it go once more: its cooldown, and for a swing that
+// shoves mobs the rest after a Rush that hit (rushRest).
+func (a *BotActor) again(skill uint32) time.Duration {
+	var wait time.Duration
+	if d := a.skill(skill); d != nil {
+		wait = d.Cooldown
+	}
+	if traitOf(skill).shove == shoveRush {
+		wait = max(wait, rushRest)
+	}
+	return wait
 }
 
 // mark is the exp percent Showdown's mark adds to a mob the skill hits, and the chance it marks one; 0 for a skill
@@ -780,19 +826,6 @@ func (a *BotActor) reached(skill uint32, area strikeZone, me types.Point[int16],
 	}
 	slices.SortFunc(hits, func(p, q uint32) int { return int(across[p]) - int(across[q]) })
 	return hits
-}
-
-// casts is how many more of the option's attacks kill the mobs it hits: as many as its hardest one takes.
-func (o attackOption) casts(a *BotActor) int {
-	s := a.stats()
-	most := 1
-	for i, oid := range o.targets {
-		model := a.wz.Monsters[a.b.Mobs[oid].MobId]
-		if dmg := s.worth(a, a.foe(oid), o.skill, i, len(o.targets), math.Inf(1)); dmg > 0 {
-			most = max(most, int(math.Ceil(a.hpLeft(oid, model)/dmg)))
-		}
-	}
-	return most
 }
 
 // inPlace is the client's count of the attacks made from one spot (UserLocal_LimitAttacksInPlace 0x7A9BB6, state at
@@ -1427,12 +1460,21 @@ func (e *huntExec) leads(a *BotActor, rate float64) bool {
 // stays for the strikes that kill what it hits, so the walk is spread over them, and the mobs that can hit it there
 // land their blows while it stands (exposure). left is what leaving for at loses the bot later (leaving).
 func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption, left time.Duration) float64 {
-	casts := float64(o.casts(a))
-	x := e.exposure(a, s, at, mobs, casts*o.hold)
-	if x.lost {
+	exp, secs, ok := e.stay(a, s, at, mobs, o, left)
+	if !ok {
 		return 0
 	}
-	return (casts*o.worth + o.once) / (casts*o.took + mobs.after.Seconds() + left.Seconds() + x.over(a.prices(e.act)))
+	return exp / secs
+}
+
+// stay is the exp and the seconds of the option's casts from at (rate); ok is false where a blow there throws the bot
+// off for good.
+func (e *huntExec) stay(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption, left time.Duration) (exp, secs float64, ok bool) {
+	x := e.exposure(a, s, at, mobs, float64(o.casts)*o.hold)
+	if x.lost {
+		return 0, 0, false
+	}
+	return o.cycle + o.once, o.span() + mobs.after.Seconds() + left.Seconds() + x.over(a.prices(e.act)), true
 }
 
 // prices are what the bot's losses cost it as it hunts by act: a death the way back, and the exp it takes at what the
