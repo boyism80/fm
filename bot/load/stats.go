@@ -196,7 +196,7 @@ func (a *BotActor) swings(skill uint32, left purse, air bool) bool {
 	if air && !a.airStrike(skill) {
 		return false
 	}
-	return !a.needsProjectile(skill) || a.projectileSlot(skill) != 0 || a.soulArrow()
+	return a.loaded(skill)
 }
 
 // refusal is why the client would not use the skill now with mp left, "" when it would: the bot has the skill, the MP

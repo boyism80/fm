@@ -1075,6 +1075,42 @@ func (a *BotActor) ammoCost(skill uint32) float64 {
 	return float64(a.brain.world.prices[id] * a.shots(skill))
 }
 
+// loaded reports whether a shot of the skill goes through: a melee swing, a spell, or a bow under Soul Arrow needs no
+// projectile; any other needs the slot the client fires from (projectile) to hold what the server takes for the
+// shot: the skill's bulletConsume, else the most of its bulletCount and attackCount, twice that beside Shadow Partner;
+// of an item that is not recharged, all the bot carries of it counts (services/game Character.ammo). The client asks
+// the slot for only the bulletConsume or bulletCount, so with fewer left there it fires from it on and on, and the
+// server drops each shot.
+func (a *BotActor) loaded(skill uint32) bool {
+	if !a.needsProjectile(skill) || a.soulArrow() {
+		return true
+	}
+	slot, id := a.projectile(a.stats().weaponType, skill)
+	if slot == 0 {
+		return false
+	}
+	taken := 1
+	if d := a.skill(skill); d != nil {
+		taken = max(1, d.BulletCount, d.AttackCount)
+		if d.BulletConsume > 0 {
+			taken = d.BulletConsume
+		}
+	}
+	if _, ok := a.b.Buff(constant.BuffFlagShadowPartner); ok {
+		taken *= 2
+	}
+	held := int(a.b.Items[constant.InventoryTypeConsume][slot].Count)
+	if c, ok := a.wz.Items[id].(*wz.Consume); !ok || c.GetTraits()&constant.ItemTraitRechargeable == 0 {
+		held = 0
+		for _, item := range a.b.Items[constant.InventoryTypeConsume] {
+			if item.ItemID == id {
+				held += int(item.Count)
+			}
+		}
+	}
+	return held >= taken
+}
+
 // projectileSlot is the use-tab slot the client fires for the skill, 0 when there is none.
 func (a *BotActor) projectileSlot(skill uint32) int16 {
 	slot, _ := a.projectile(a.stats().weaponType, skill)

@@ -212,7 +212,7 @@ func (a *BotActor) following() *finalSwing {
 // UserLocal_TryShootAttack 0x7AA697); it reports false where the client makes none, without a projectile or in the air
 // with a weapon that wants a floor.
 func (a *BotActor) swingFinal(f *finalSwing, at types.Point[int16], left, air bool, gone map[uint32]bool) (bot.Outbound, *strike, bool) {
-	if air && !a.airStrike(f.skill) || a.needsProjectile(f.skill) && a.projectileSlot(f.skill) == 0 && !a.soulArrow() {
+	if air && !a.airStrike(f.skill) || !a.loaded(f.skill) {
 		return nil, nil, false
 	}
 	action, targets := a.swung(f.skill, at, left, gone)
