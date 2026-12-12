@@ -492,11 +492,12 @@ func (p *skillPlan) worth(levels map[uint32]int) float64 {
 			if d == nil {
 				continue
 			}
+			// The summons that strike all hold the Summon buff, so a new one sends the last away: the best of them counts.
 			if sk.SummonMobCount > 0 {
 				if d.Time > 0 {
 					mobs := caught(sk.SummonMobCount, sk.SummonRB.X-sk.SummonLT.X, sk.SummonRB.Y-sk.SummonLT.Y)
 					round := max(d.Cooldown, d.Time).Seconds()
-					summons += mobs * p.dealt(p.sent(d)) / summonInterval(id).Seconds() * d.Time.Seconds() / round
+					summons = max(summons, mobs*p.dealt(p.sent(d))/summonInterval(id).Seconds()*d.Time.Seconds()/round)
 				}
 				continue
 			}
