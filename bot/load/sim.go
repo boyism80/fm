@@ -139,6 +139,12 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	if err := w.Load(cfg.Sim.Tapes[p], scratch); err != nil {
 		return simRun{}, err
 	}
+	for _, tape := range cfg.Sim.BuffTapes {
+		other, _ := bot.New(cfg, runID, 1)
+		if err := w.Learn(tape, other); err != nil {
+			return simRun{}, err
+		}
+	}
 	w.Every(tickInterval, a.tick)
 	w.Every(lootInterval, a.loot.tick)
 	opening := newWealth(b, resources)

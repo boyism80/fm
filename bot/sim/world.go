@@ -66,6 +66,31 @@ func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint6
 		unanswered: make(map[string]int), uncast: make(map[uint32]int)}
 }
 
+// Learn takes from the recorded run at tape the buff and summon each skill gave that the world's own recording never
+// shows: what a skill gives belongs to the skill, and buffOf sets it to the character's level. scratch is a bot the
+// world follows that recording on.
+func (w *World) Learn(tape string, scratch *bot.Bot) error {
+	lines, err := readTape(tape)
+	if err != nil {
+		return err
+	}
+	rec, err := study(lines, scratch)
+	if err != nil {
+		return fmt.Errorf("tape %s: %w", tape, err)
+	}
+	for skill, buff := range rec.buffs {
+		if _, ok := w.rec.buffs[skill]; !ok {
+			w.rec.buffs[skill] = buff
+		}
+	}
+	for skill, summon := range rec.summons {
+		if _, ok := w.rec.summons[skill]; !ok {
+			w.rec.summons[skill] = summon
+		}
+	}
+	return nil
+}
+
 // Load makes the character of the recorded run at tape: the bot (through Listen) and the world take the packets the
 // live server sent it up to its ready notice, and the world learns from the rest what it takes as recorded. scratch
 // is a bot the world follows the whole recording on. The bot is then on the map its making left it on, whose field the

@@ -294,9 +294,11 @@ type Bot struct {
 
 // BotSim is a run of the load profiles' bots against a server in the bot's own process, at a clock of its own, once
 // for each seed: the bot of the i-th profile is the character a live run recorded on Tapes[i] (BotLoad.Record), and
-// the server answers after LatencyMs.
+// the server answers after LatencyMs. The server also learns from BuffTapes what a skill gives that a profile's own tape
+// never shows, as a player's hunt that began already buffed does not.
 type BotSim struct {
 	Tapes       []string `yaml:"tapes"`
+	BuffTapes   []string `yaml:"buff_tapes"`
 	DurationSec int      `yaml:"duration_sec"`
 	Seeds       []uint64 `yaml:"seeds"`
 	LatencyMs   int      `yaml:"latency_ms"`
