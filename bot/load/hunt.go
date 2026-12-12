@@ -53,12 +53,14 @@ type huntExec struct {
 	laps      int
 	lastKill  time.Time
 	// pace is what the bot's plan earns a second, its MP and blows priced: the spot it walks to, or the strike it last
-	// stood to make. A strike on the way holds the walk for its action, so it must earn at least that.
+	// stood to make; with no such plan, a hunt just begun or a walk to the nearest mob, what the ground promises
+	// (promised). A strike on the way holds the walk for its action, so it must earn at least that: with none to beat,
+	// the bot spent a sixth of its hunt on shots that reached what its main attack did not and did next to nothing.
 	pace float64
 }
 
 func newHuntExec(a *BotActor, act *Action) *huntExec {
-	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now}
+	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now, pace: a.promised()}
 	if a.crew != nil {
 		e.zone = a.zone(act)
 	}
@@ -183,6 +185,7 @@ func (e *huntExec) tick(a *BotActor) status {
 			a.fail(key, "UNREACHABLE")
 			a.chase.key = ""
 		}
+		e.pace = a.promised()
 		if !walking && (e.leap(a, me, mob) || e.blink(a, me, 0)) {
 			return status{kind: running}
 		}
@@ -1443,6 +1446,11 @@ func (a *BotActor) prices(act *Action) prices {
 		p.death += a.deathExp() / rate
 	}
 	return p
+}
+
+// promised is the exp a second the ground the bot hunts promises it, of the mobs' own exp as the hunt weighs a strike.
+func (a *BotActor) promised() float64 {
+	return a.ledger.promise[a.b.Map] / a.brain.world.rates.Exp
 }
 
 // standFor is where to stand to hit the mob: on its floor, in front of it inside the first attack's reach, on the
