@@ -845,17 +845,15 @@ func (b *Bot) Travel(resources *wz.Resources, fire Fire) (func(pos types.Point[i
 	return graph.travel(w)
 }
 
-// Way is the walk between two points of floors of the bot's map, under fire; false where none gets there.
-func (b *Bot) Way(resources *wz.Resources, from, to types.Point[int16], fire Fire) (Way, bool) {
+// TravelFrom reckons as Travel does the walk from a point of a floor of the bot's map to each other; false where from
+// is on no floor or rope.
+func (b *Bot) TravelFrom(resources *wz.Resources, from types.Point[int16], fire Fire) (func(pos types.Point[int16]) (Way, bool), bool) {
 	graph := b.graph(resources)
 	graph.mu.Lock()
 	defer graph.mu.Unlock()
 	w := walkerAt(graph, from)
 	w.fire = fire
-	if w.node() < 0 {
-		return Way{}, false
-	}
-	return graph.way(w.reach(), to)
+	return graph.travel(w)
 }
 
 // Walks reckons how long the walks take between every two of points of map id, on the forecast's graph

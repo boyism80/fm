@@ -61,6 +61,83 @@ func (e *huntExec) walkAttacks(a *BotActor) []uint32 {
 	return list
 }
 
+// jumpOn is the jump to either side that makes the strike o in the air and lands where the strikes that kill its
+// targets go on, where that beats making them standing, each with the walk to the next mobs after the kill counted:
+// the best walk along the floor and wait (onward) from where the character kills them, without them. A player strikes
+// a crowd jumping toward the next mobs, the flight taking the character on while the action plays, and strikes again
+// as it lands. A Dark Knight 125 at 240040210 struck 76% of its attacks within 1.5 s of the one before as the user
+// played it, 49% as the bot did, which stopped after the kill to walk 40 to 200 px along the floor to the next mob,
+// 12.6 s a minute against the user's 4.1. Weighing the jump by the rate from its landing alone, against the strikes
+// here with no walk after them, chose it hardly ever (docs/bot-history.ko.md 2026-12-13).
+func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption) (*moveExec, bool) {
+	// A keydown attack holds the character where it stands (walkAttacks), and one the client makes on a floor alone,
+	// as an Arrow Rain, goes out on no jump: the jump would strike with another. A Bowmaster weighed by its Arrow Rain
+	// jumped and struck with an Arrow Blow, earning 4% less.
+	m := a.wz.Maps[a.b.Map]
+	floor := lanes.find(m, me)
+	s, herd, spare := a.stats(), a.mobs.herd(), a.spare()
+	if a.b.Foothold <= 0 || floor == nil || !slices.Contains(e.walkAttacks(a), o.skill) || !a.swings(o.skill, spare, true) {
+		return nil, false
+	}
+	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
+	if !ok {
+		return nil, false
+	}
+	dead := make(map[uint32]bool, len(o.targets))
+	for _, oid := range o.targets {
+		dead[oid] = true
+	}
+	others := make(map[uint32]bool, len(a.b.Mobs))
+	for oid := range a.b.Mobs {
+		others[oid] = !dead[oid]
+	}
+	// then is what the hunt earns a second from the kill, exp in secs at from, on.
+	then := func(from types.Point[int16], on *lane, way func(types.Point[int16]) (bot.Way, bool), exp, secs float64) float64 {
+		rate := exp / secs
+		struck := func([]uint32) float64 { return exp }
+		for _, dir := range []int16{-1, 1} {
+			rate = max(rate, e.onward(a, s, from, on, way, herd, dir, bideSteps, spare, secs, struck, dead).rate)
+		}
+		return rate
+	}
+	exp, secs, ok := e.stay(a, s, me, arrival{herd: herd}, o, 0)
+	if !ok {
+		return nil, false
+	}
+	rate := then(me, floor, travel, exp, secs)
+	var best *moveExec
+	for _, dir := range []int{-1, 1} {
+		leap := newLeap(a, dir, (dir < 0) != o.left, e.aim(a))
+		if !leap.prepare(a) || !leap.struck() {
+			continue
+		}
+		on := lanes.find(m, leap.end)
+		if on == nil {
+			continue
+		}
+		// The strike in the air is one of the casts that kill the targets, the rest made where it lands after the flight
+		// (stay), the action going on past it as long as it holds the character.
+		flight := leap.span()
+		mobs := arrival{herd: herd, after: flight}
+		rest := e.pick(a, leap.end, mobs, []uint32{o.skill}, []bool{false, true}, false, others, spare)
+		if len(rest.targets) < len(o.targets) {
+			continue
+		}
+		exp, secs, ok := e.stay(a, s, leap.end, mobs, rest, 0)
+		if !ok {
+			continue
+		}
+		way, ok := a.b.TravelFrom(a.wz, leap.end, a.mobs.fire())
+		if !ok {
+			continue
+		}
+		if r := then(leap.end, on, way, exp, secs-rest.took+o.took-min(o.hold, flight.Seconds())); r > rate {
+			best, rate = leap, r
+		}
+	}
+	return best, best != nil
+}
+
 // kite jumps off a spot next to a mob that came close and strikes it in the air: a bot that shoots jumps away from a
 // mob about to reach it with its attack or touch and strikes back at it, and a bot a hit from a mob next to it would
 // knock off its floor jumps over it, so a hit pushes it back onto the floor instead. It reports false where it does
@@ -460,7 +537,7 @@ func (e *huntExec) bide(a *BotActor, me types.Point[int16]) [2]plan {
 	s := a.stats()
 	herd := a.mobs.herd()
 	for i, dir := range []int16{-1, 1} {
-		plans[i] = e.onward(a, s, me, floor, travel, herd, dir, bideSteps, a.spare(), 0, nil)
+		plans[i] = e.onward(a, s, me, floor, travel, herd, dir, bideSteps, a.spare(), 0, nil, nil)
 	}
 	return plans
 }
@@ -549,8 +626,11 @@ func (e *huntExec) gather(a *BotActor, me types.Point[int16], plans [2]plan) (at
 				}
 				return exp
 			}
-			way := func(to types.Point[int16]) (bot.Way, bool) { return a.b.Way(a.wz, at, to, a.mobs.fire()) }
-			r := e.onward(a, s, at, floor, way, herd, dir, gatherSteps, spent, o.took, struck).rate
+			way, ok := a.b.TravelFrom(a.wz, at, a.mobs.fire())
+			if !ok {
+				continue
+			}
+			r := e.onward(a, s, at, floor, way, herd, dir, gatherSteps, spent, o.took, struck, nil).rate
 			if r <= rate || r <= plans[(dir+1)/2].rate {
 				continue
 			}
@@ -563,9 +643,9 @@ func (e *huntExec) gather(a *BotActor, me types.Point[int16], plans [2]plan) (at
 // onward is the plan the bot gains most by from from on, walking one of steps along its floor the way dir goes (way) and
 // waiting one of gathers for the mobs of herd that chase it to come on, then striking standing until those it hits
 // are dead:
-// lead is the seconds it spends before it walks, and struck the exp it takes before of the mobs the strikes then leave
-// out.
-func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], floor *lane, way func(types.Point[int16]) (bot.Way, bool), herd herd, dir int16, steps []int16, left purse, lead float64, struck func(next []uint32) float64) plan {
+// lead is the seconds it spends before it walks, struck the exp it takes before of the mobs the strikes then leave
+// out, and dead the mobs it kills before, which the strikes then find no more.
+func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], floor *lane, way func(types.Point[int16]) (bot.Way, bool), herd herd, dir int16, steps []int16, left purse, lead float64, struck func(next []uint32) float64, dead map[uint32]bool) plan {
 	best := plan{to: from}
 	last := from
 	attacks, faces := a.attacks(), []bool{false, true}
@@ -595,7 +675,7 @@ func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], flo
 		last = to
 		for _, wait := range waits {
 			mobs := arrival{herd: herd, after: walk + wait}
-			next := e.pick(a, to, mobs, attacks, faces, false, nil, left)
+			next := e.pick(a, to, mobs, attacks, faces, false, dead, left)
 			if len(next.targets) == 0 {
 				continue
 			}

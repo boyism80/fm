@@ -173,6 +173,11 @@ func (e *huntExec) tick(a *BotActor) status {
 			return status{kind: running}
 		}
 		e.aimFor(here, o)
+		if leap, ok := e.jumpOn(a, me, o); ok {
+			a.metrics.add(&a.metrics.Leaps, 1)
+			e.takeOff(a, leap)
+			return status{kind: running}
+		}
 		return e.swing(a, me, o.skill, o.targets)
 	}
 
@@ -1389,8 +1394,10 @@ func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.P
 		}
 		lost, ok := back[floor]
 		if !ok {
-			way, _ := a.b.Way(a.wz, to, prey, later)
-			lost = way.Time + way.Hits
+			if travel, ok := a.b.TravelFrom(a.wz, to, later); ok {
+				way, _ := travel(prey)
+				lost = way.Time + way.Hits
+			}
 			back[floor] = lost
 		}
 		return lost

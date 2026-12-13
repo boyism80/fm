@@ -94,6 +94,26 @@ func (e *moveExec) plan(a *BotActor, choose strikeChoice, start time.Time) (bot.
 	return last, e.strikes.strike
 }
 
+// span is how long the planned route plays.
+func (e *moveExec) span() time.Duration {
+	var ms int
+	for _, pkt := range e.packets {
+		move, ok := pkt.(*request.MovePlayer)
+		if !ok {
+			continue
+		}
+		for _, frag := range move.Fragments {
+			switch f := frag.(type) {
+			case *dto.AbsoluteLifeMovement:
+				ms += int(f.Duration)
+			case *dto.JumpDownMovement:
+				ms += int(f.Duration)
+			}
+		}
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 // struck reports whether the planned route holds an attack the bot chose on it.
 func (e *moveExec) struck() bool {
 	return e.strikes != nil && len(e.strikes.hit) > 0
