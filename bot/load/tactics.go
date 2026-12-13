@@ -52,23 +52,6 @@ func (e *huntExec) walkAttacks(a *BotActor) []uint32 {
 	return list
 }
 
-// leap jumps at a mob near the bot, on its floor or on one above, and strikes it in the air, so the bot closes in
-// and attacks in one move where its attack is one the client makes in the air; a mob above may be in reach of a jump
-// straight up when the jump toward it is not. It reports false where no such jump reaches it.
-func (e *huntExec) leap(a *BotActor, me, mob types.Point[int16]) bool {
-	if a.b.Foothold <= 0 || !a.airStrike(a.attacks()[0]) || mob.Y > me.Y+sameFloor {
-		return false
-	}
-	dir := 1
-	if mob.X < me.X {
-		dir = -1
-	}
-	if e.jump(a, me, newLeap(a, dir, false, e.aim(a)), true) {
-		return true
-	}
-	return mob.Y < me.Y-sameFloor && e.jump(a, me, newLeap(a, 0, false, e.aim(a)), true)
-}
-
 // kite jumps off a spot next to a mob that came close and strikes it in the air: a bot that shoots jumps away from a
 // mob about to reach it with its attack or touch and strikes back at it, and a bot a hit from a mob next to it would
 // knock off its floor jumps over it, so a hit pushes it back onto the floor instead. It reports false where it does
@@ -357,34 +340,26 @@ func (e *huntExec) near(a *BotActor, me types.Point[int16]) (types.Point[int16],
 	return best, found
 }
 
-// blink teleports, from a floor as the client does, while the spell just cast plays or to close in: toward the
-// nearest mob on the bot's floor where it stands past a teleport and the spell's reach, or away from a mob that came
-// close, else past it. It lands only where it is secure, never below the floor it leaves. mp is what the spell cast
-// took. It reports whether it teleports.
+// blink teleports, from a floor as the client does, while the spell just cast plays: away from a mob that came close,
+// else past it. It lands only where it is secure, never below the floor it leaves. mp is what the spell cast took. It
+// reports whether it teleports. A teleport to close in on mobs is a step of the walk to the spot (Bot.Travel).
 func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 	skill := e.teleport(a)
 	if skill == 0 || a.b.Foothold <= 0 {
 		return false
 	}
-	d := a.skill(skill)
 	if a.spare().mp-mp < a.mpCost(skill) {
 		return false
 	}
-	var dirs []int
-	if near, ok := e.near(a, me); ok {
-		away := 1
-		if near.X > me.X {
-			away = -1
-		}
-		dirs = []int{away, -away}
-	} else if _, mob, ok := e.nearest(a, me); ok && absDiff(mob.Y, me.Y) <= sameFloor && int(absDiff(mob.X, me.X)) > d.Range+int(e.reach(a)) {
-		toward := 1
-		if mob.X < me.X {
-			toward = -1
-		}
-		dirs = []int{toward}
+	near, ok := e.near(a, me)
+	if !ok {
+		return false
 	}
-	for _, dir := range dirs {
+	away := 1
+	if near.X > me.X {
+		away = -1
+	}
+	for _, dir := range []int{away, -away} {
 		jump := &moveExec{mapID: a.b.Map}
 		jump.route = func(time.Time) ([]bot.Outbound, types.Point[int16], bool) {
 			return a.b.Teleport(a.wz, dir)

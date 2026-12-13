@@ -259,6 +259,10 @@ func (a *BotActor) swingFinal(f *finalSwing, at types.Point[int16], left, air bo
 // the combat record how much of what it does at most it did.
 func (a *BotActor) strikeSent(st *strike) {
 	a.metrics.add(&a.metrics.Attacks, 1)
+	// A strike standing is the end of a walk to a spot: the next one starts its time to get there anew (head).
+	if !st.walk {
+		a.chase.key = ""
+	}
 	a.acting = a.now.Add(st.delay)
 	a.slid, a.slide = a.now, st.slide
 	if len(st.slide) > 0 {

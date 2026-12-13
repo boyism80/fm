@@ -52,17 +52,16 @@ type huntExec struct {
 	way       int
 	laps      int
 	lastKill  time.Time
-	// pace is what the bot's plan earns a second, its MP and blows priced: the spot it walks to, or the strike it last
-	// stood to make; with no such plan, a hunt just begun or a walk to the nearest mob, what the ground promises
-	// (promised). lap is the strike the plan makes there over and over, none without a plan. A strike on the way holds
-	// the walk for its action, so it must earn at least that (aim): with none to beat, the bot spent a sixth of its hunt
-	// on shots that reached what its main attack did not and did next to nothing.
+	// pace is what the bot's plan earns a second, its MP and blows priced: the spot it walks to, the mobs it walks or
+	// stands for, or the strike it last stood to make; every walk to mobs is one of these. lap is the strike the plan
+	// makes there over and over, none without a plan. A strike on the way holds the walk for its action, so it must earn
+	// at least that (aim).
 	pace float64
 	lap  attackOption
 }
 
 func newHuntExec(a *BotActor, act *Action) *huntExec {
-	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now, pace: a.promised()}
+	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now}
 	if a.crew != nil {
 		e.zone = a.zone(act)
 	}
@@ -180,62 +179,38 @@ func (e *huntExec) tick(a *BotActor) status {
 		return e.swing(a, me, o.skill, o.targets)
 	}
 
-	if oid, mob, ok := e.nearest(a, me); ok {
-		// A mob on another floor is out of reach while its floor is: the climb there may keep the bot under the
-		// mobs' fire and knock it down, whichever of them it goes after.
-		key := mobKey(oid)
-		m := a.wz.Maps[a.b.Map]
-		if floor := lanes.find(m, mob); floor != nil && floor != lanes.find(m, me) {
-			key = floorKey(m.ID, floor)
-		}
-		if a.chase.key != key {
-			a.chase.key, a.chase.since = key, a.now
-		} else if a.now.Sub(a.chase.since) > unreachable {
-			a.fail(key, "UNREACHABLE")
-			a.chase.key = ""
-		}
-		e.aimFor(a.promised(), attackOption{})
-		here := 0.0
-		if len(o.targets) > 0 {
-			here = e.rate(a, a.stats(), me, arrival{}, o, 0)
-		}
-		plans := e.bide(a, me)
-		if st, ok := e.rush(a, me, prey, here, walking, plans); ok {
-			return st
-		}
-		if st, ok := e.await(a, me, prey, here, walking, plans); ok {
-			return st
-		}
-		if !walking && (e.leap(a, me, mob) || e.blink(a, me, 0)) {
-			return status{kind: running}
-		}
-		if e.leads(a, here) {
-			return status{kind: running}
-		}
-		if c, ok := e.spot(a, me, prey, here, nil); ok {
-			e.head(a, me, here, c)
-			return status{kind: running}
-		}
-		if here > 0 {
-			if walking {
-				e.walk.cut()
-				return status{kind: running}
-			}
-			e.aimFor(here, o)
-			if leap := newLeap(a, 0, o.left != facing, e.aim(a)); leap.prepare(a) && leap.struck() {
-				a.metrics.add(&a.metrics.Leaps, 1)
-				a.chase.key = ""
-				e.takeOff(a, leap)
-				return status{kind: running}
-			}
-		}
-		if !e.goTo(a, e.standFor(a, me, mob)) {
-			a.fail(key, "EXPOSED")
-			a.chase.key = ""
-		}
+	// With no strike from where it stands, the bot goes where a strike is worth most (spot), as it does with one: a
+	// mob there that gives no exp is worth nothing and draws it nowhere. A strike that takes a jump goes out on it.
+	here := 0.0
+	if len(o.targets) > 0 {
+		here = e.rate(a, a.stats(), me, arrival{}, o, 0)
+	}
+	plans := e.bide(a, me)
+	if st, ok := e.rush(a, me, prey, here, walking, plans); ok {
+		return st
+	}
+	if st, ok := e.await(a, me, prey, here, walking, plans); ok {
+		return st
+	}
+	if e.leads(a, here) {
 		return status{kind: running}
 	}
-	a.chase.key = ""
+	if c, ok := e.spot(a, me, prey, here, nil); ok {
+		e.head(a, me, here, c)
+		return status{kind: running}
+	}
+	if here > 0 {
+		if walking {
+			e.walk.cut()
+			return status{kind: running}
+		}
+		e.aimFor(here, o)
+		if leap := newLeap(a, 0, o.left != facing, e.aim(a)); leap.prepare(a) && leap.struck() {
+			a.metrics.add(&a.metrics.Leaps, 1)
+			e.takeOff(a, leap)
+			return status{kind: running}
+		}
+	}
 
 	if dropID, drop, ok := e.drop(a, me, me, false, true); ok {
 		return e.pickUp(a, dropID, drop)
@@ -1247,25 +1222,6 @@ func (a *BotActor) freeSlots(typ constant.InventoryType) int {
 	return limit - used
 }
 
-// nearest is the closest mob in the zone the bot has not given up on; a floor away costs more than a step.
-func (e *huntExec) nearest(a *BotActor, me types.Point[int16]) (uint32, types.Point[int16], bool) {
-	var best uint32
-	var pos types.Point[int16]
-	bestCost, found := math.MaxFloat64, false
-	for oid, mob := range a.b.Mobs {
-		model := a.wz.Monsters[mob.MobId]
-		// A mob that gives no exp is worth no strike (pick), so the bot that went to it would stand by it striking none.
-		if model == nil || model.Invincible || model.EXP == 0 || !e.inZone(a, mob.Position) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
-			continue
-		}
-		cost := math.Abs(float64(mob.Position.X-me.X)) + 3*math.Abs(float64(mob.Position.Y-me.Y))
-		if cost < bestCost {
-			best, pos, bestCost, found = oid, mob.Position, cost, true
-		}
-	}
-	return best, pos, found
-}
-
 // outOfReach reports whether the mob stands on another floor than the bot's that the bot lately failed to reach.
 func (a *BotActor) outOfReach(me, mob types.Point[int16]) bool {
 	m := a.wz.Maps[a.b.Map]
@@ -1422,7 +1378,25 @@ func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spot
 		a.now.Format("15:04:05.000"), a.b.Name, me.X, me.Y, c.at.X, c.at.Y, here, c.rate, c.skill, c.targets,
 		c.walk.Seconds(), a.b.Map))
 	e.aimFor(c.rate, c.lap)
-	e.goTo(a, c.at)
+	// A spot the bot does not get to in time, or only under the mobs' fire, it gives up: the mob, or the floor it
+	// stands on where that is another floor than the bot's, as the climb there may keep it under the mobs' fire and
+	// knock it down whichever of them it goes after.
+	key := mobKey(c.lap.targets[0])
+	m := a.wz.Maps[a.b.Map]
+	if floor := lanes.find(m, c.at); floor != nil && floor != lanes.find(m, me) {
+		key = floorKey(m.ID, floor)
+	}
+	if a.chase.key != key {
+		a.chase.key, a.chase.since = key, a.now
+	} else if a.now.Sub(a.chase.since) > unreachable {
+		a.fail(key, "UNREACHABLE")
+		a.chase.key = ""
+		return
+	}
+	if !e.goTo(a, c.at) {
+		a.fail(key, "EXPOSED")
+		a.chase.key = ""
+	}
 }
 
 // advance makes strike o, which the bot would make standing at me, in a jump toward where it hunts next on its floor,
@@ -1536,34 +1510,6 @@ func (a *BotActor) prices(act *Action) prices {
 		p.death += a.deathExp() / rate
 	}
 	return p
-}
-
-// promised is the exp a second the ground the bot hunts promises it, of the mobs' own exp as the hunt weighs a strike.
-func (a *BotActor) promised() float64 {
-	return a.ledger.promise[a.b.Map] / a.brain.world.rates.Exp
-}
-
-// standFor is where to stand to hit the mob: on its floor, in front of it inside the first attack's reach, on the
-// side the bot comes from. A hit pushes the character away from the mob, so the bot takes the far side where only
-// there the floor goes on far enough behind it to hold it.
-func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point[int16] {
-	gap := e.reach(a)
-	near, far := types.Point[int16]{X: mob.X - gap, Y: mob.Y}, types.Point[int16]{X: mob.X + gap, Y: mob.Y}
-	// A mob stands near the end of its floor, over a gap or by a rope; the bot stands on the floor short of it.
-	if floor := lanes.find(a.wz.Maps[a.b.Map], mob); floor != nil {
-		for _, p := range []*types.Point[int16]{&near, &far} {
-			x := min(max(float64(p.X), floor.left), floor.right)
-			_, y := floor.at(x)
-			p.X, p.Y = int16(x), int16(y)
-		}
-	}
-	if me.X > mob.X {
-		near, far = far, near
-	}
-	if e.inZone(a, far) && !a.body.holds(near, near.X < mob.X) && a.body.holds(far, far.X < mob.X) {
-		return far
-	}
-	return near
 }
 
 // reach is how far in front of the bot it stands from a mob to hit it with the first attack.
