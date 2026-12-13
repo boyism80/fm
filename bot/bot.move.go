@@ -2742,7 +2742,9 @@ func (w *walker) stand(fh wz.Foothold) {
 
 // record adds the tick to the path as the client does: it stretches the last fragment while the attribute,
 // foothold, stance, and velocity signs hold, and sends the path once half a second of it gathers. On a rope the
-// fragment's foothold is the rope's id negated.
+// fragment's foothold is the rope's id negated. A tick of an attack's action on a floor has the attack stance, and one
+// in the air the jump's, as the user's recording has them: 109 s of attack stance and 1 s of standing in 7 minutes, an
+// attack in the air recorded jumping until it lands and attacking after.
 func (w *walker) record(x, duration int) {
 	var stance uint8
 	switch rope := w.g.findRopeByID(w.rope); {
@@ -2750,6 +2752,8 @@ func (w *walker) record(x, duration int) {
 		stance = constant.StanceLadderRight
 	case w.rope != 0:
 		stance = constant.StanceRopeRight
+	case w.fh != 0 && w.busy > -MoveTick:
+		stance = constant.StanceAttackRight
 	case w.fh != 0 && x != 0:
 		stance = constant.StanceWalkRight
 	case w.fh != 0:
