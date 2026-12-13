@@ -208,6 +208,13 @@ func (e *huntExec) tick(a *BotActor) status {
 			return status{kind: running}
 		}
 	}
+	// spot weighs no point the walk gets to only past where a hit throws the bot below every floor (Way.Exposed); a
+	// player closes in on the mobs all the same. A bot that walked its patrol instead earned a Priest 95 at 230040200
+	// 8% less.
+	if oid, mob, ok := e.nearest(a, me); ok {
+		e.approach(a, me, mobKey(oid), e.standFor(a, me, mob))
+		return status{kind: running}
+	}
 
 	if dropID, drop, ok := e.drop(a, me, me, false, true); ok {
 		return e.pickUp(a, dropID, drop)
@@ -1226,6 +1233,25 @@ func (a *BotActor) freeSlots(typ constant.InventoryType) int {
 	return limit - used
 }
 
+// nearest is the closest mob in the zone the bot has not given up on; a floor away costs more than a step.
+func (e *huntExec) nearest(a *BotActor, me types.Point[int16]) (uint32, types.Point[int16], bool) {
+	var best uint32
+	var pos types.Point[int16]
+	bestCost, found := math.MaxFloat64, false
+	for oid, mob := range a.b.Mobs {
+		model := a.wz.Monsters[mob.MobId]
+		// A mob that gives no exp is worth no strike (pick), so the bot that went to it would stand by it striking none.
+		if model == nil || model.Invincible || model.EXP == 0 || !e.inZone(a, mob.Position) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
+			continue
+		}
+		cost := math.Abs(float64(mob.Position.X-me.X)) + 3*math.Abs(float64(mob.Position.Y-me.Y))
+		if cost < bestCost {
+			best, pos, bestCost, found = oid, mob.Position, cost, true
+		}
+	}
+	return best, pos, found
+}
+
 // outOfReach reports whether the mob stands on another floor than the bot's that the bot lately failed to reach.
 func (a *BotActor) outOfReach(me, mob types.Point[int16]) bool {
 	m := a.wz.Maps[a.b.Map]
@@ -1382,12 +1408,15 @@ func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spot
 		a.now.Format("15:04:05.000"), a.b.Name, me.X, me.Y, c.at.X, c.at.Y, here, c.rate, c.skill, c.targets,
 		c.walk.Seconds(), a.b.Map))
 	e.aimFor(c.rate, c.lap)
-	// A spot the bot does not get to in time, or only under the mobs' fire, it gives up: the mob, or the floor it
-	// stands on where that is another floor than the bot's, as the climb there may keep it under the mobs' fire and
-	// knock it down whichever of them it goes after.
-	key := mobKey(c.lap.targets[0])
+	e.approach(a, me, mobKey(c.lap.targets[0]), c.at)
+}
+
+// approach walks to the point to, where the bot strikes the mob of key. One it does not get to in time, or only under
+// the mobs' fire, it gives up: the mob, or the floor of to where that is another floor than the bot's, as the climb
+// there may keep it under the mobs' fire and knock it down whichever of them it goes after.
+func (e *huntExec) approach(a *BotActor, me types.Point[int16], key string, to types.Point[int16]) {
 	m := a.wz.Maps[a.b.Map]
-	if floor := lanes.find(m, c.at); floor != nil && floor != lanes.find(m, me) {
+	if floor := lanes.find(m, to); floor != nil && floor != lanes.find(m, me) {
 		key = floorKey(m.ID, floor)
 	}
 	if a.chase.key != key {
@@ -1397,7 +1426,7 @@ func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spot
 		a.chase.key = ""
 		return
 	}
-	if !e.goTo(a, c.at) {
+	if !e.goTo(a, to) {
 		a.fail(key, "EXPOSED")
 		a.chase.key = ""
 	}
@@ -1457,6 +1486,29 @@ func (a *BotActor) prices(act *Action) prices {
 		p.death += a.deathExp() / rate
 	}
 	return p
+}
+
+// standFor is where to stand to hit the mob: on its floor, in front of it inside the first attack's reach, on the
+// side the bot comes from. A hit pushes the character away from the mob, so the bot takes the far side where only
+// there the floor goes on far enough behind it to hold it.
+func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point[int16] {
+	gap := e.reach(a)
+	near, far := types.Point[int16]{X: mob.X - gap, Y: mob.Y}, types.Point[int16]{X: mob.X + gap, Y: mob.Y}
+	// A mob stands near the end of its floor, over a gap or by a rope; the bot stands on the floor short of it.
+	if floor := lanes.find(a.wz.Maps[a.b.Map], mob); floor != nil {
+		for _, p := range []*types.Point[int16]{&near, &far} {
+			x := min(max(float64(p.X), floor.left), floor.right)
+			_, y := floor.at(x)
+			p.X, p.Y = int16(x), int16(y)
+		}
+	}
+	if me.X > mob.X {
+		near, far = far, near
+	}
+	if e.inZone(a, far) && !a.body.holds(near, near.X < mob.X) && a.body.holds(far, far.X < mob.X) {
+		return far
+	}
+	return near
 }
 
 // reach is how far in front of the bot it stands from a mob to hit it with the first attack.
