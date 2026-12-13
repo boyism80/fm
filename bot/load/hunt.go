@@ -1421,6 +1421,32 @@ func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spot
 		a.now.Format("15:04:05.000"), a.b.Name, me.X, me.Y, c.at.X, c.at.Y, here, c.rate, c.skill, c.targets,
 		c.walk.Seconds(), a.b.Map))
 	e.aimFor(c.rate, c.lap)
+	// A player makes the way to a spot on its floor in a jump that strikes in the air (aim), the action playing as the
+	// character flies on, where that beats walking there and striking standing: the strike in the air is one of the casts
+	// that kill what the bot strikes where it lands, made in the flight as far as its action holds the character. The
+	// bot walked before a quarter of its strikes on a floor and struck 1.6 s after the one before when it did, the user
+	// before 57% and 1.19 s after; a Dark Knight 125 earned 3% more in the sim jumping so (docs/bot-history.ko.md
+	// 2026-12-14). A Captain, whose action is shorter than the flight, earned 6% less jumping whenever the jump struck.
+	m := a.wz.Maps[a.b.Map]
+	if floor := lanes.find(m, me); a.b.Foothold > 0 && floor != nil && floor == lanes.find(m, c.at) && c.at.X != me.X {
+		dir := 1
+		if c.at.X < me.X {
+			dir = -1
+		}
+		leap := newLeap(a, dir, (dir < 0) != (a.b.Stance%2 != 0), e.aim(a))
+		if e.lands(a, me, leap) && leap.struck() {
+			flight := leap.span()
+			mobs := arrival{herd: a.mobs.herd(), after: flight}
+			rest := e.strikeFrom(a, leap.end, mobs, nil, a.spare())
+			if len(rest.targets) > 0 {
+				if exp, secs, ok := e.stay(a, a.stats(), leap.end, mobs, rest, 0); ok && exp/(secs-min(rest.hold, flight.Seconds())) > c.rate {
+					a.metrics.add(&a.metrics.Leaps, 1)
+					e.takeOff(a, leap)
+					return
+				}
+			}
+		}
+	}
 	e.approach(a, me, mobKey(c.lap.targets[0]), c.at)
 }
 
