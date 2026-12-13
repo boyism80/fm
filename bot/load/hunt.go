@@ -168,9 +168,12 @@ func (e *huntExec) tick(a *BotActor) status {
 			e.head(a, me, here, c)
 			return status{kind: running}
 		}
+		// A walk on a floor breaks off where the character is and the strike goes at once; one in the air flies
+		// on, and the strike waits for it.
 		if walking {
-			e.walk.cut()
-			return status{kind: running}
+			if e.walk.cut(a); e.walk.moving(a) {
+				return status{kind: running}
+			}
 		}
 		e.aimFor(here, o)
 		if leap, ok := e.jumpOn(a, me, o); ok {
@@ -202,9 +205,12 @@ func (e *huntExec) tick(a *BotActor) status {
 		return status{kind: running}
 	}
 	if here > 0 {
+		// A walk on a floor breaks off where the character is and the strike goes at once; one in the air flies
+		// on, and the strike waits for it.
 		if walking {
-			e.walk.cut()
-			return status{kind: running}
+			if e.walk.cut(a); e.walk.moving(a) {
+				return status{kind: running}
+			}
 		}
 		e.aimFor(here, o)
 		if leap := newLeap(a, 0, o.left != facing, e.aim(a)); leap.prepare(a) && leap.struck() {

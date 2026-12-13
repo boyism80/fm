@@ -327,6 +327,8 @@ func (a *BotActor) tick() {
 	a.publish()
 	a.list()
 	a.formParty()
+	// What happens to the character now finds it where the walk it plays has it.
+	a.play()
 	a.mobs.tick()
 	a.body.tick()
 	a.tickSummons()

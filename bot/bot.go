@@ -110,6 +110,9 @@ type Bot struct {
 	clock func() time.Time
 	// tape records the bot's packets when its run records them (BotLoad.Record), nil otherwise.
 	tape *tape
+	// playing is the walk on a floor the character plays now, from playFrom, and sends once it has played it (Play).
+	playing  *request.MovePlayer
+	playFrom time.Time
 }
 
 type Relog struct {
@@ -206,6 +209,12 @@ func (b *Bot) Send(pkt Outbound) error {
 			}
 		}
 	}
+	// Another move breaks off the walk the character plays where it is, and goes out after what it played of it.
+	if _, ok := pkt.(*request.MovePlayer); ok && b.playing != nil {
+		if err := b.Cut(b.Now()); err != nil {
+			return err
+		}
+	}
 	if err := b.conn.Send(pkt); err != nil {
 		return err
 	}
@@ -213,6 +222,98 @@ func (b *Bot) Send(pkt Outbound) error {
 		b.Place(move)
 	}
 	return nil
+}
+
+// Grounded reports whether every fragment of a move walks a floor: a walk the character can break off at any moment.
+func Grounded(fragments []dto.MoveFragment) bool {
+	for _, frag := range fragments {
+		if f, ok := frag.(*dto.AbsoluteLifeMovement); !ok || f.Foothold <= 0 {
+			return false
+		}
+	}
+	return len(fragments) > 0
+}
+
+// Play has the character walk move on a floor from from. The client records the path the character walks and sends
+// it once it has walked it, every flush (MovePath_ShouldFlush 0x5C7864); an attack goes out at once and sends no path
+// (0x7A7789, 0x7A9C77, 0x7ABB96), so a player breaks a walk off to strike at any moment. The bot does the same: it
+// sends the move once played (Played), or what it played of it once it breaks it off (Cut). Sending the walk before
+// it played held each strike the bot chose on the way until the walk sent ended, 0.47 s on average
+// (docs/bot-history.ko.md 2026-12-13).
+// A walk it played before breaks off where it is.
+func (b *Bot) Play(move *request.MovePlayer, from time.Time) error {
+	if err := b.Cut(b.Now()); err != nil {
+		return err
+	}
+	b.playing, b.playFrom = move, from
+	return nil
+}
+
+// Playing reports whether the character plays a walk it has not sent yet.
+func (b *Bot) Playing() bool {
+	return b.playing != nil
+}
+
+// Played puts the character where the walk it plays has it at now, and sends the walk once it has played it whole:
+// true then, or when it plays none.
+func (b *Bot) Played(now time.Time) (bool, error) {
+	move := b.playing
+	if move == nil {
+		return true, nil
+	}
+	part, whole := playedPart(move, now.Sub(b.playFrom))
+	if !whole {
+		if len(part.Fragments) > 0 {
+			b.Place(part)
+		}
+		return false, nil
+	}
+	b.playing = nil
+	return true, b.Send(move)
+}
+
+// Cut ends the walk the character plays where it is at now: it sends what it played of it, and drops the rest.
+func (b *Bot) Cut(now time.Time) error {
+	move := b.playing
+	if move == nil {
+		return nil
+	}
+	b.playing = nil
+	if part, _ := playedPart(move, now.Sub(b.playFrom)); len(part.Fragments) > 0 {
+		return b.Send(part)
+	}
+	return nil
+}
+
+// playedPart is what the character walked of move after played: the fragments it ended, and the one it walks then up
+// to where it is, on the line from where the last one left it, as a fragment holds a floor's straight foothold; whole
+// when played covers all of it. The key states go with the steps walked.
+func playedPart(move *request.MovePlayer, played time.Duration) (*request.MovePlayer, bool) {
+	ms := max(int(played/time.Millisecond), 0)
+	part := &request.MovePlayer{FieldKey: move.FieldKey, Position: move.Position, Bounds: types.Rect[int16]{Left: move.Position.X, Top: move.Position.Y, Right: move.Position.X, Bottom: move.Position.Y}}
+	from, spent := move.Position, 0
+	for _, frag := range move.Fragments {
+		f := frag.(*dto.AbsoluteLifeMovement)
+		if spent+int(f.Duration) <= ms {
+			part.Fragments, spent, from = append(part.Fragments, f), spent+int(f.Duration), f.Position
+			continue
+		}
+		if left := ms - spent; left > 0 {
+			walked := *f
+			share := float64(left) / float64(f.Duration)
+			walked.Position = types.Vector2[int16]{X: from.X + int16(share*float64(f.Position.X-from.X)), Y: from.Y + int16(share*float64(f.Position.Y-from.Y))}
+			walked.Duration = int16(left)
+			part.Fragments = append(part.Fragments, &walked)
+		}
+		for _, frag := range part.Fragments {
+			p := frag.(*dto.AbsoluteLifeMovement).Position
+			part.Bounds.Left, part.Bounds.Right = min(part.Bounds.Left, p.X), max(part.Bounds.Right, p.X)
+			part.Bounds.Top, part.Bounds.Bottom = min(part.Bounds.Top, p.Y), max(part.Bounds.Bottom, p.Y)
+		}
+		part.KeyStates = move.KeyStates[:min(len(move.KeyStates), (ms+MoveTick-1)/MoveTick)]
+		return part, false
+	}
+	return move, true
 }
 
 // Place puts the character where the server places it after the move: where the absolute fragments of the move leave
@@ -339,7 +440,7 @@ func (b *Bot) Update(pkt any) {
 		if p.Character != nil {
 			b.Map, b.Spawn, b.HP = p.Character.Map, p.Character.SpawnPoint, p.Character.Hp
 		}
-		b.Moved, b.Foothold, b.Stood = nil, 0, 0
+		b.Moved, b.Foothold, b.Stood, b.playing = nil, 0, 0, nil
 		clear(b.NPCs)
 		clear(b.Mobs)
 		clear(b.MobHP)
@@ -349,7 +450,7 @@ func (b *Bot) Update(pkt any) {
 		clear(b.Drops)
 		clear(b.Reactors)
 	case *response.FieldRelocate:
-		b.Spawn, b.Moved, b.Foothold, b.Stood = p.Portal, nil, 0, 0
+		b.Spawn, b.Moved, b.Foothold, b.Stood, b.playing = p.Portal, nil, 0, 0, nil
 	case *response.UpdateSelfBuff:
 		for _, buff := range p.Buffs {
 			b.buffs[buff.Buff] = buff.Value
@@ -533,7 +634,7 @@ func (b *Bot) Update(pkt any) {
 }
 
 func (b *Bot) load(character *dto.Character) {
-	b.Moved = nil
+	b.Moved, b.playing = nil, nil
 	clear(b.NPCs)
 	clear(b.Mobs)
 	clear(b.MobHP)

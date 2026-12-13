@@ -481,8 +481,9 @@ func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], here float64, 
 		return status{kind: running}, true
 	}
 	if walking {
-		e.walk.cut()
-		return status{kind: running}, true
+		if e.walk.cut(a); e.walk.moving(a) {
+			return status{kind: running}, true
+		}
 	}
 	e.pace = rate
 	return e.swing(a, me, g.skill, g.targets), true
@@ -507,7 +508,7 @@ func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], here float64,
 	case !near:
 		e.walkTo(a, p.to)
 	case walking:
-		e.walk.cut()
+		e.walk.cut(a)
 	}
 	return status{kind: running}, true
 }
