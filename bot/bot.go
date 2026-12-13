@@ -1285,22 +1285,22 @@ func (b *Bot) KeepsAt(resources *wz.Resources, from types.Point[int16], vx, vy f
 	return b.keeps(resources, func(g *routeMap) *walker { return walkerAt(g, from) }, vx, vy)
 }
 
-// Fall is what a touch from either side (HitPush) costs the bot standing at at: the time to get back to at from where
-// it comes down off its floor, none where it keeps it, and the flight the push throws it into either way; false where
-// it comes down on no floor.
-func (b *Bot) Fall(resources *wz.Resources, at types.Point[int16]) (back, flight time.Duration, ok bool) {
+// Fall is what a touch pushing to the left, or to the right (HitPush), costs the bot standing at at: the time to get
+// back to at from where it comes down off its floor, none where it keeps it, and the flight the push throws it into;
+// false where it comes down on no floor.
+func (b *Bot) Fall(resources *wz.Resources, at types.Point[int16], left bool) (back, flight time.Duration, ok bool) {
 	graph := b.graph(resources)
 	graph.mu.Lock()
 	defer graph.mu.Unlock()
-	return graph.fall(at).durations()
+	return graph.fall(at).side(left).durations()
 }
 
 // Falls is Fall on map id on the forecast's graph (forecastRoute), at the points of stands the bot forecasts standing
 // at there. The fall at a point is found the first time it is asked and kept (travels), as the walks are (Walks).
-func (b *Bot) Falls(resources *wz.Resources, id uint32, stands []types.Point[int16]) func(at types.Point[int16]) (back, flight time.Duration, ok bool) {
+func (b *Bot) Falls(resources *wz.Resources, id uint32, stands []types.Point[int16]) func(at types.Point[int16], left bool) (back, flight time.Duration, ok bool) {
 	key := b.forecastRoute(resources, id)
-	falls := make(map[types.Point[int16]]knockCost, len(stands))
-	return func(at types.Point[int16]) (time.Duration, time.Duration, bool) {
+	falls := make(map[types.Point[int16]]knockSides, len(stands))
+	return func(at types.Point[int16], left bool) (time.Duration, time.Duration, bool) {
 		c, ok := falls[at]
 		if !ok {
 			travels.mu.Lock()
@@ -1317,7 +1317,7 @@ func (b *Bot) Falls(resources *wz.Resources, id uint32, stands []types.Point[int
 			travels.mu.Unlock()
 		}
 		falls[at] = c
-		return time.Duration(c.loss * float64(time.Millisecond)), time.Duration(c.flight * float64(time.Millisecond)), !c.lost
+		return c.side(left).durations()
 	}
 }
 

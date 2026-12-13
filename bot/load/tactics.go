@@ -269,9 +269,9 @@ func (e *huntExec) takeOff(a *BotActor, move *moveExec) {
 	e.walk.tick(a)
 }
 
-// secure reports whether a hit would leave the bot standing at at on that floor, pushed either way, or no mob can hit
-// it there: a mob of at's floor walks anywhere on it, through the bot as well, and touches or strikes it from either
-// side, and a mob whose attack reaches at from another floor walks along its own past the bot as well.
+// secure reports whether a hit would leave the bot standing at at on that floor, or no mob can hit it there: a hit
+// pushes the bot away from the mob that lands it, so a mob keeps it on the floor where its push does, and one at the
+// bot's x where a push either way does.
 func (e *huntExec) secure(a *BotActor, at types.Point[int16]) bool {
 	m := a.wz.Maps[a.b.Map]
 	floor := lanes.find(m, at)
@@ -286,9 +286,16 @@ func (e *huntExec) secure(a *BotActor, at types.Point[int16]) bool {
 		strikes := slices.ContainsFunc(model.Attacks, func(attack wz.MobAttack) bool {
 			return covers(&attack, mob.Position, at, true) || covers(&attack, mob.Position, at, false)
 		})
-		if a.mobs.floor(oid, mob.Position) == floor && (model.BodyAttack != 0 || len(model.Attacks) > 0) || strikes {
-			back, _, ok := a.b.Fall(a.wz, at)
-			return ok && back == 0
+		if threatens := a.mobs.floor(oid, mob.Position) == floor && (model.BodyAttack != 0 || len(model.Attacks) > 0) || strikes; !threatens {
+			continue
+		}
+		for _, left := range []bool{true, false} {
+			if left && mob.Position.X < at.X || !left && mob.Position.X > at.X {
+				continue
+			}
+			if back, _, ok := a.b.Fall(a.wz, at, left); !ok || back != 0 {
+				return false
+			}
 		}
 	}
 	return true
@@ -305,11 +312,12 @@ const (
 // prices are what the bot's losses cost it in seconds of hunting: a point of HP and of MP, and a death.
 type prices struct{ hp, mp, death float64 }
 
-// exposure is what standing somewhere for a while costs the bot in blows: how many land on it, the HP and MP each takes
-// on average, the chance that one kills it at all its HP (charStats.lethal), the flight each throws it into and the way
-// back where a hit pushed either way throws it off that floor (Bot.Fall), lost where it comes down on no floor.
+// exposure is what standing somewhere for a while costs the bot in blows: how many land on it, how many of those push
+// it to the left, the HP and MP each takes on average, the chance that one kills it at all its HP (charStats.lethal),
+// the flight each throws it into and the way back where it throws the bot off that floor (Bot.Fall), lost where one
+// comes down on no floor.
 type exposure struct {
-	blows        float64
+	blows, left  float64
 	hp, mp       float64
 	deaths       float64
 	back, flight time.Duration
@@ -384,22 +392,42 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor bool, model *wz.Mob, p
 	blows *= n
 	h := harms(model)
 	x.blows += blows
+	// A blow pushes the bot away from the mob that lands it, and one standing at the bot's x either way: 26 falls of
+	// 219 knocks off a floor of the user's, where pushing either way would have made 75 (docs/bot-history.ko.md
+	// 2026-12-14).
+	switch {
+	case pos.X > at.X:
+		x.left += blows
+	case pos.X == at.X:
+		x.left += blows / 2
+	}
 	x.hp, x.mp = x.hp+blows*(1-h.kills)*h.hp, x.mp+blows*(1-h.kills)*h.mp
 	x.deaths += blows * h.kills
 }
 
 // end takes the blows the mobs met land at most: none within the bot's invincibility of the one before
 // (invincibleAfterHit), and none after the one that kills it. Where any lands, fall tells the way back from where a
-// hit pushed either way throws the bot.
+// hit pushing to either side throws the bot, and each costs the bot as the blows pushing to that side share them.
 func (x *exposure) end(stand float64, fall bot.Fall) {
 	if x.blows == 0 {
 		return
 	}
 	met := x.blows
+	share := x.left / met
 	x.blows = min(met, stand/invincibleAfterHit.Seconds())
 	x.hp, x.mp, x.deaths = x.hp/met, x.mp/met, 1-math.Exp(-x.deaths*x.blows/met)
-	back, flight, ok := fall()
-	x.back, x.flight, x.lost = back, flight, !ok
+	for _, side := range []struct {
+		left  bool
+		share float64
+	}{{true, share}, {false, 1 - share}} {
+		if side.share == 0 {
+			continue
+		}
+		back, flight, ok := fall(side.left)
+		x.back += time.Duration(side.share * float64(back))
+		x.flight += time.Duration(side.share * float64(flight))
+		x.lost = x.lost || !ok
+	}
 }
 
 // over is what the blows cost: the HP and MP of each, the flight it throws the bot into, and the way back after each

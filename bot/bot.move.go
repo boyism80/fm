@@ -179,6 +179,23 @@ func (c knockCost) durations() (back, flight time.Duration, ok bool) {
 	return time.Duration(c.loss * float64(time.Millisecond)), time.Duration(c.flight * float64(time.Millisecond)), !c.lost
 }
 
+// knockSides is what the push of a hit costs a character at a point, the push to the left and the push to the right: a
+// hit pushes the character away from the mob that lands it (UserLocal_SetDamaged 0x7ADF5D).
+type knockSides [2]knockCost
+
+// side is the cost of the push to the left, or to the right.
+func (s knockSides) side(left bool) knockCost {
+	if left {
+		return s[0]
+	}
+	return s[1]
+}
+
+// worse is the cost of a push either way, where the side of the mob is not known: the more of the two.
+func (s knockSides) worse() knockCost {
+	return knockCost{loss: max(s[0].loss, s[1].loss), lost: s[0].lost || s[1].lost, flight: max(s[0].flight, s[1].flight)}
+}
+
 // and is what c and o cost together.
 func (c knockCost) and(o knockCost) knockCost {
 	return knockCost{loss: c.loss + o.loss, lost: c.lost || o.lost, flight: c.flight + o.flight}
@@ -327,14 +344,14 @@ func (c *routeCache) forget(key routeKey) {
 // travels keeps what a forecast asked of a map's route graph after the graph goes, the walks between its points
 // (Walks) and the falls from them (Falls): a forecast asks the same of the same points at each choice of ground,
 // and by then the graph of a map no bot stands on is gone.
-var travels = &travelCache{rows: make(map[rowKey]map[types.Point[int16]]travelTime), falls: make(map[fallKey]knockCost)}
+var travels = &travelCache{rows: make(map[rowKey]map[types.Point[int16]]travelTime), falls: make(map[fallKey]knockSides)}
 
 type travelCache struct {
 	mu sync.Mutex
 	// rows are the walks from one point of a map to each of the points a forecast asked of it; a row, once kept, does
 	// not change.
 	rows  map[rowKey]map[types.Point[int16]]travelTime
-	falls map[fallKey]knockCost
+	falls map[fallKey]knockSides
 }
 
 // rowKey is the walks on the route graph of a key from one point of its map.
@@ -397,7 +414,7 @@ type routeMap struct {
 	// which in water slows the sinking and so carries farther.
 	leaps, catches []leap
 	// falls caches fall by point, as the graph's edges are.
-	falls map[types.Point[int16]]knockCost
+	falls map[types.Point[int16]]knockSides
 }
 
 // build makes the graph of m for a character of the speed and jump of its key, which the client turns into factors of
@@ -406,7 +423,7 @@ func (g *routeMap) build(m *wz.Map) {
 	key := g.key
 	g.fs, g.speed, g.jump = 1, float64(key.speed)/100, float64(key.jump)/100
 	g.waterCuts, g.footholds, g.chainOf = make(map[int]bool), make(map[int16]wz.Foothold), make(map[int16]int)
-	g.ropeNodes, g.links, g.falls = make(map[int16][]int), make(map[int][]moveEdge), make(map[types.Point[int16]]knockCost)
+	g.ropeNodes, g.links, g.falls = make(map[int16][]int), make(map[int][]moveEdge), make(map[types.Point[int16]]knockSides)
 	// Flash Jump flies 350 px/s across and 250 px/s up, 40 and 20 more for every 4 levels of it
 	// (UserLocal_TryFlashJump 0x7BEBC4).
 	if key.flash != 0 {
@@ -1238,43 +1255,43 @@ func (g *routeMap) footholdAt(c int, x float64) (wz.Foothold, bool) {
 	return wz.Foothold{}, false
 }
 
-// fall is what a hit from either side, the push of a touch (HitPush), costs a character standing at p, or holding the
-// rope there: its flight, and the walk back to p from where it comes down off that floor or rope; lost where no route
-// gets back from there.
-func (g *routeMap) fall(p types.Point[int16]) knockCost {
+// fall is what a hit pushing to the left and one pushing to the right, the push of a touch (HitPush), each cost a
+// character standing at p, or holding the rope there: its flight, and the walk back to p from where it comes down off
+// that floor or rope; lost where no route gets back from there.
+func (g *routeMap) fall(p types.Point[int16]) knockSides {
 	if c, ok := g.falls[p]; ok {
 		return c
 	}
+	var sides knockSides
 	home, on := walkerAt(g, p).ground()
 	if !on {
 		fh, _, ok := g.below(float64(p.X), float64(p.Y), 0)
 		if !ok {
-			g.falls[p] = knockCost{lost: true}
-			return g.falls[p]
+			sides = knockSides{{lost: true}, {lost: true}}
+			g.falls[p] = sides
+			return sides
 		}
 		home = ground{chain: g.chainOf[fh.ID]}
 	}
-	var c knockCost
-	for _, dir := range []float64{-1, 1} {
+	for i, dir := range []float64{-1, 1} {
 		knocked, ok := g.knocked(p, dir)
 		if !ok {
-			c = knockCost{lost: true}
-			break
+			sides[i] = knockCost{lost: true}
+			continue
 		}
-		c.flight = max(c.flight, float64(knocked.spent))
-		landed, _ := knocked.ground()
-		if landed == home {
+		sides[i].flight = float64(knocked.spent)
+		if landed, _ := knocked.ground(); landed == home {
 			continue
 		}
 		back, ok := walkerAt(g, types.Point[int16]{X: int16(knocked.x), Y: int16(knocked.y)}).timeTo(p)
 		if !ok {
-			c = knockCost{lost: true}
-			break
+			sides[i] = knockCost{lost: true}
+			continue
 		}
-		c.loss = max(c.loss, float64(back)/float64(time.Millisecond))
+		sides[i].loss = float64(back) / float64(time.Millisecond)
 	}
-	g.falls[p] = c
-	return c
+	g.falls[p] = sides
+	return sides
 }
 
 // knock is what the push of a touch from either side costs a character flying through p on its way to home: nothing
@@ -1431,9 +1448,9 @@ type Fire func(at types.Point[int16], after float64) (rate, aloft float64)
 // hit there costs it, as Bot.Fall tells.
 type Striker func(at types.Point[int16], left bool, flight time.Duration, fall Fall) (Strike, bool)
 
-// Fall is the way back and the flight from where a hit pushed either way throws a character at a point, ok false where
-// it comes down on no floor it gets back from.
-type Fall func() (back, flight time.Duration, ok bool)
+// Fall is the way back and the flight from where a hit pushing to the left, or to the right, throws a character at a
+// point, ok false where it comes down on no floor it gets back from.
+type Fall func(left bool) (back, flight time.Duration, ok bool)
 
 // Strike is an attack a walk makes: its packet and the action's time. The client gives the action the arrow keys'
 // place, so the character stops on a floor and flies on in the air (VecCtrlUser_ReadInput 0x809EF5), and starts no jump
@@ -1928,7 +1945,7 @@ func (w *walker) exposure(chain int, x1, x2, after float64) knockCost {
 			continue
 		}
 		p := types.Point[int16]{X: int16(x), Y: int16(y)}
-		hits.pass(w.fire, p, after, exposeStep/(WalkSpeed*w.g.speed)*1000, w.g.fall(p))
+		hits.pass(w.fire, p, after, exposeStep/(WalkSpeed*w.g.speed)*1000, w.g.fall(p).worse())
 	}
 	return hits.cost()
 }
@@ -1941,7 +1958,7 @@ func (w *walker) grabExposure(x int16, y, after float64) knockCost {
 	}
 	var hits gauntlet
 	p := types.Point[int16]{X: x, Y: int16(y)}
-	hits.grab(w.fire, p, after, w.g.fall(p))
+	hits.grab(w.fire, p, after, w.g.fall(p).worse())
 	return hits.cost()
 }
 
@@ -2122,7 +2139,7 @@ func (w *walker) attack(by Striker) {
 		flight = time.Duration(max(w.flight(), MoveTick)) * time.Millisecond
 	}
 	at := types.Point[int16]{X: int16(w.x), Y: int16(w.y)}
-	s, ok := by(at, w.left, flight, func() (time.Duration, time.Duration, bool) { return w.g.fall(at).durations() })
+	s, ok := by(at, w.left, flight, func(left bool) (time.Duration, time.Duration, bool) { return w.g.fall(at).side(left).durations() })
 	if !ok {
 		return
 	}

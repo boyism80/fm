@@ -492,7 +492,7 @@ func (a *BotActor) lap(id uint32, cost prices, z zone, hunters int) lapped {
 					for _, r := range roamers {
 						x.meet(harms, r.floor == c.floor, r.mob, r.pos, at, r.share, stand)
 					}
-					x.end(stand, func() (time.Duration, time.Duration, bool) { return fall(at) })
+					x.end(stand, func(left bool) (time.Duration, time.Duration, bool) { return fall(at, left) })
 					if x.lost {
 						continue
 					}
