@@ -107,6 +107,9 @@ func (a *BotActor) build() {
 	if a.profile.Map != 0 {
 		a.say(fmt.Sprintf("/맵이동 %d", a.profile.Map))
 	}
+	if a.profile.Invincible {
+		a.say("/무적")
+	}
 	a.say("/플레이어모드")
 }
 
