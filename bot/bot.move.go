@@ -174,6 +174,11 @@ type knockCost struct {
 	flight float64
 }
 
+// durations are the way back and the flight of c, and false where c is lost (Fall).
+func (c knockCost) durations() (back, flight time.Duration, ok bool) {
+	return time.Duration(c.loss * float64(time.Millisecond)), time.Duration(c.flight * float64(time.Millisecond)), !c.lost
+}
+
 // and is what c and o cost together.
 func (c knockCost) and(o knockCost) knockCost {
 	return knockCost{loss: c.loss + o.loss, lost: c.lost || o.lost, flight: c.flight + o.flight}
@@ -1422,8 +1427,13 @@ type routeAttempt struct {
 type Fire func(at types.Point[int16], after float64) (rate, aloft float64)
 
 // Striker decides at a tick of a planned walk whether the character attacks from where it stands then, facing the
-// way it faces, on a floor or in the air: flight is how long it flies on before it lands, 0 on a floor.
-type Striker func(at types.Point[int16], left bool, flight time.Duration) (Strike, bool)
+// way it faces, on a floor or in the air: flight is how long it flies on before it lands, 0 on a floor. fall is what a
+// hit there costs it, as Bot.Fall tells.
+type Striker func(at types.Point[int16], left bool, flight time.Duration, fall Fall) (Strike, bool)
+
+// Fall is the way back and the flight from where a hit pushed either way throws a character at a point, ok false where
+// it comes down on no floor it gets back from.
+type Fall func() (back, flight time.Duration, ok bool)
 
 // Strike is an attack a walk makes: its packet and the action's time. The client gives the action the arrow keys'
 // place, so the character stops on a floor and flies on in the air (VecCtrlUser_ReadInput 0x809EF5), and starts no jump
@@ -2111,7 +2121,8 @@ func (w *walker) attack(by Striker) {
 	if w.fh == 0 {
 		flight = time.Duration(max(w.flight(), MoveTick)) * time.Millisecond
 	}
-	s, ok := by(types.Point[int16]{X: int16(w.x), Y: int16(w.y)}, w.left, flight)
+	at := types.Point[int16]{X: int16(w.x), Y: int16(w.y)}
+	s, ok := by(at, w.left, flight, func() (time.Duration, time.Duration, bool) { return w.g.fall(at).durations() })
 	if !ok {
 		return
 	}

@@ -1468,7 +1468,7 @@ func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs ar
 // stay is the exp and the seconds of the option's casts from at (rate); ok is false where a blow there throws the bot
 // off for good.
 func (e *huntExec) stay(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption, left time.Duration) (exp, secs float64, ok bool) {
-	x := e.exposure(a, s, at, mobs, float64(o.casts)*o.hold)
+	x := e.exposure(a, s, at, mobs, float64(o.casts)*o.hold, func() (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at) })
 	if x.lost {
 		return 0, 0, false
 	}

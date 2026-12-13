@@ -1193,8 +1193,7 @@ func (b *Bot) Fall(resources *wz.Resources, at types.Point[int16]) (back, flight
 	graph := b.graph(resources)
 	graph.mu.Lock()
 	defer graph.mu.Unlock()
-	c := graph.fall(at)
-	return time.Duration(c.loss * float64(time.Millisecond)), time.Duration(c.flight * float64(time.Millisecond)), !c.lost
+	return graph.fall(at).durations()
 }
 
 // Falls is Fall on map id on the forecast's graph (forecastRoute), at the points of stands the bot forecasts standing

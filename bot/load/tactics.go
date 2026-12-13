@@ -25,14 +25,23 @@ const (
 // crowd attack it would have made at once. What a strike on the way earns is what it adds to the plan (huntExec.lap):
 // what it takes of the mobs the plan does not strike, and the casts it saves the plan, which strikes until the mob it
 // takes longest to kill dies. Counting what it took of the plan's mobs had the bot hit the crowd it went for one mob at
-// a time: its Crusher struck 1.78 mobs, the user's 2.17 (docs/work-2026-12-12.ko.md 12-13).
+// a time: its Crusher struck 1.78 mobs, the user's 2.17 (docs/work-2026-12-12.ko.md 12-13). The walk held there costs
+// the blows that land meanwhile as standing there does (exposure), and the bot strikes on no point where one throws it
+// below every floor: a strike on the way that cost only the held walk had a Dark Knight shoot on the edge of the top
+// floor, fall to the floor below, climb back and shoot there again: 26 falls in 10 minutes live, and 12.4 in 5 minutes
+// of the sim, 7.6 once the blows were priced (docs/bot-history.ko.md 2026-12-13).
 func (e *huntExec) aim(a *BotActor) strikeChoice {
-	return func(me types.Point[int16], facing bool, flight time.Duration, hit map[uint32]bool, left purse) (uint32, bool) {
+	return func(me types.Point[int16], facing bool, flight time.Duration, fall bot.Fall, hit map[uint32]bool, left purse) (uint32, bool) {
 		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, flight > 0, hit, left)
 		if len(o.targets) == 0 {
 			return 0, false
 		}
 		cost := o.took - min(o.hold, flight.Seconds())
+		x := e.exposure(a, a.stats(), me, arrival{}, cost, fall)
+		if x.lost {
+			return 0, false
+		}
+		cost += x.over(a.prices(e.act))
 		if o.besides(e.lap)+o.once+o.saves(e.lap)*e.pace < e.pace*cost {
 			return 0, false
 		}
@@ -231,8 +240,8 @@ type exposure struct {
 }
 
 // exposure is what standing at at for stand seconds costs the bot in blows, from the mobs of its map as it finds them
-// there.
-func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mobs arrival, stand float64) exposure {
+// there; fall is what a blow there costs it.
+func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mobs arrival, stand float64, fall bot.Fall) exposure {
 	var x exposure
 	m := a.wz.Maps[a.b.Map]
 	floor := lanes.find(m, at)
@@ -245,7 +254,7 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 			x.meet(harms, a.mobs.floor(oid, mob.Position) == floor, model, mobs.finds(oid, mob, at), at, 1, stand)
 		}
 	}
-	x.end(stand, func() (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at) })
+	x.end(stand, fall)
 	return x
 }
 
@@ -305,7 +314,7 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor bool, model *wz.Mob, p
 // end takes the blows the mobs met land at most: none within the bot's invincibility of the one before
 // (invincibleAfterHit), and none after the one that kills it. Where any lands, fall tells the way back from where a
 // hit pushed either way throws the bot.
-func (x *exposure) end(stand float64, fall func() (time.Duration, time.Duration, bool)) {
+func (x *exposure) end(stand float64, fall bot.Fall) {
 	if x.blows == 0 {
 		return
 	}

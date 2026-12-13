@@ -327,7 +327,7 @@ func (a *BotActor) kills(skill uint32, mob foe) bool {
 
 // strikeChoice names the attack to make from me facing left or right, on a floor or in the air, past the mobs
 // already hit and with what is left to spend; false where there is none to make.
-type strikeChoice func(me types.Point[int16], left bool, flight time.Duration, hit map[uint32]bool, spare purse) (uint32, bool)
+type strikeChoice func(me types.Point[int16], left bool, flight time.Duration, fall bot.Fall, hit map[uint32]bool, spare purse) (uint32, bool)
 
 // striker plans the attacks of one walk. choose names the attack to make from a spot, given the mobs the walk's
 // earlier strikes hit and what they left to spend; the striker keeps the attacks until the walk sends them.
@@ -349,8 +349,8 @@ func (a *BotActor) newStriker(choose strikeChoice) *striker {
 		felled: make(map[uint32]bool), left: make(map[uint32]float64), finals: make(map[*finalSwing]bool)}
 }
 
-func (s *striker) strike(at types.Point[int16], left bool, flight time.Duration) (bot.Strike, bool) {
-	skill, ok := s.choose(at, left, flight, s.hit, s.spare)
+func (s *striker) strike(at types.Point[int16], left bool, flight time.Duration, fall bot.Fall) (bot.Strike, bool) {
+	skill, ok := s.choose(at, left, flight, fall, s.hit, s.spare)
 	if !ok {
 		return bot.Strike{}, false
 	}
@@ -365,7 +365,7 @@ func (s *striker) strike(at types.Point[int16], left bool, flight time.Duration)
 // follow makes Final Attack f on the walk when its time comes.
 func (s *striker) follow(f *finalSwing) bot.Striker {
 	s.finals[f] = true
-	return func(at types.Point[int16], left bool, flight time.Duration) (bot.Strike, bool) {
+	return func(at types.Point[int16], left bool, flight time.Duration, _ bot.Fall) (bot.Strike, bool) {
 		air := flight > 0
 		pkt, st, ok := s.a.swingFinal(f, at, left, air, s.felled)
 		if !ok {
@@ -435,7 +435,7 @@ func (s *striker) sent(pkt bot.Outbound) {
 // without the mob knocking it back, with the attack of the least MP that does; a mob that would hold it longer it
 // leaves alone.
 func (a *BotActor) passing() strikeChoice {
-	return func(me types.Point[int16], left bool, flight time.Duration, hit map[uint32]bool, spare purse) (uint32, bool) {
+	return func(me types.Point[int16], left bool, flight time.Duration, _ bot.Fall, hit map[uint32]bool, spare purse) (uint32, bool) {
 		s, air := a.stats(), flight > 0
 		best, found := uint32(0), false
 		for _, skill := range a.attacks() {
