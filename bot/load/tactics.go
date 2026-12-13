@@ -390,7 +390,7 @@ func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], here float64, 
 	if rate <= here {
 		return status{}, false
 	}
-	if c, ok := e.spot(a, me, prey, rate, nil); ok {
+	if c, ok := e.spot(a, me, prey, rate); ok {
 		e.head(a, me, rate, c)
 		return status{kind: running}, true
 	}
@@ -413,7 +413,7 @@ func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], here float64,
 	if p.rate <= here || near && p.after == 0 {
 		return status{}, false
 	}
-	if c, ok := e.spot(a, me, prey, p.rate, nil); ok {
+	if c, ok := e.spot(a, me, prey, p.rate); ok {
 		e.head(a, me, p.rate, c)
 		return status{kind: running}, true
 	}

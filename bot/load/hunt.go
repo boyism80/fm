@@ -164,7 +164,7 @@ func (e *huntExec) tick(a *BotActor) status {
 		if e.leads(a, here) {
 			return status{kind: running}
 		}
-		if c, ok := e.spot(a, me, prey, here, nil); ok {
+		if c, ok := e.spot(a, me, prey, here); ok {
 			e.head(a, me, here, c)
 			return status{kind: running}
 		}
@@ -173,9 +173,6 @@ func (e *huntExec) tick(a *BotActor) status {
 			return status{kind: running}
 		}
 		e.aimFor(here, o)
-		if e.advance(a, me, o) {
-			return status{kind: running}
-		}
 		return e.swing(a, me, o.skill, o.targets)
 	}
 
@@ -195,7 +192,7 @@ func (e *huntExec) tick(a *BotActor) status {
 	if e.leads(a, here) {
 		return status{kind: running}
 	}
-	if c, ok := e.spot(a, me, prey, here, nil); ok {
+	if c, ok := e.spot(a, me, prey, here); ok {
 		e.head(a, me, here, c)
 		return status{kind: running}
 	}
@@ -1247,8 +1244,8 @@ type spotChoice struct {
 // (rate), when that beats rate, what attacking from here is worth per second. The bot knows where every mob of the map
 // stands: it weighs each point of any floor from which one of its attacks reaches a mob, near or across the map, so a
 // crowd attack draws it in among the mobs, before them or under them, and a crowd that built up elsewhere draws it
-// there once striking it is worth the walk. The mobs of skip count as gone.
-func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, skip map[uint32]bool) (spotChoice, bool) {
+// there once striking it is worth the walk.
+func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64) (spotChoice, bool) {
 	if a.b.Foothold <= 0 {
 		return spotChoice{}, false
 	}
@@ -1270,7 +1267,7 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, 
 	var footholds []wz.Foothold
 	for oid, mob := range a.b.Mobs {
 		model := a.wz.Monsters[mob.MobId]
-		if model == nil || model.Invincible || skip[oid] || !e.inZone(a, mob.Position) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
+		if model == nil || model.Invincible || !e.inZone(a, mob.Position) || a.blocked(mobKey(oid)) || a.outOfReach(me, mob.Position) {
 			continue
 		}
 		body := model.BodyAt(mob.Position, mob.Stance%2 != 0)
@@ -1313,7 +1310,7 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64, 
 						}
 						walk := way.Time
 						mobs := arrival{herd: herd, after: walk}
-						o := e.strikeFrom(a, at, mobs, skip, spare)
+						o := e.strikeFrom(a, at, mobs, nil, spare)
 						if len(o.targets) == 0 {
 							continue
 						}
@@ -1397,63 +1394,6 @@ func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spot
 		a.fail(key, "EXPOSED")
 		a.chase.key = ""
 	}
-}
-
-// advance makes strike o, which the bot would make standing at me, in a jump toward where it hunts next on its floor,
-// when it is the last strike of the crowd here (finishes): the bot would walk there once it lands, and goes part of
-// the way while it strikes. The next spot is the one it picks with the mobs o strikes gone; the jump faces back at
-// them where they are behind it. An earlier strike stays: the mobs it leaves alive come at the bot standing, and
-// a bot that walks on draws them out in a line its attack catches fewer of. It reports false where no jump toward
-// there strikes for the hunt's pace, lands nearer the next spot, and is secure (jump), and the bot strikes standing.
-func (e *huntExec) advance(a *BotActor, me types.Point[int16], o attackOption) bool {
-	if a.b.Foothold <= 0 || !a.airStrike(o.skill) || len(o.targets) == 0 {
-		return false
-	}
-	skip := make(map[uint32]bool, len(o.targets))
-	for _, oid := range o.targets {
-		skip[oid] = true
-	}
-	if !e.finishes(a, me, o, skip) {
-		return false
-	}
-	next, ok := e.spot(a, me, me, 0, skip)
-	m := a.wz.Maps[a.b.Map]
-	if !ok || lanes.find(m, next.at) != lanes.find(m, me) {
-		return false
-	}
-	dir := 1
-	if next.at.X < me.X {
-		dir = -1
-	}
-	behind := false
-	if mob, ok := a.b.Mobs[o.targets[0]]; ok {
-		behind = (mob.Position.X < me.X) == (dir > 0)
-	}
-	leap := newLeap(a, dir, behind, e.aim(a))
-	return leap.prepare(a) && absDiff(leap.end.X, next.at.X) < absDiff(me.X, next.at.X) && e.jump(a, me, leap, true)
-}
-
-// finishes reports whether strike o kills on average every mob it hits (targets, as skip), and leaves no other in reach
-// of the bot's attacks from me. A sparing attack kills none.
-func (e *huntExec) finishes(a *BotActor, me types.Point[int16], o attackOption, targets map[uint32]bool) bool {
-	if traitOf(o.skill).sparing {
-		return false
-	}
-	s := a.stats()
-	for i, oid := range o.targets {
-		mob, ok := a.b.Mobs[oid]
-		if !ok {
-			continue
-		}
-		model := a.wz.Monsters[mob.MobId]
-		if model == nil {
-			return false
-		}
-		if _, dmg := s.blow(a, a.foe(oid), o.skill, i, len(o.targets)); dmg < a.hpLeft(oid, model) {
-			return false
-		}
-	}
-	return len(e.pick(a, me, arrival{}, a.attacks(), []bool{false, true}, false, targets, a.spare()).targets) == 0
 }
 
 // leads reports whether the walk under way still leads to a point worth more a second than rate, striking from there
