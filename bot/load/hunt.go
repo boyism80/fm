@@ -481,9 +481,9 @@ func (a *BotActor) swingBox(action uint8, me types.Point[int16], left bool) (typ
 }
 
 // attacks are the attacks the bot makes on its map, the basic one among them, the one worth most a second first: the
-// exp of the HP each takes of a full crowd of the map's mobs, each kind by its share of them. An attack the mobs are
-// immune to, or Heal among the living, comes last, as it is worth nothing there. They are ranked once between two
-// packets, as the stats are.
+// exp of a full crowd of the map's mobs over the casts that kill it, each kind by its share of them, as the hunt
+// weighs a strike (pick). An attack the mobs are immune to, or Heal among the living, comes last, as it is worth
+// nothing there. They are ranked once between two packets, as the stats are.
 func (a *BotActor) attacks() []uint32 {
 	if a.ranked != nil && a.rankedOn == a.b.Map {
 		return a.ranked
@@ -511,9 +511,16 @@ func (a *BotActor) attacks() []uint32 {
 				continue
 			}
 			hp := math.Max(float64(mob.MaxHP), 1)
+			casts := 0.0
 			for i := range n {
-				worth[skill] += float64(count) * s.worth(a, foe{Mob: mob}, skill, i, n, hp) / hp * float64(mob.EXP)
+				dealt := s.worth(a, foe{Mob: mob}, skill, i, n, hp)
+				if dealt <= 0 {
+					casts = math.Inf(1)
+					break
+				}
+				casts = max(casts, math.Ceil(hp/dealt))
 			}
+			worth[skill] += float64(count) * float64(n) * float64(mob.EXP) / casts
 		}
 		worth[skill] /= a.attackTime(skill, a.meanDelay(skill, s), n).Seconds()
 	}
