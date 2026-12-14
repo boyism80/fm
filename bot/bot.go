@@ -113,9 +113,12 @@ type Bot struct {
 	clock func() time.Time
 	// tape records the bot's packets when its run records them (BotLoad.Record), nil otherwise.
 	tape *tape
-	// playing is the walk on a floor the character plays now, from playFrom, and sends once it has played it (Play).
+	// playing is the walk on a floor the character plays now, from playFrom (Play). path is what it played that the
+	// bot has not sent yet, the path begun at pathFrom (record).
 	playing  *request.MovePlayer
 	playFrom time.Time
+	path     *request.MovePlayer
+	pathFrom time.Time
 }
 
 type Relog struct {
@@ -212,11 +215,12 @@ func (b *Bot) Send(pkt Outbound) error {
 			}
 		}
 	}
-	// Another move breaks off the walk the character plays where it is, and goes out after what it played of it.
-	if _, ok := pkt.(*request.MovePlayer); ok && b.playing != nil {
+	// Another move breaks off the walk the character plays where it is, and goes out on the path played before it.
+	if move, ok := pkt.(*request.MovePlayer); ok {
 		if err := b.Cut(b.Now()); err != nil {
 			return err
 		}
+		pkt = b.join(move)
 	}
 	if err := b.conn.Send(pkt); err != nil {
 		return err
@@ -241,7 +245,8 @@ func Playable(fragments []dto.MoveFragment) bool {
 // Play has the character play move from from: a walk on a floor, a flight or a climb. The client records the path the
 // character walks and sends it once it has walked it, every flush (MovePath_ShouldFlush 0x5C7864); an attack goes out at once and sends no path
 // (0x7A7789, 0x7A9C77, 0x7ABB96), so a player breaks a walk off to strike at any moment. The bot does the same: it
-// sends the move once played (Played), or what it played of it once it breaks it off (Cut). Sending the walk before
+// records the move once played (Played), or what it played of it once it breaks it off (Cut), and sends the path a
+// flush after it began (record). Sending the walk before
 // it played held each strike the bot chose on the way until the walk sent ended, 0.47 s on average
 // (docs/bot-history.ko.md 2026-12-13). A hit in the air changes the speed the character flies at once
 // (VecCtrl_TakeImpact 0x7F6F26); a flight sent ahead had the bot fly on to its landing and only then take the push,
@@ -265,20 +270,22 @@ func (b *Bot) Playing() bool {
 func (b *Bot) Played(now time.Time) (bool, error) {
 	move := b.playing
 	if move == nil {
-		return true, nil
+		return true, b.flush(now)
 	}
 	part, whole := playedPart(move, now.Sub(b.playFrom))
 	if !whole {
 		if len(part.Fragments) > 0 {
 			b.Place(part)
 		}
-		return false, nil
+		return false, b.flush(now)
 	}
 	b.playing = nil
-	return true, b.Send(move)
+	b.Place(move)
+	b.record(move, b.playFrom)
+	return true, b.flush(now)
 }
 
-// Cut ends the move the character plays where it is at now: it sends what it played of it, and drops the rest.
+// Cut ends the move the character plays where it is at now: it records what it played of it, and drops the rest.
 func (b *Bot) Cut(now time.Time) error {
 	move := b.playing
 	if move == nil {
@@ -286,9 +293,52 @@ func (b *Bot) Cut(now time.Time) error {
 	}
 	b.playing = nil
 	if part, _ := playedPart(move, now.Sub(b.playFrom)); len(part.Fragments) > 0 {
-		return b.Send(part)
+		b.Place(part)
+		b.record(part, b.playFrom)
 	}
-	return nil
+	return b.flush(now)
+}
+
+// record adds the move the character played from from to the path the bot has not sent. The client records the path as
+// the character goes and sends it once a flush has passed since it began, whatever the character does meanwhile: a
+// strike or a stop does not send it (MovePath_ShouldFlush 0x5C7864, SendMovePlayer 0x8098EF). Sending each walk as it
+// ended or broke off sent half of the bot's moves under 0.4 s apart, where the users' clients sent 90% of theirs 0.5 s
+// apart (docs/bot-history.ko.md 2026-12-15).
+func (b *Bot) record(move *request.MovePlayer, from time.Time) {
+	if b.path == nil {
+		path := *move
+		path.Fragments, path.KeyStates = slices.Clone(move.Fragments), slices.Clone(move.KeyStates)
+		b.path, b.pathFrom = &path, from
+		return
+	}
+	b.path.Fragments = append(b.path.Fragments, move.Fragments...)
+	b.path.KeyStates = append(b.path.KeyStates, move.KeyStates...)
+	b.path.Bounds = types.Rect[int16]{Left: min(b.path.Bounds.Left, move.Bounds.Left), Top: min(b.path.Bounds.Top, move.Bounds.Top), Right: max(b.path.Bounds.Right, move.Bounds.Right), Bottom: max(b.path.Bounds.Bottom, move.Bounds.Bottom)}
+}
+
+// flush sends the path recorded once a flush has passed since it began.
+func (b *Bot) flush(now time.Time) error {
+	if b.path == nil || now.Sub(b.pathFrom) < moveFlush*time.Millisecond {
+		return nil
+	}
+	path := b.path
+	b.path, path.FieldKey = nil, b.FieldKey
+	if b.conn == nil {
+		return fmt.Errorf("bot %s is not connected", b.Name)
+	}
+	return b.conn.Send(path)
+}
+
+// join is move sent on the path recorded before it, which goes out with it.
+func (b *Bot) join(move *request.MovePlayer) *request.MovePlayer {
+	if b.path == nil {
+		return move
+	}
+	b.record(move, b.pathFrom)
+	path := b.path
+	b.path = nil
+	path.FieldKey = move.FieldKey
+	return path
 }
 
 // Finish sends the move the character plays whole at once, and gives when the other clients end playing it: a
@@ -477,7 +527,7 @@ func (b *Bot) Update(pkt any) {
 		if p.Character != nil {
 			b.Map, b.Spawn, b.HP = p.Character.Map, p.Character.SpawnPoint, p.Character.Hp
 		}
-		b.Moved, b.Foothold, b.Stood, b.playing = nil, 0, 0, nil
+		b.Moved, b.Foothold, b.Stood, b.playing, b.path = nil, 0, 0, nil, nil
 		clear(b.NPCs)
 		clear(b.Mobs)
 		clear(b.MobHP)
@@ -487,7 +537,7 @@ func (b *Bot) Update(pkt any) {
 		clear(b.Drops)
 		clear(b.Reactors)
 	case *response.FieldRelocate:
-		b.Spawn, b.Moved, b.Foothold, b.Stood, b.playing = p.Portal, nil, 0, 0, nil
+		b.Spawn, b.Moved, b.Foothold, b.Stood, b.playing, b.path = p.Portal, nil, 0, 0, nil, nil
 	case *response.UpdateSelfBuff:
 		for _, buff := range p.Buffs {
 			b.buffs[buff.Buff] = buff.Value
@@ -671,7 +721,7 @@ func (b *Bot) Update(pkt any) {
 }
 
 func (b *Bot) load(character *dto.Character) {
-	b.Moved, b.playing = nil, nil
+	b.Moved, b.playing, b.path = nil, nil, nil
 	clear(b.NPCs)
 	clear(b.Mobs)
 	clear(b.MobHP)
