@@ -29,7 +29,11 @@ const (
 // the blows that land meanwhile as standing there does (exposure), and the bot strikes on no point where one throws it
 // below every floor: a strike on the way that cost only the held walk had a Dark Knight shoot on the edge of the top
 // floor, fall to the floor below, climb back and shoot there again: 26 falls in 10 minutes live, and 12.4 in 5 minutes
-// of the sim, 7.6 once the blows were priced (docs/bot-history.ko.md 2026-12-13).
+// of the sim, 7.6 once the blows were priced (docs/bot-history.ko.md 2026-12-13). A second the strike holds the walk
+// puts off the plan and all the hunting after it, so it is worth what the plan earns a second and no less than what the
+// hunt on the ground earns (huntRate): a plan that walks far to its mobs earns less than that, and weighed by it alone
+// a Fire/Poison mage cast Meteor on the way at one or two mobs, 4.85 a cast against 7.61 standing (docs/bot-history.ko.md
+// 2026-12-15).
 func (e *huntExec) aim(a *BotActor) strikeChoice {
 	return func(me types.Point[int16], facing bool, flight time.Duration, fall bot.Fall, hit map[uint32]bool, left purse) (uint32, bool) {
 		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, flight > 0, hit, left)
@@ -42,7 +46,8 @@ func (e *huntExec) aim(a *BotActor) strikeChoice {
 			return 0, false
 		}
 		cost += x.over(a.prices(e.act))
-		if o.besides(e.lap)+o.once+o.saves(e.lap)*e.pace < e.pace*cost {
+		second := max(e.pace, a.huntRate())
+		if o.besides(e.lap)+o.once+o.saves(e.lap)*second < second*cost {
 			return 0, false
 		}
 		return o.skill, true

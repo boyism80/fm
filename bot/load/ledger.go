@@ -73,6 +73,16 @@ func (l *ledger) yielded(id uint32) (ratio, seconds, income, spend float64) {
 	return y.earned / y.promised, y.seconds, y.income / y.seconds, y.spend / y.seconds
 }
 
+// huntRate is the exp a second, at the brain's price of exp, that the bot's hunting on its map earned over the time
+// the ledger books there, or what the forecast of the ground promised before a minute of it.
+func (a *BotActor) huntRate() float64 {
+	rate := a.ledger.promise[a.b.Map]
+	if y := a.ledger.yields[a.b.Map]; y.seconds >= ledgerSpan.Seconds() {
+		rate = y.earned / y.seconds
+	}
+	return rate / a.brain.world.rates.Exp
+}
+
 // lose books what a death on ground id cost. A party shares it, for what kills one member is too hard for the ground
 // they hunt together.
 func (a *BotActor) lose(id uint32, cost loss) {
