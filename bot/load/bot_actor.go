@@ -54,8 +54,10 @@ type BotActor struct {
 	root     *actor.RootContext
 	self     *actor.PID
 	stop     chan struct{}
-	// retick is how long after the tick it played the actor wants the next (nextTick).
+	// retick is how long after the tick it played the actor wants the next (nextTick), and woken when a routine asked to
+	// play again (wake).
 	retick chan time.Duration
+	woken  time.Time
 	rng    *rand.Rand
 	now    time.Time
 	ready  bool
@@ -327,14 +329,23 @@ func (a *BotActor) receive(msg *packetReceived) {
 }
 
 // nextTick is how long after the tick it played the bot plays the next: a tick's time, or less where the action the
-// character plays ends sooner, as the client starts the next attack of a held key the frame the action ends. On the
-// tick's beat alone the bot struck each tick after its action ended: a Marksman shot every 0.8 s where the user shot
-// every 0.74, and every class's attacks came on tenths of a second (docs/bot-history.ko.md 2026-12-15).
+// character plays ends sooner, as the client starts the next attack of a held key the frame the action ends, or a
+// routine asked to play again sooner (wake). On the tick's beat alone the bot struck each tick after its action ended:
+// a Marksman shot every 0.8 s where the user shot every 0.74, and every class's attacks came on tenths of a second
+// (docs/bot-history.ko.md 2026-12-15).
 func (a *BotActor) nextTick() time.Duration {
-	if left := a.acting.Sub(a.now); left > 0 && left < tickInterval {
-		return left
+	next := tickInterval
+	for _, at := range []time.Time{a.acting, a.woken} {
+		if left := at.Sub(a.now); left > 0 && left < next {
+			next = left
+		}
 	}
-	return tickInterval
+	return next
+}
+
+// wake asks for a tick at at, where it comes before the next.
+func (a *BotActor) wake(at time.Time) {
+	a.woken = at
 }
 
 func (a *BotActor) tick() {

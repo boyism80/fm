@@ -895,7 +895,8 @@ func (c *inPlace) attack(p types.Point[int16]) bool {
 }
 
 // swing sends one attack the way the client builds it and holds the character for the action's delay. When the
-// first target is behind, the client turns first; the server checks the area from the way the bot faces.
+// first target is behind, the client turns first; the server checks the area from the way the bot faces. The attack
+// goes as soon as the turn has played: a tick later, a Marksman lost a tenth of a second on 31% of its shots.
 func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targets []uint32) status {
 	// The other clients play an attack as it comes, so it waits for the moves before it to play: the character
 	// attacks from where they end.
@@ -910,7 +911,8 @@ func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targe
 			return failWith("SEND")
 		}
 		sent(a, face)
-		e.nextSwing = a.now.Add(tickInterval)
+		e.nextSwing = a.played
+		a.wake(e.nextSwing)
 		return status{kind: running}
 	}
 
