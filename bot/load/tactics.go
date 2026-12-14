@@ -532,7 +532,10 @@ func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], here float64,
 		e.head(a, me, p.rate, c)
 		return status{kind: running}, true
 	}
+	// The walk there strikes on its way by what the plan earns (aim), as one to a spot does (head).
+	e.aimFor(p.rate, p.lap)
 	switch {
+	case !near && e.bound(a, me, p.to, p.rate):
 	case !near:
 		e.walkTo(a, p.to)
 	case walking:
@@ -541,12 +544,13 @@ func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], here float64,
 	return status{kind: running}, true
 }
 
-// plan is a walk along the floor to the point to and a wait, after in all, before the strikes that kill what they
+// plan is a walk along the floor to the point to and a wait, after in all, before the strikes lap that kill what they
 // hit there, and what that is worth a second (onward).
 type plan struct {
 	to    types.Point[int16]
 	after time.Duration
 	rate  float64
+	lap   attackOption
 }
 
 // bide is the walk along its floor and the wait for the mobs that chase the bot (onward) it gains most by, to the left
@@ -716,7 +720,7 @@ func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], flo
 				exp += struck(next.targets)
 			}
 			if r := exp / (lead + secs); r > best.rate {
-				best = plan{to: to, after: walk + wait, rate: r}
+				best = plan{to: to, after: walk + wait, rate: r, lap: next}
 			}
 		}
 	}

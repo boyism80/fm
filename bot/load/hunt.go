@@ -161,7 +161,8 @@ func (e *huntExec) tick(a *BotActor) status {
 		if st, ok := e.await(a, me, prey, here, walking, plans); ok {
 			return st
 		}
-		if e.leads(a, here) {
+		if rate, ok := e.leads(a, here); ok {
+			e.bound(a, me, e.walkGoal, rate)
 			return status{kind: running}
 		}
 		if c, ok := e.spot(a, me, prey, here); ok {
@@ -197,7 +198,8 @@ func (e *huntExec) tick(a *BotActor) status {
 	if st, ok := e.await(a, me, prey, here, walking, plans); ok {
 		return st
 	}
-	if e.leads(a, here) {
+	if rate, ok := e.leads(a, here); ok {
+		e.bound(a, me, e.walkGoal, rate)
 		return status{kind: running}
 	}
 	if c, ok := e.spot(a, me, prey, here); ok {
@@ -1421,31 +1423,8 @@ func (e *huntExec) head(a *BotActor, me types.Point[int16], here float64, c spot
 		a.now.Format("15:04:05.000"), a.b.Name, me.X, me.Y, c.at.X, c.at.Y, here, c.rate, c.skill, c.targets,
 		c.walk.Seconds(), a.b.Map))
 	e.aimFor(c.rate, c.lap)
-	// A player makes the way to a spot on its floor in a jump that strikes in the air (aim), the action playing as the
-	// character flies on, where that beats walking there and striking standing: the strike in the air is one of the casts
-	// that kill what the bot strikes where it lands, made in the flight as far as its action holds the character. The
-	// bot walked before a quarter of its strikes on a floor and struck 1.6 s after the one before when it did, the user
-	// before 57% and 1.19 s after; a Dark Knight 125 earned 3% more in the sim jumping so (docs/bot-history.ko.md
-	// 2026-12-14). A Captain, whose action is shorter than the flight, earned 6% less jumping whenever the jump struck.
-	m := a.wz.Maps[a.b.Map]
-	if floor := lanes.find(m, me); a.b.Foothold > 0 && floor != nil && floor == lanes.find(m, c.at) && c.at.X != me.X {
-		dir := 1
-		if c.at.X < me.X {
-			dir = -1
-		}
-		leap := newLeap(a, dir, (dir < 0) != (a.b.Stance%2 != 0), e.aim(a))
-		if e.lands(a, me, leap) && leap.struck() {
-			flight := leap.span()
-			mobs := arrival{herd: a.mobs.herd(), after: flight}
-			rest := e.strikeFrom(a, leap.end, mobs, nil, a.spare())
-			if len(rest.targets) > 0 {
-				if exp, secs, ok := e.stay(a, a.stats(), leap.end, mobs, rest, 0); ok && exp/(secs-min(rest.hold, flight.Seconds())) > c.rate {
-					a.metrics.add(&a.metrics.Leaps, 1)
-					e.takeOff(a, leap)
-					return
-				}
-			}
-		}
+	if e.bound(a, me, c.at, c.rate) {
+		return
 	}
 	e.approach(a, me, mobKey(c.lap.targets[0]), c.at)
 }
@@ -1472,25 +1451,68 @@ func (e *huntExec) approach(a *BotActor, me types.Point[int16], key string, to t
 }
 
 // leads reports whether the walk under way still leads to a point worth more a second than rate, striking from there
-// with the rest of the walk counted (rate). The bot keeps on to where it was going while that is so, as a player does,
-// rather than turning for each other point that looks a little better as the mobs move: the crowd it heads for comes
-// at it as well. A walk that came to pass a point where a hit throws it below every floor, as a mob turned on it, leads
-// nowhere (spot).
-func (e *huntExec) leads(a *BotActor, rate float64) bool {
+// with the rest of the walk counted (rate), and what that point is worth. The bot keeps on to where it was going while
+// that is so, as a player does, rather than turning for each other point that looks a little better as the mobs move:
+// the crowd it heads for comes at it as well. A walk that came to pass a point where a hit throws it below every floor,
+// as a mob turned on it, leads nowhere (spot).
+func (e *huntExec) leads(a *BotActor, rate float64) (float64, bool) {
 	if e.walk == nil || !e.walk.moving(a) {
-		return false
+		return 0, false
 	}
 	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
 	if !ok {
-		return false
+		return 0, false
 	}
 	way, ok := travel(e.walkGoal)
 	if !ok || way.Exposed {
-		return false
+		return 0, false
 	}
 	mobs := arrival{herd: a.mobs.herd(), after: way.Time}
 	o := e.strikeFrom(a, e.walkGoal, mobs, nil, a.spare())
-	return len(o.targets) > 0 && e.rate(a, a.stats(), e.walkGoal, mobs, o, 0) > rate
+	if len(o.targets) == 0 {
+		return 0, false
+	}
+	there := e.rate(a, a.stats(), e.walkGoal, mobs, o, 0)
+	return there, there > rate
+}
+
+// bound makes the way toward to on the bot's floor in a jump that strikes in the air (aim) in place of the walk there,
+// where the strikes from where it lands beat rate, what the walk there is worth a second: the strike in the air is one
+// of the casts that kill what the bot strikes where it lands, made in the flight as far as its action holds the
+// character. The hunt asks it whenever its strike is ready and it moves along its floor: to a spot, for the mobs that
+// come on, or on a walk under way. The user jumped and struck 0.07 s apart, took 88% of its jumps once the strike was
+// ready and struck in 78-97% of them, and walked between strikes; the bot spent 70% of the time its strike was ready
+// with a mob in reach walking or waiting for the mobs, and struck once there (docs/bot-history.ko.md 2026-12-14). A jump
+// goes as fast along the floor as a walk, 120-125 px a second, so it costs what the action holds the character past the
+// landing, but a short action also leaves the rest of the flight without a strike: a Captain that jumped whenever the
+// jump struck earned 12% less, striking 10% less often.
+func (e *huntExec) bound(a *BotActor, me, to types.Point[int16], rate float64) bool {
+	m := a.wz.Maps[a.b.Map]
+	floor := lanes.find(m, me)
+	if a.b.Foothold <= 0 || floor == nil || floor != lanes.find(m, to) || to.X == me.X {
+		return false
+	}
+	dir := 1
+	if to.X < me.X {
+		dir = -1
+	}
+	leap := newLeap(a, dir, (dir < 0) != (a.b.Stance%2 != 0), e.aim(a))
+	if !e.lands(a, me, leap) || !leap.struck() {
+		return false
+	}
+	flight := leap.span()
+	mobs := arrival{herd: a.mobs.herd(), after: flight}
+	rest := e.strikeFrom(a, leap.end, mobs, nil, a.spare())
+	if len(rest.targets) == 0 {
+		return false
+	}
+	exp, secs, ok := e.stay(a, a.stats(), leap.end, mobs, rest, 0)
+	if !ok || exp/(secs-min(rest.hold, flight.Seconds())) <= rate {
+		return false
+	}
+	a.metrics.add(&a.metrics.Leaps, 1)
+	e.takeOff(a, leap)
+	return true
 }
 
 // rate is what the option is worth a second struck from at, with the walk there and the blows there counted: the bot
