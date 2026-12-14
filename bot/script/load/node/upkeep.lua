@@ -22,10 +22,9 @@ local function trade_key(act)
 end
 
 -- What the bot should buy in a town before it goes out, as {item, count} by priority, what the town sells, whether its
--- meso, all but what it keeps for its ways (bag.kept), falls short of it, and the potions it has no use for on that trip
--- (bag.surplus).
+-- meso, all but what it keeps for its ways (bag.kept), falls short of it, the potions it has no use for on that trip
+-- (bag.surplus), and the projectiles it takes out (memory.shots).
 local function shopping(s, town)
-    local supply = memory.supply
     local wants = {}
     local budget, short = math.max(s.meso - bag.kept(s), 0), false
     local function want(id, n, price)
@@ -71,15 +70,16 @@ local function shopping(s, town)
         end
     end
     local surplus = bag.surplus(there, needs, seconds)
-    if s.ammo ~= nil and not s.ammo.recharges and s.projectiles < supply.projectiles then
+    local shots = memory.shots(g.map, seconds)
+    if s.ammo ~= nil and not s.ammo.recharges and s.projectiles < shots then
         for id, entry in pairs(sold) do
             if bag.fires(s, id) then
-                want(id, supply.projectiles - s.projectiles, entry.price)
+                want(id, shots - s.projectiles, entry.price)
                 break
             end
         end
     end
-    return wants, sold, short, surplus
+    return wants, sold, short, surplus, shots
 end
 
 -- The plan of what the bot should do in town now: sell its loot and the potions it has no use for, once a visit, when
@@ -95,7 +95,7 @@ local function plan_errands(s, errand)
         end
         return false
     end
-    local wants, sold, short, surplus = shopping(s, town)
+    local wants, sold, short, surplus, shots = shopping(s, town)
     local full = s.free_etc < SELL_AT or s.free_equip < SELL_AT or s.free_use < SELL_AT
     for _, shop in ipairs(shops(town)) do
         if not errand.sold and (full or short and (s.loot > 0 or next(surplus) ~= nil))
@@ -107,7 +107,7 @@ local function plan_errands(s, errand)
         local entry = sold[w.item]
         trade(entry.map, { kind = "buy", npc = entry.npc, item = w.item, count = w.count }, "buy")
     end
-    if s.ammo ~= nil and s.ammo.recharges and s.projectiles < memory.supply.projectiles then
+    if s.ammo ~= nil and s.ammo.recharges and s.projectiles < shots then
         -- A shop recharges the stars or bullets it lists, and only slots short of full; with no slot to recharge, a
         -- shop that prices one sells a new set of it. The nearest shop that does what the bot needs is used.
         local near, near_steps, near_act = nil, nil, nil
