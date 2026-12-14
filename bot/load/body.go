@@ -214,16 +214,25 @@ func (bd *body) tick() {
 	if bd.dead || bd.a.b.HP == 0 {
 		return
 	}
-	// The flight of a hit starts where and when the hit finds the character (VecCtrl_TakeImpact 0x7F6F26): the hits
-	// come before the flight plays.
 	bd.report()
 	bd.land()
 	bd.touch()
+	bd.brace()
+	bd.regenerate()
+}
+
+// fly plays the move the character makes by itself: the flight of a hit, or the slide of a Rush that hit. It starts
+// where and when its cause finds the character, a hit (VecCtrl_TakeImpact 0x7F6F26) or the strike
+// (UserLocal_TickSkillSlide 0x7A5D1B), so it plays after what the tick does to the character. Played a tick later, a
+// Rush's slide lost its first three ticks, the fast ones, and carried the bot 54 to 62 px where the user's went 126
+// (docs/bot-history.ko.md 2026-12-14).
+func (bd *body) fly() {
+	if bd.dead || bd.a.b.HP == 0 {
+		return
+	}
 	if bd.fall != nil && bd.fall.tick(bd.a).kind != running {
 		bd.fall = nil
 	}
-	bd.brace()
-	bd.regenerate()
 }
 
 // touch reports the first mob the character overlaps once its invincibility is over, with the client's damage.

@@ -331,6 +331,7 @@ func (a *BotActor) tick() {
 	a.play()
 	a.mobs.tick()
 	a.body.tick()
+	defer a.body.fly()
 	a.tickSummons()
 	a.wearOff()
 	// A falling bot goes on only with what it does in the air, and reconsiders only when something happens. A reflex
