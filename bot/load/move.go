@@ -258,7 +258,6 @@ func (a *BotActor) play() (bool, error) {
 	if err != nil || !done {
 		return done, err
 	}
-	a.metrics.add(&a.metrics.Moves, 1)
 	if a.played.Before(a.now) {
 		a.played = a.now
 	}
@@ -286,7 +285,6 @@ func sent(a *BotActor, pkt bot.Outbound) time.Duration {
 	if !ok {
 		return 0
 	}
-	a.metrics.add(&a.metrics.Moves, 1)
 	if a.played.Before(a.now) {
 		a.played = a.now
 	}
@@ -356,9 +354,7 @@ func (e *moveExec) cut(a *BotActor) {
 	if !a.b.Playing() {
 		return
 	}
-	if err := a.b.Cut(a.now); err == nil {
-		a.metrics.add(&a.metrics.Moves, 1)
-	}
+	_ = a.b.Cut(a.now)
 	e.at = a.now
 }
 
@@ -406,7 +402,6 @@ func (e *moveExec) stop(a *BotActor) {
 		if err != nil {
 			return
 		}
-		a.metrics.add(&a.metrics.Moves, 1)
 		if a.played.Before(end) {
 			a.played = end
 		}

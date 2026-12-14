@@ -117,9 +117,7 @@ func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	// The push changes the speed the character goes at where the hit finds it, in the move it plays (Bot.Play):
 	// the client sends what it played before the flight of the hit.
 	if a.b.Playing() {
-		if err := a.b.Cut(a.now); err == nil {
-			a.metrics.add(&a.metrics.Moves, 1)
-		}
+		_ = a.b.Cut(a.now)
 	}
 	if !a.b.Keeps(a.wz, vx, vy) {
 		a.metrics.add(&a.metrics.KnockFalls, 1)

@@ -42,6 +42,8 @@ type lootTicked struct{}
 // on its own (mob control, hit reports, regeneration) going beside it.
 type BotActor struct {
 	b *bot.Bot
+	// moves is how many move packets the bot had sent at the last tick, which the metrics counted.
+	moves int
 	// measured are the stats since the last packet (stats).
 	measured *charStats
 	// ranked are the attacks of rankedOn since then (attacks).
@@ -360,6 +362,9 @@ func (a *BotActor) tick() {
 	a.formParty()
 	// What happens to the character now finds it where the walk it plays has it.
 	a.play()
+	moves := a.b.Moves()
+	a.metrics.add(&a.metrics.Moves, int64(moves-a.moves))
+	a.moves = moves
 	a.mobs.tick()
 	a.body.tick()
 	defer a.body.fly()

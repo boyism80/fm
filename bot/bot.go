@@ -119,6 +119,8 @@ type Bot struct {
 	playFrom time.Time
 	path     *request.MovePlayer
 	pathFrom time.Time
+	// moves counts the move packets the bot sent (Moves).
+	moves int
 }
 
 type Relog struct {
@@ -226,9 +228,15 @@ func (b *Bot) Send(pkt Outbound) error {
 		return err
 	}
 	if move, ok := pkt.(*request.MovePlayer); ok {
+		b.moves++
 		b.Place(move)
 	}
 	return nil
+}
+
+// Moves is how many move packets the bot sent.
+func (b *Bot) Moves() int {
+	return b.moves
 }
 
 // Playable reports whether every fragment of a move is a plain one, walking a floor, flying or climbing: a move the
@@ -326,6 +334,7 @@ func (b *Bot) flush(now time.Time) error {
 	if b.conn == nil {
 		return fmt.Errorf("bot %s is not connected", b.Name)
 	}
+	b.moves++
 	return b.conn.Send(path)
 }
 
