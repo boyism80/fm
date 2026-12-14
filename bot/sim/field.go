@@ -232,6 +232,10 @@ func (f *field) kill(m *mob) {
 	if b, ok := m.buffs[constant.MobBuffShowdown]; ok {
 		exp = exp * uint64(100+int(b.x)) / 100
 	}
+	// A Holy Symbol on a character with no party in the map gives a third of its x (services/game Buffs.HolySymbolExpRate).
+	if x, ok := f.w.me.Buff(constant.BuffFlagHolySymbol); ok && x > 0 {
+		exp = exp * uint64(150+x) / 150
+	}
 	if _, cursed := f.w.debuffs[constant.DebuffFlagCurse]; cursed {
 		exp /= 2
 	}
