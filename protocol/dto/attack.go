@@ -22,8 +22,7 @@ type AttackHeader struct {
 	Hits     uint8
 	Skill    uint32
 	Charge   uint32
-	// Flags are the client's states the attack goes out under (UserLocal_TryShootAttack 0x7AB6F2): spiritClaw for
-	// Shadow Stars among them.
+	// Flags are the client's states a shot goes out under (UserLocal_TryShootAttack 0x7AB6F2, RangedAttackInfo.MarkStates).
 	Flags uint8
 	Unk   uint8
 	// WeaponAttack is the attack kind of the weapon the character holds, its WZ info attack (1 for a dagger to 9 for a

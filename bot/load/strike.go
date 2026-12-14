@@ -151,11 +151,12 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 	case magic:
 		return &request.MagicAttack{MagicAttackInfo: dto.MagicAttackInfo{AttackHeader: header, Damages: st.pairs, Position: me}}, st
 	case a.needsProjectile(skill):
-		var slot int16
-		if !a.soulArrow() {
-			slot = a.projectileSlot(skill)
-		}
-		return &request.RangedAttack{RangedAttackInfo: dto.RangedAttackInfo{AttackHeader: header, Slot: uint16(slot), Damages: st.pairs, Position: me}}, st
+		// The client names the slot of the ammo it finds under Soul Arrow too; the server then takes none.
+		info := dto.RangedAttackInfo{AttackHeader: header, Slot: uint16(a.projectileSlot(skill)), Damages: st.pairs, Position: me}
+		_, arrow := a.b.Buff(constant.BuffFlagSoulArrow)
+		_, partner := a.b.Buff(constant.BuffFlagShadowPartner)
+		info.MarkStates(arrow, partner)
+		return &request.RangedAttack{RangedAttackInfo: info}, st
 	}
 	return &request.Attack{CloseAttackInfo: dto.CloseAttackInfo{AttackHeader: header, Damages: st.pairs, Position: me}}, st
 }

@@ -43,8 +43,25 @@ func (a *RangedAttackInfo) Serialize(sw *stream.StreamWriter) error {
 	return nil
 }
 
-// spiritClaw is the flag of an attack made under Shadow Stars.
-const spiritClaw = 0x40
+// The flags of the states a shot goes out under, each set where the state is on (UserLocal_TryShootAttack 0x7A9F45):
+// Soul Arrow, which lets a bow or crossbow shoot with no arrow (0x7AA018), Shadow Partner, which doubles the hits
+// (0x7AA9F9), and Shadow Stars.
+const (
+	soulArrow     = 0x02
+	shadowPartner = 0x08
+	spiritClaw    = 0x40
+)
+
+// MarkStates sets the flags of the states the shot goes out under as the client does: Shadow Partner on every shot
+// but Vampire's.
+func (a *RangedAttackInfo) MarkStates(arrow, partner bool) {
+	if arrow {
+		a.Flags |= soulArrow
+	}
+	if partner && constant.SkillID(a.Skill) != constant.SkillVampire {
+		a.Flags |= shadowPartner
+	}
+}
 
 // spiritItem reports whether the client names the star of Shadow Stars: under it, for every shot but those that throw
 // none (UserLocal_TryShootAttack 0x7AB767, 0x63B0F6).
