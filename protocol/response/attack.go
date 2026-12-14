@@ -29,7 +29,7 @@ func (a *Attack) Serialize(writer *stream.StreamWriter) error {
 
 	writer.WriteBoolean(false)
 	writer.WriteU8(a.Unk)
-	writer.WriteU8(a.Speed)
+	writer.WriteU8(a.WeaponAttack)
 	writer.WriteU8(a.Display)
 	writer.WriteU32(0)
 	for _, oned := range a.Damages {
@@ -68,7 +68,7 @@ func (a *Attack) Deserialize(reader *stream.StreamReader) {
 
 	reader.ReadBool()
 	a.Unk = reader.ReadU8()
-	a.Speed = reader.ReadU8()
+	a.WeaponAttack = reader.ReadU8()
 	a.Display = reader.ReadU8()
 	reader.ReadU32()
 	// Serialize skips targets without damage pairs, so Targets can count more than were written.

@@ -29,7 +29,7 @@ func (a *RangedAttack) Serialize(writer *stream.StreamWriter) error {
 
 	writer.WriteBoolean(false)
 	writer.WriteU8(a.Unk)
-	writer.WriteU8(a.Speed)
+	writer.WriteU8(a.WeaponAttack)
 	writer.WriteU8(a.Display)
 	writer.WriteU32(a.CashBullet)
 	for _, oned := range a.Damages {
@@ -66,7 +66,7 @@ func (a *RangedAttack) Deserialize(reader *stream.StreamReader) {
 
 	reader.ReadBool()
 	a.Unk = reader.ReadU8()
-	a.Speed = reader.ReadU8()
+	a.WeaponAttack = reader.ReadU8()
 	a.Display = reader.ReadU8()
 	a.CashBullet = reader.ReadU32()
 	for len(a.Damages) < int(a.Targets) && reader.Remaining() >= 5 {

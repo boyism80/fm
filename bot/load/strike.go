@@ -118,8 +118,9 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 			st.most += s.worth(a, mob, skill, i, limit, math.Inf(1))
 		}
 	}
-	// The client sends the action with the facing in its top bit, then a byte it reads off the user, then the attack
-	// speed (UserLocal_TryNormalAttack 0x7A9040); the server passes them on and the other clients play that action.
+	// The client sends the action with the facing in its top bit, then the attack kind of the weapon it holds (its WZ
+	// info attack, as the user's tapes show), then the attack speed (UserLocal_TryNormalAttack 0x7A9040); the server
+	// passes them on and the other clients play that action.
 	code := action
 	if left {
 		code |= 0x80
@@ -127,7 +128,7 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 	if shadow > 0 {
 		hits *= 2
 	}
-	header := dto.AttackHeader{Targets: uint8(len(st.pairs)), Hits: uint8(hits), Skill: skill, Charge: charge, Unk: code, Display: uint8(s.degree(skill)), LastTick: a.tick32()}
+	header := dto.AttackHeader{Targets: uint8(len(st.pairs)), Hits: uint8(hits), Skill: skill, Charge: charge, Unk: code, WeaponAttack: uint8(s.weaponAttack), Display: uint8(s.degree(skill)), LastTick: a.tick32()}
 	// A melee hit pushes hard on the weapon's knockback roll, which Power Knock-Back raises by its prop
 	// (UserLocal_TryNormalAttack 0x7A8A62); a shot or a spell never does.
 	if !magic && !a.needsProjectile(skill) {
