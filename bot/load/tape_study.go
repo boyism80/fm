@@ -454,20 +454,24 @@ func (s *tapeStudy) send(at time.Time, opcode uint16, body []byte) {
 }
 
 // moved books the fragments of a move over the time they were played, puts each on the track and the timeline. A game
-// client sends what it played since its last move, so they end at the packet. A load bot sends a walk on a floor so
-// too (Bot.Play), and plays its other moves in turn: the first of a walk, or a knock, from when it sends it, and the
-// rest, which it sends up to moveLead early, as the one before ends.
+// client sends what it played since its last move, so they end at the packet. A load bot sends a plain move so too
+// (Bot.Play), but on the tick after it ends: one that starts less than a tick after the one before goes on from where
+// that one ended. It plays its other moves in turn: the first of a walk from when it sends it, and the rest, which it
+// sends up to moveLead early, as the one before ends.
 func (s *tapeStudy) moved(at time.Time, start types.Vector2[int16], fragments []dto.MoveFragment) {
 	var total time.Duration
 	for _, f := range fragments {
 		total += fragmentDuration(f)
 	}
 	from := at.Add(-total)
-	if s.ahead && !bot.Grounded(fragments) {
+	switch {
+	case s.ahead && !bot.Playable(fragments):
 		from = at
 		if s.played.After(at) {
 			from = s.played
 		}
+	case s.ahead && s.played.Before(from) && from.Sub(s.played) < tickInterval:
+		from = s.played
 	}
 	s.track = append(s.track, studyPoint{at: from, mapID: s.me.Map, pos: types.Point[int16]{X: start.X, Y: start.Y}})
 	g := s.ground(s.me.Map)

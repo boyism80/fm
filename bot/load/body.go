@@ -75,7 +75,7 @@ func (bd *body) footing() bot.Footing {
 		return bot.OnFloor
 	case b.Foothold == 0:
 		return bot.InAir
-	case b.Rising && bd.a.now.Before(bd.a.played):
+	case b.Rising && (bd.a.now.Before(bd.a.played) || b.Playing()):
 		return bot.ClimbingUp
 	}
 	return bot.OnRope
@@ -113,6 +113,13 @@ func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	vx, vy := bd.push(left, attack, bd.footing())
 	if vx == 0 && vy == 0 {
 		return
+	}
+	// The push changes the speed the character goes at where the hit finds it, in the move it plays (Bot.Play):
+	// the client sends what it played before the flight of the hit.
+	if a.b.Playing() {
+		if err := a.b.Cut(a.now); err == nil {
+			a.metrics.add(&a.metrics.Moves, 1)
+		}
 	}
 	if !a.b.Keeps(a.wz, vx, vy) {
 		a.metrics.add(&a.metrics.KnockFalls, 1)
@@ -207,13 +214,15 @@ func (bd *body) tick() {
 	if bd.dead || bd.a.b.HP == 0 {
 		return
 	}
+	// The flight of a hit starts where and when the hit finds the character (VecCtrl_TakeImpact 0x7F6F26): the hits
+	// come before the flight plays.
+	bd.report()
+	bd.land()
+	bd.touch()
 	if bd.fall != nil && bd.fall.tick(bd.a).kind != running {
 		bd.fall = nil
 	}
 	bd.brace()
-	bd.report()
-	bd.land()
-	bd.touch()
 	bd.regenerate()
 }
 
@@ -443,7 +452,7 @@ func (bd *body) clears(packets []bot.Outbound) bool {
 		if !ok {
 			continue
 		}
-		sent := max(0, plays-int(moveLead(on)/time.Millisecond))
+		sent := max(0, plays-int(moveLead(on, move)/time.Millisecond))
 		if n := len(flight); n > 0 && flight[n-1].to < 0 {
 			flight[n-1].to = sent
 		}
