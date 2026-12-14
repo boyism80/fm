@@ -234,12 +234,13 @@ function bag.limits(s)
     }
 end
 
--- Why the bot must go back to town, or nil when it carries enough. It carries drinks for every pool a blow takes:
--- HP, and MP while Magic Guard takes its share of the blow there (`s.danger_mp`), for a blow that finds no MP takes
--- it all from HP; town has those only for a bot that affords them (affords(s, stat)).
+-- Why the bot must go back to town, or nil when it carries enough. It carries drinks for every pool its hunt drinks
+-- from: HP for the blows, MP for its attacks and for Magic Guard's share of a blow, which takes it all from HP where it
+-- finds no MP; a mage out of MP drinks hunts on with the swing of its staff. Town has those only for a bot that affords
+-- them (affords(s, stat)).
 function bag.needs_town(s, affords)
     for _, stat in ipairs({ "hp", "mp" }) do
-        if (stat == "hp" or s.danger_mp > 0) and bag.drinks(s, stat) < bag.RESERVE and affords(s, stat) then
+        if bag.drinks(s, stat) < bag.RESERVE and affords(s, stat) then
             local max = stat == "hp" and s.max_hp or s.max_mp
             if bag.drinks(s, stat) == 0 and s[stat] < max * bag.band(s, stat).low then
                 return "no_" .. stat .. "_potion"
