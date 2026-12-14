@@ -54,10 +54,12 @@ type BotActor struct {
 	root     *actor.RootContext
 	self     *actor.PID
 	stop     chan struct{}
-	rng      *rand.Rand
-	now      time.Time
-	ready    bool
-	member   int
+	// retick is how long after the tick it played the actor wants the next (nextTick).
+	retick chan time.Duration
+	rng    *rand.Rand
+	now    time.Time
+	ready  bool
+	member int
 
 	L       *lua.LState
 	orders  orders
@@ -141,6 +143,7 @@ func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile,
 		metrics: metrics,
 		root:    root,
 		stop:    make(chan struct{}),
+		retick:  make(chan time.Duration, 1),
 		rng:     rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(b.Index))),
 		member:  member,
 		crew:    team,
@@ -186,6 +189,10 @@ func (a *BotActor) Receive(ctx actor.Context) {
 		start := time.Now()
 		a.tick()
 		a.metrics.spent(&a.metrics.TickTime, start)
+		select {
+		case a.retick <- a.nextTick():
+		default:
+		}
 	case *lootTicked:
 		a.loot.tick()
 	case *actor.Stopping:
@@ -207,7 +214,7 @@ func (a *BotActor) enter(err error) {
 	})
 	a.prepare()
 	go func() {
-		t, loot := time.NewTicker(tickInterval), time.NewTicker(lootInterval)
+		t, loot := time.NewTimer(tickInterval), time.NewTicker(lootInterval)
 		defer t.Stop()
 		defer loot.Stop()
 		for {
@@ -216,6 +223,8 @@ func (a *BotActor) enter(err error) {
 				return
 			case <-t.C:
 				a.root.Send(a.self, &ticked{})
+			case d := <-a.retick:
+				t.Reset(d)
 			case <-loot.C:
 				a.root.Send(a.self, &lootTicked{})
 			}
@@ -315,6 +324,17 @@ func (a *BotActor) receive(msg *packetReceived) {
 	if s := a.orders.aside; s != nil && s.exec != nil {
 		s.exec.receive(a, pkt)
 	}
+}
+
+// nextTick is how long after the tick it played the bot plays the next: a tick's time, or less where the action the
+// character plays ends sooner, as the client starts the next attack of a held key the frame the action ends. On the
+// tick's beat alone the bot struck each tick after its action ended: a Marksman shot every 0.8 s where the user shot
+// every 0.74, and every class's attacks came on tenths of a second (docs/bot-history.ko.md 2026-12-15).
+func (a *BotActor) nextTick() time.Duration {
+	if left := a.acting.Sub(a.now); left > 0 && left < tickInterval {
+		return left
+	}
+	return tickInterval
 }
 
 func (a *BotActor) tick() {

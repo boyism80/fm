@@ -167,6 +167,8 @@ type mobControl struct {
 	provoked map[uint32]bool
 	// floors are the lanes under the mobs of the map where each last stood (floor).
 	floors map[uint32]mobFloor
+	// ticked is when the mobs last moved: a tick comes sooner where the bot's action ends (nextTick).
+	ticked time.Time
 }
 
 // mobFloor is the lane under a mob standing at pos.
@@ -368,6 +370,11 @@ func (mc *mobControl) push(c *controlled, h mobHit) {
 func (mc *mobControl) tick() {
 	a := mc.a
 	me, _ := a.b.Position(a.wz)
+	dt := tickInterval
+	if !mc.ticked.IsZero() {
+		dt = a.now.Sub(mc.ticked)
+	}
+	mc.ticked = a.now
 	for _, c := range mc.mobs {
 		if c.aggro && !a.now.Before(c.chase) {
 			c.aggro = false
@@ -390,9 +397,9 @@ func (mc *mobControl) tick() {
 		switch {
 		case !c.wz.Mobile:
 		case c.wz.Fly:
-			mc.fly(c, me)
+			mc.fly(c, me, dt)
 		case c.lane != nil && c.wz.Speed > -100:
-			mc.step(c, me)
+			mc.step(c, me, dt)
 		}
 	}
 }
@@ -656,7 +663,7 @@ func (mc *mobControl) provoke(c *controlled) {
 // fly moves a flying mob by one tick toward the point it flies to, and picks the next point on arrival like the
 // client (MobVecFly_PickTarget 0x7FE15D). It stands on no foothold, and its path goes out every flush however it
 // moved, as the client sends a flying mob's path without waiting for a landing (MovePath_ShouldFlush 0x5C7864).
-func (mc *mobControl) fly(c *controlled, me types.Point[int16]) {
+func (mc *mobControl) fly(c *controlled, me types.Point[int16], dt time.Duration) {
 	if c.flying && c.aggro && (math.Abs(float64(me.X)-c.tx) > flyFollow || math.Abs(float64(me.Y)-c.ty) > flyFollow) {
 		c.flying = false
 	}
@@ -672,8 +679,7 @@ func (mc *mobControl) fly(c *controlled, me types.Point[int16]) {
 	if dy := c.ty - c.y; math.Abs(dy) >= flyNear {
 		vy = math.Copysign(speed, dy)
 	}
-	dt := tickInterval.Seconds()
-	c.x, c.y = c.x+vx*dt, c.y+vy*dt
+	c.x, c.y = c.x+vx*dt.Seconds(), c.y+vy*dt.Seconds()
 	if math.Abs(c.tx-c.x) <= flyArrive && math.Abs(c.ty-c.y) <= flyArrive {
 		c.flying = false
 	}
@@ -688,16 +694,16 @@ func (mc *mobControl) fly(c *controlled, me types.Point[int16]) {
 	vel := types.Vector2[int16]{X: int16(vx), Y: int16(vy)}
 	if last, ok := lastAbsolute(c.frags); ok && last.Stance == stance && last.Velocity == vel {
 		last.Position = pos
-		last.Duration += int16(tickInterval.Milliseconds())
+		last.Duration += int16(dt.Milliseconds())
 	} else {
 		c.frags = append(c.frags, &dto.AbsoluteLifeMovement{
 			BasicMovement: &dto.BasicMovement{Stance: stance},
 			Position:      pos,
 			Velocity:      vel,
-			Duration:      int16(tickInterval.Milliseconds()),
+			Duration:      int16(dt.Milliseconds()),
 		})
 	}
-	c.held += tickInterval
+	c.held += dt
 	if c.held < mobFlush {
 		return
 	}
@@ -743,7 +749,7 @@ func (mc *mobControl) pickFlight(c *controlled, me types.Point[int16]) {
 
 // step moves one mob by one tick: walk or rest for a random while, toward the bot it chases when aggressive,
 // turning at the ends of its chain.
-func (mc *mobControl) step(c *controlled, me types.Point[int16]) {
+func (mc *mobControl) step(c *controlled, me types.Point[int16], dt time.Duration) {
 	a := mc.a
 	if !a.now.Before(c.until) {
 		c.walking = !c.walking || c.aggro
@@ -761,7 +767,6 @@ func (mc *mobControl) step(c *controlled, me types.Point[int16]) {
 		}
 	}
 
-	dt := tickInterval
 	speed := walkPace(c.wz)
 	stance := uint8(constant.StanceStandingRight)
 	var vx float64

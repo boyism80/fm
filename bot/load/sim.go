@@ -145,7 +145,12 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 			return simRun{}, err
 		}
 	}
-	w.Every(tickInterval, a.tick)
+	var tick func()
+	tick = func() {
+		a.tick()
+		w.At(w.Now().Add(a.nextTick()), tick)
+	}
+	w.At(w.Now().Add(tickInterval), tick)
 	w.Every(lootInterval, a.loot.tick)
 	opening := newWealth(b, resources)
 
