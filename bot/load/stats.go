@@ -104,6 +104,15 @@ func (a *BotActor) measure() charStats {
 	if v, ok := b.Buff(constant.BuffFlagMagicAtk); ok {
 		s.mad += int(v)
 	}
+	// A full Energy Charge adds the PAD of its level for the time it stays full: a Viper's hits are a third harder then
+	// (the user's tape, docs/bot-history.ko.md 2026-12-15).
+	if v, ok := b.Buff(constant.BuffFlagEnergyCharge); ok && v >= 10000 {
+		for _, id := range []constant.SkillID{constant.SkillEnergyCharge, constant.SkillEnergyChargeCygnus} {
+			if d := a.skill(uint32(id)); d != nil {
+				s.pad += d.PAD
+			}
+		}
+	}
 	if v, ok := b.Buff(constant.BuffFlagWeaponDef); ok {
 		s.pdd += int(v)
 	}
