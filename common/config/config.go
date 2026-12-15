@@ -336,8 +336,8 @@ type BotRates struct {
 // BotProfile is a group of bots that start as one character; profiles that name the same crew form parties of one
 // bot from each, in order. A profile has class, level, meso, the town it starts in, the channel it plays on when not
 // the config's, the one ground its bots hunt when it pins one, items by id:count, and skills by id:level. Invincible
-// has the server take no HP of its bots when hit (the admin command 무적), as a player recorded so plays, so a run
-// compares with the recording.
+// has the server take no HP of its bots when hit (the admin command 무적), and Carry gives its bots items by id:count on
+// top of what they start with, as the Power Elixirs a player recorded so carries, so a run compares with the recording.
 type BotProfile struct {
 	Count      int      `yaml:"count"`
 	Crew       string   `yaml:"crew"`
@@ -350,6 +350,7 @@ type BotProfile struct {
 	Items      []string `yaml:"items"`
 	Skills     []string `yaml:"skills"`
 	Invincible bool     `yaml:"invincible"`
+	Carry      []string `yaml:"carry"`
 }
 
 func LoadBot(path string) (*Bot, error) {

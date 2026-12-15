@@ -139,6 +139,14 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	if err := w.Load(cfg.Sim.Tapes[p], scratch); err != nil {
 		return simRun{}, err
 	}
+	// The recording made the character; what the profile has it carry on top comes as the bot is made live (prepare).
+	for _, entry := range a.profile.Carry {
+		var id uint32
+		var count int
+		if _, err := fmt.Sscanf(entry, "%d:%d", &id, &count); err == nil && !w.Give(id, count) {
+			log.Printf("sim %s: no room for %s", runID, entry)
+		}
+	}
 	for _, tape := range cfg.Sim.BuffTapes {
 		other, _ := bot.New(cfg, runID, 1)
 		if err := w.Learn(tape, other); err != nil {

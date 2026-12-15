@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/bot/conn"
@@ -61,6 +62,17 @@ func (w *World) capacity(model wz.Item) uint16 {
 		return 1
 	}
 	return max(model.GetCapacity(), w.rec.fullest[model.GetID()])
+}
+
+// Give puts count of itemID in the bag as the admin command that makes a bot (봇초기화) does, and reports whether all of
+// it fit.
+func (w *World) Give(itemID uint32, count int) bool {
+	for ; count > 0; count -= math.MaxUint16 {
+		if !w.give(itemID, uint16(min(count, math.MaxUint16)), false) {
+			return false
+		}
+	}
+	return true
 }
 
 // give puts count of itemID in the bag, filling the stacks it has before new slots, and reports whether all of it fit.

@@ -68,6 +68,19 @@ function travel.drink(s, town, stat, way)
     return cheapest(s, bag.sold(s, town, stat), way)
 end
 
+-- The potion the bot carries for HP or MP (stat) whose point costs it least on a ground so far from its town (way),
+-- of those it carries enough of for the hunt it plans (travel.HORIZON) at `rate` points a second, or at any rate
+-- before it knows one: a potion that runs out sooner leaves the hunt to the shop's (travel.drink).
+function travel.carried(s, stat, way, rate)
+    local list = {}
+    for _, pot in ipairs(bag.potions(s, stat)) do
+        if rate == nil or pot.n * pot.gain >= rate * travel.HORIZON then
+            list[#list + 1] = pot
+        end
+    end
+    return cheapest(s, list, way)
+end
+
 -- The bot as it will be on ground g, under the hardest blows of its mobs.
 function travel.there(s, g)
     return setmetatable({ danger = g.hit, danger_mp = g.mp_hit }, { __index = s })

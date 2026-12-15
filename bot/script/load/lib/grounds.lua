@@ -113,6 +113,16 @@ local function forecast_ground(s, g)
     local way = travel.supply_way(s, g)
     local hp, hp_time = travel.drink(there, g.town, "hp", way)
     local mp, mp_time = travel.drink(there, g.town, "mp", way)
+    -- What the bot carries enough of for its hunt there it drinks before it buys: a player with Power Elixirs casts
+    -- Meteor on every crowd, where one on shop potions makes the way to town each 650k MP of them take.
+    local kept, kept_time = travel.carried(there, "hp", way, memory.use_rate(g.map, "hp"))
+    if kept ~= nil and (hp == nil or kept_time < hp_time) then
+        hp, hp_time = kept, kept_time
+    end
+    kept, kept_time = travel.carried(there, "mp", way, memory.use_rate(g.map, "mp"))
+    if kept ~= nil and (mp == nil or kept_time < mp_time) then
+        mp, mp_time = kept, kept_time
+    end
     if hp == nil or mp == nil then
         return
     end

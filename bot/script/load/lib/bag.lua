@@ -75,17 +75,18 @@ function bag.count(s, id)
     return s.items[id] or 0
 end
 
--- Potions the bot carries for HP or MP (stat): what each fills with `missing` missing (bag.gain), how many, and the
--- price of one, to buy and as a shop takes it (`sale`).
+-- Potions the bot carries for HP or MP (stat): what each fills with `missing` missing (bag.gain), how many, the price of
+-- one, to buy and as a shop takes it (`sale`), and that price a point (`per`). One that fills both, as the Power Elixirs
+-- a player carries, counts for each: the bot drinks it for whichever runs low.
 function bag.potions(s, stat, missing)
     local list = {}
     for id, n in pairs(s.items) do
         local it = item(id)
         if it ~= nil and n > 0 and it.move_to <= 0 then
             local gain = bag.gain(s, it, stat, missing)
-            local other = stat == "hp" and (it.mp + it.mp_rate) or (it.hp + it.hp_rate)
-            if gain > 0 and other == 0 then
-                list[#list + 1] = { id = id, gain = gain, n = n, price = price(id) or it.price, sale = it.price }
+            if gain > 0 then
+                local cost = price(id) or it.price
+                list[#list + 1] = { id = id, gain = gain, n = n, price = cost, sale = it.price, per = cost / gain }
             end
         end
     end

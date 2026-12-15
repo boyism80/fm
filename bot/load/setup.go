@@ -2,6 +2,7 @@ package load
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,8 +29,8 @@ const (
 func (a *BotActor) prepare() {
 	a.outfit()
 	items := "-"
-	if len(a.profile.Items) > 0 {
-		items = strings.Join(a.profile.Items, ",")
+	if carried := append(slices.Clone(a.profile.Items), a.profile.Carry...); len(carried) > 0 {
+		items = strings.Join(carried, ",")
 	}
 	a.say(fmt.Sprintf("/봇초기화 %d %d %d %s", a.profile.Level, a.profile.Class, a.profile.Meso, items))
 }
