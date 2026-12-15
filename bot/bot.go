@@ -217,12 +217,23 @@ func (b *Bot) Send(pkt Outbound) error {
 			}
 		}
 	}
-	// Another move breaks off the walk the character plays where it is, and goes out on the path played before it.
-	if move, ok := pkt.(*request.MovePlayer); ok {
+	switch p := pkt.(type) {
+	case *request.MovePlayer:
+		// Another move breaks off the walk the character plays where it is, and goes out on the path played before it.
 		if err := b.Cut(b.Now()); err != nil {
 			return err
 		}
-		pkt = b.join(move)
+		pkt = b.join(p)
+	case *request.Warp, *request.UseInnerPortal:
+		// The client sends the path up to a portal before the request for it (UserLocal_Update 0x7A3623), so the
+		// server checks the portal, or the fall out of the map, where the character is. A request for a fall that went
+		// before the path of the fall was turned down, and the bot stood at the bottom of the map for the rest of its run.
+		if err := b.Cut(b.Now()); err != nil {
+			return err
+		}
+		if err := b.sendPath(); err != nil {
+			return err
+		}
 	}
 	if err := b.conn.Send(pkt); err != nil {
 		return err
@@ -326,7 +337,15 @@ func (b *Bot) record(move *request.MovePlayer, from time.Time) {
 
 // flush sends the path recorded once a flush has passed since it began.
 func (b *Bot) flush(now time.Time) error {
-	if b.path == nil || now.Sub(b.pathFrom) < moveFlush*time.Millisecond {
+	if now.Sub(b.pathFrom) < moveFlush*time.Millisecond {
+		return nil
+	}
+	return b.sendPath()
+}
+
+// sendPath sends the path recorded.
+func (b *Bot) sendPath() error {
+	if b.path == nil {
 		return nil
 	}
 	path := b.path
