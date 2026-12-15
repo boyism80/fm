@@ -13,8 +13,10 @@ import (
 	"github.com/boyism80/fm/common/config"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/stream"
+	"github.com/boyism80/fm/types"
 )
 
 // packet is a packet the server sends.
@@ -51,6 +53,11 @@ type World struct {
 	summons  map[uint32]*response.SpawnSummon
 	summoned uint32
 	died     bool
+	// pet is the pet the character has out as the server shows it, and petAt where its moves left it.
+	pet   *dto.ActivePet
+	petAt types.Vector2[int16]
+	// serials is the last serial the world gave a cash item.
+	serials uint64
 
 	// unanswered counts the packets the bot sent that the world has no answer for, and uncast the buff skills the bot cast
 	// that the recorded run never did.

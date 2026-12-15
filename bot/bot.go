@@ -89,8 +89,11 @@ type Bot struct {
 	Others     map[uint32]types.Point[int16]
 	Skills     map[uint32]int32
 	// Masters are the master levels of the fourth-job skills the character has: the most SP each can take.
-	Masters        map[uint32]int32
-	Drops          map[uint32]Drop
+	Masters map[uint32]int32
+	Drops   map[uint32]Drop
+	// Pet is the character's own pet out, nil while none is: the server shows it where the character stands as it is
+	// summoned and again as the character comes into a map.
+	Pet            *dto.ActivePet
 	Reactors       map[uint32]dto.Reactor
 	Quests         map[uint16]uint8
 	Items          map[constant.InventoryType]map[int16]ItemSlot
@@ -147,6 +150,9 @@ type ItemSlot struct {
 	Speed, Jump int16
 	Serial      uint64
 	Equip       *dto.Equipment
+	// PetSkills are what a pet can do (pet item flags): pick up items, sweep for drops and from how far.
+	PetSkills   constant.PetSkill
+	PetFullness uint8
 }
 
 type Drop struct {
@@ -715,6 +721,22 @@ func (b *Bot) Update(pkt any) {
 		b.Drops[p.ID] = Drop{Meso: p.Count, Owner: p.OwnerID, Type: p.DropType, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
 	case *response.RemoveItem:
 		delete(b.Drops, p.OID)
+	case *response.SpawnPet:
+		if p.CharacterID == b.CharID {
+			b.Pet = p.Pet
+		}
+	case *response.PetSkillChanged:
+		for slot, item := range b.Items[constant.InventoryTypeCash] {
+			if item.Serial != p.SN {
+				continue
+			}
+			if p.Add {
+				item.PetSkills |= p.Skill
+			} else {
+				item.PetSkills &^= p.Skill
+			}
+			b.Items[constant.InventoryTypeCash][slot] = item
+		}
 	case *response.SpawnReactor:
 		b.Reactors[p.Reactor.OID] = *p.Reactor
 	case *response.TriggerReactor:
@@ -908,6 +930,11 @@ func (b *Bot) setItem(typ constant.InventoryType, slot int16, item dto.Item) {
 			entry.Serial = *it.UniqueId
 		}
 	case *dto.CashItem:
+		if it.UniqueId != nil {
+			entry.Serial = *it.UniqueId
+		}
+	case *dto.PetItem:
+		entry.PetSkills, entry.PetFullness = constant.PetSkill(it.PetFlags), it.PetFullness
 		if it.UniqueId != nil {
 			entry.Serial = *it.UniqueId
 		}

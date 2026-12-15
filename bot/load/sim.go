@@ -59,6 +59,7 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 		{"loots", func(r simRun) float64 { return float64(r.metrics.Loots.Load()) }},
 		{"deaths", func(r simRun) float64 { return float64(r.metrics.Deaths.Load()) }},
 		{"meso(k)", func(r simRun) float64 { return float64(r.earned) / 1e3 }},
+		{"petLoots", func(r simRun) float64 { return float64(r.metrics.PetLoots.Load()) }},
 	}
 	header := "seed"
 	for _, c := range columns {
@@ -140,7 +141,7 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 		return simRun{}, err
 	}
 	// The recording made the character; what the profile has it carry on top comes as the bot is made live (prepare).
-	for _, entry := range a.profile.Carry {
+	for _, entry := range a.carried() {
 		var id uint32
 		var count int
 		if _, err := fmt.Sscanf(entry, "%d:%d", &id, &count); err == nil && !w.Give(id, count) {
@@ -159,7 +160,7 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 		w.At(w.Now().Add(a.nextTick()), tick)
 	}
 	w.At(w.Now().Add(tickInterval), tick)
-	w.Every(lootInterval, a.loot.tick)
+	w.Every(lootInterval, a.pickUp)
 	opening := newWealth(b, resources)
 
 	end := simStart.Add(time.Duration(cfg.Sim.DurationSec) * time.Second)

@@ -43,6 +43,14 @@ func (w *World) handle(pkt bot.Outbound) {
 		w.heal(p)
 	case *request.ItemLoot:
 		w.loot(p)
+	case *request.SummonPet:
+		w.summonPet(p)
+	case *request.MovePet:
+		w.movePet(p)
+	case *request.PetLoot:
+		w.petLoot(p)
+	case *request.PetFood:
+		w.feedPet(p)
 	case *request.ActiveSkill:
 		w.cast(p)
 	case *request.CancelBuff:
@@ -286,6 +294,11 @@ func (w *World) loot(p *request.ItemLoot) {
 		w.stats(nil, true)
 		return
 	}
+	w.pickUp(dr, constant.RemoveItemTypeAnimated)
+}
+
+// pickUp gives the character the drop, taken as mode shows.
+func (w *World) pickUp(dr *drop, mode constant.RemoveItemType) {
 	if dr.itemID == 0 {
 		w.meso(dr.meso)
 		w.send(&response.ShowMesoGain{Count: dr.meso, Mode: constant.ShowMesoGainTypeStatus})
@@ -294,7 +307,7 @@ func (w *World) loot(p *request.ItemLoot) {
 		return
 	}
 	delete(w.here.drops, dr.oid)
-	w.send(&response.RemoveItem{Mode: constant.RemoveItemTypeAnimated, OID: dr.oid, CharacterId: w.me.CharID})
+	w.send(&response.RemoveItem{Mode: mode, OID: dr.oid, CharacterId: w.me.CharID})
 	w.stats(nil, true)
 }
 
@@ -426,6 +439,7 @@ func (w *World) warp(id uint32, spawn uint8) {
 	w.here = f
 	w.send(&response.Warp{Character: &dto.Character{Map: id, SpawnPoint: spawn, Hp: w.me.HP}, FieldKey: w.me.FieldKey + 1})
 	f.enter()
+	w.showPet()
 	w.follow()
 }
 

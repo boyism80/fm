@@ -1605,9 +1605,9 @@ func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle
 	}
 	var list []loot
 	now, _ := a.place()
-	picked := a.loot.passing(now, me)
+	picked, swept := a.loot.passing(now, me), a.pet.sweeping(me)
 	for oid, d := range a.b.Drops {
-		if picked(d.Position) || !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
+		if picked(d.Position) || swept(d.Position) || !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
 			continue
 		}
 		earn := math.Inf(1)

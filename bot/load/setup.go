@@ -28,11 +28,14 @@ const (
 // player mode, so the server judges the bot as it judges a player.
 func (a *BotActor) prepare() {
 	a.outfit()
-	items := "-"
-	if carried := append(slices.Clone(a.profile.Items), a.profile.Carry...); len(carried) > 0 {
-		items = strings.Join(carried, ",")
-	}
-	a.say(fmt.Sprintf("/봇초기화 %d %d %d %s", a.profile.Level, a.profile.Class, a.profile.Meso, items))
+	items := append(slices.Clone(a.profile.Items), a.carried()...)
+	a.say(fmt.Sprintf("/봇초기화 %d %d %d %s", a.profile.Level, a.profile.Class, a.profile.Meso, strings.Join(items, ",")))
+}
+
+// carried is what the bot carries on top of its gear and supplies, as the admin command's item:count entries: what the
+// profile names and the kit's pet with its food.
+func (a *BotActor) carried() []string {
+	return append(slices.Clone(a.profile.Carry), fmt.Sprintf("%d:1", kitPet), fmt.Sprintf("%d:%d", kitPetFood, kitPetFoods))
 }
 
 func (a *BotActor) setupStep(message string) {

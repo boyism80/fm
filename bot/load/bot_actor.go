@@ -82,6 +82,7 @@ type BotActor struct {
 	mobs     *mobControl
 	body     *body
 	loot     *looter
+	pet      *pet
 	// held is the keydown attack the bot holds (UserLocal +0x1C40), nil when none.
 	held *keyDown
 	// exclusive is when the last request the client sends one at a time went, and locked is whether the server has yet
@@ -165,6 +166,7 @@ func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile,
 	a.mobs = newMobControl(a)
 	a.body = newBody(a)
 	a.loot = newLooter(a)
+	a.pet = newPet(a)
 	return a
 }
 
@@ -198,7 +200,7 @@ func (a *BotActor) Receive(ctx actor.Context) {
 		default:
 		}
 	case *lootTicked:
-		a.loot.tick()
+		a.pickUp()
 	case *actor.Stopping:
 		a.close()
 	}

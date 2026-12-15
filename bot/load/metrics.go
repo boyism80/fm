@@ -30,6 +30,7 @@ type Metrics struct {
 	Exp           atomic.Int64
 	LevelUps      atomic.Int64
 	Loots         atomic.Int64
+	PetLoots      atomic.Int64
 	Hits          atomic.Int64
 	AttackHits    atomic.Int64
 	KnockFalls    atomic.Int64
@@ -129,9 +130,9 @@ func (m *Metrics) reviewed(rate, ideal float64) {
 
 func (m *Metrics) String() string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "entered=%d loginFail=%d disc=%d done=%d failed=%d moves=%d mobMoves=%d mobActions=%d attacks=%d walkStrikes=%d airStrikes=%d summonAttacks=%d leaps=%d teleports=%d kills=%d exp=%d levelUps=%d loots=%d hits=%d attackHits=%d knockFalls=%d dodges=%d deaths=%d potions=%d casts=%d mateBuffs=%d buys=%d sales=%d",
+	fmt.Fprintf(&sb, "entered=%d loginFail=%d disc=%d done=%d failed=%d moves=%d mobMoves=%d mobActions=%d attacks=%d walkStrikes=%d airStrikes=%d summonAttacks=%d leaps=%d teleports=%d kills=%d exp=%d levelUps=%d loots=%d petLoots=%d hits=%d attackHits=%d knockFalls=%d dodges=%d deaths=%d potions=%d casts=%d mateBuffs=%d buys=%d sales=%d",
 		m.Entered.Load(), m.LoginFailures.Load(), m.Disconnects.Load(), m.ActionsDone.Load(), m.ActionsFailed.Load(),
-		m.Moves.Load(), m.MobMoves.Load(), m.MobActions.Load(), m.Attacks.Load(), m.WalkStrikes.Load(), m.AirStrikes.Load(), m.SummonAttacks.Load(), m.Leaps.Load(), m.Teleports.Load(), m.Kills.Load(), m.Exp.Load(), m.LevelUps.Load(), m.Loots.Load(), m.Hits.Load(), m.AttackHits.Load(), m.KnockFalls.Load(), m.Dodges.Load(),
+		m.Moves.Load(), m.MobMoves.Load(), m.MobActions.Load(), m.Attacks.Load(), m.WalkStrikes.Load(), m.AirStrikes.Load(), m.SummonAttacks.Load(), m.Leaps.Load(), m.Teleports.Load(), m.Kills.Load(), m.Exp.Load(), m.LevelUps.Load(), m.Loots.Load(), m.PetLoots.Load(), m.Hits.Load(), m.AttackHits.Load(), m.KnockFalls.Load(), m.Dodges.Load(),
 		m.Deaths.Load(), m.Potions.Load(), m.Casts.Load(), m.MateBuffs.Load(), m.Purchases.Load(), m.Sales.Load())
 	if bots, secs := m.Entered.Load(), time.Since(m.started).Seconds(); bots > 0 && secs > 0 {
 		per := func(c *atomic.Int64) float64 { return float64(c.Load()) / 1e6 / secs / float64(bots) }

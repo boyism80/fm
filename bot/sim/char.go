@@ -103,7 +103,12 @@ func (w *World) give(itemID uint32, count uint16, fromDrop bool) bool {
 		slot := w.freeSlot(kind)
 		add := min(count, limit)
 		count -= add
-		w.send(&response.AddInventorySlot{FromDrop: fromDrop, InventoryType: kind, Slot: slot, Item: item(model, add)})
+		made := item(model, add)
+		if pet, ok := model.(*wz.Pet); ok {
+			w.serials++
+			made = w.petItem(pet, w.serials, constant.PetMaxFullness)
+		}
+		w.send(&response.AddInventorySlot{FromDrop: fromDrop, InventoryType: kind, Slot: slot, Item: made})
 	}
 	return true
 }

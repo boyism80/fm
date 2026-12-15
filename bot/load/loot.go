@@ -66,10 +66,17 @@ func (l *looter) passing(from, to types.Point[int16]) func(at types.Point[int16]
 	}
 }
 
+// pickUp is a beat of the pick-up key: the character picks up what its box touches, and the pet walks and picks up
+// what its box touches.
+func (a *BotActor) pickUp() {
+	a.now = a.b.Now()
+	a.loot.tick()
+	a.pet.tick()
+}
+
 // tick tries the first of the bot's drops in its box that is due, and gives up on one that lies on after its tries.
 func (l *looter) tick() {
 	a := l.a
-	a.now = a.b.Now()
 	if !a.ready {
 		return
 	}
