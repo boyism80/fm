@@ -1583,21 +1583,17 @@ func (e *huntExec) reach(a *BotActor) int16 {
 
 // drop is the bot's own drop in the zone, one it keeps (keeps), whose walk gains the hunt the most time now: the
 // hunting a drop left behind costs is the time it takes to earn its worth again, and a walk earns every drop it passes
-// (looter.passing), as a player runs through what lies on a floor rather than from one piece to the next. What the bot
-// stands at or is about to pass needs no walk: the looter has it. The bot keeps its hunting in profit
-// as a player does (travel.money_time) and no more: what it spends past what it picks up here it earns back at what
-// it picks up here, and while that pays for the supplies it used up here, a drop is worth no hunting and it leaves the
-// drops for the mobs. With mobs to hit (idle false) a drop comes first only when its walk takes less than that, what
-// leaving prey for it loses counted (leaving), and one mobs strike on the way to waits while the bot has a mob to strike
-// where it is (striking): those mobs die as the hunt goes on, and the walk then costs none of their hits; with none, the walk costs no hunting: it goes by the nearest drop to the
-// last one that way.
+// and what the pet sweeps up where it ends (gathering), as a player runs through what lies on a floor rather than from
+// one piece to the next. What the bot stands at or is about to pass needs no walk: the looter or the pet has it. The
+// bot keeps its hunting in profit as a player does (travel.money_time) and no more: what it spends past what it picks
+// up here it earns back at what it picks up here, and while that pays for the supplies it used up here, a drop is worth
+// no hunting and it leaves the drops for the mobs. With mobs to hit (idle false) a drop comes first only when its walk
+// takes less than that, what leaving prey for it loses counted (leaving), and one mobs strike on the way to waits while
+// the bot has a mob to strike where it is (striking): those mobs die as the hunt goes on, and the walk then costs none
+// of their hits; with none, the walk costs no hunting: it goes by the nearest drop to the last one that way.
 func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle bool) (uint32, types.Point[int16], bool) {
 	var best uint32
 	var pos types.Point[int16]
-	// A bot with its pet out walks to no drop: the pet picks them up as the bot hunts.
-	if a.b.Pet != nil {
-		return best, pos, false
-	}
 	_, _, income, spend := a.ledger.yielded(a.b.Map)
 	if a.ledger.paid(a.b.Map) {
 		return best, pos, false
@@ -1609,7 +1605,7 @@ func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle
 	}
 	var list []loot
 	now, _ := a.place()
-	picked := a.loot.passing(now, me)
+	picked := a.gathering(now, me)
 	for oid, d := range a.b.Drops {
 		if picked(d.Position) || !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
 			continue
@@ -1631,7 +1627,7 @@ func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle
 	piles := make([]loot, len(list))
 	for i, l := range list {
 		piles[i] = loot{oid: l.oid, pos: l.pos}
-		passes := a.loot.passing(me, l.pos)
+		passes := a.gathering(me, l.pos)
 		for _, o := range list {
 			if passes(o.pos) {
 				piles[i].earn += o.earn
@@ -1651,7 +1647,7 @@ func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle
 		}
 		best, pos = near.oid, near.pos
 		for _, l := range piles {
-			if way, ok := travel(l.pos); ok && !way.Exposed && way.Time > far && a.loot.passing(me, l.pos)(near.pos) {
+			if way, ok := travel(l.pos); ok && !way.Exposed && way.Time > far && a.gathering(me, l.pos)(near.pos) {
 				best, pos, far = l.oid, l.pos, way.Time
 			}
 		}

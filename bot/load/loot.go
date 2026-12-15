@@ -66,6 +66,13 @@ func (l *looter) passing(from, to types.Point[int16]) func(at types.Point[int16]
 	}
 }
 
+// gathering tells which drops the bot gets on its walk from from to to: what the character picks up on the way, and
+// what its pet sweeps up where the walk ends.
+func (a *BotActor) gathering(from, to types.Point[int16]) func(at types.Point[int16]) bool {
+	picks, sweeps := a.loot.passing(from, to), a.pet.sweeps(to)
+	return func(at types.Point[int16]) bool { return picks(at) || sweeps(at) }
+}
+
 // pickUp is a beat of the pick-up key: the character picks up what its box touches, and the pet walks and picks up
 // what its box touches.
 func (a *BotActor) pickUp() {
