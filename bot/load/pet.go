@@ -110,21 +110,6 @@ func (p *pet) summon() {
 	}
 }
 
-// sweeping tells which drops the pet out picks up for an owner standing at me: those within its sweep window on the
-// owner's floor.
-func (p *pet) sweeping(me types.Point[int16]) func(at types.Point[int16]) bool {
-	it, ok := p.item()
-	m := p.a.wz.Maps[p.a.b.Map]
-	floor := lanes.find(m, me)
-	if !ok || it.PetSkills&constant.PetSkillDropSweep == 0 || floor == nil {
-		return func(types.Point[int16]) bool { return false }
-	}
-	reach := p.reach(it.PetSkills)
-	return func(at types.Point[int16]) bool {
-		return abs16(at.X-me.X) < reach && lootBox.AtOrigin(types.Point[int16]{X: at.X, Y: me.Y}).ContainsPoint(at) && lanes.find(m, at) == floor
-	}
-}
-
 // reach is how far across from the owner a pet with skills sweeps for drops.
 func (p *pet) reach(skills constant.PetSkill) int16 {
 	if skills&constant.PetSkillLongRange != 0 {

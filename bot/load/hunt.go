@@ -1594,6 +1594,10 @@ func (e *huntExec) reach(a *BotActor) int16 {
 func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle bool) (uint32, types.Point[int16], bool) {
 	var best uint32
 	var pos types.Point[int16]
+	// A bot with its pet out walks to no drop: the pet picks them up as the bot hunts.
+	if a.b.Pet != nil {
+		return best, pos, false
+	}
 	_, _, income, spend := a.ledger.yielded(a.b.Map)
 	if a.ledger.paid(a.b.Map) {
 		return best, pos, false
@@ -1605,9 +1609,9 @@ func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle
 	}
 	var list []loot
 	now, _ := a.place()
-	picked, swept := a.loot.passing(now, me), a.pet.sweeping(me)
+	picked := a.loot.passing(now, me)
 	for oid, d := range a.b.Drops {
-		if picked(d.Position) || swept(d.Position) || !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
+		if picked(d.Position) || !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
 			continue
 		}
 		earn := math.Inf(1)
