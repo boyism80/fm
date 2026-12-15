@@ -21,6 +21,24 @@ local function trade_key(act)
     return act.kind .. ":" .. (act.npc or 0) .. ":" .. (act.item or 0)
 end
 
+-- The seconds of hunting at `needs` whose potions and projectiles the use tab holds together, one slot kept for what
+-- the bot picks up: the slots they take now and the free ones, over the slots a second of each takes. A Night Lord that
+-- took out the stars of a trip as long as its money lasted filled the tab with 22 stacks, could buy no MP potion and
+-- went back and forth to town (docs/bot-history.ko.md 2026-12-16).
+local function fits(s, needs, map)
+    local free, per = s.free_use - 1, 0
+    for _, n in pairs(needs) do
+        local capacity = math.max(item(n.pot.id).capacity, 1)
+        free = free + math.ceil(bag.count(s, n.pot.id) / capacity)
+        per = per + n.rate / n.pot.gain / capacity
+    end
+    if s.ammo ~= nil and s.ammo.stack > 0 then
+        free = free + math.ceil(s.projectiles / s.ammo.stack)
+        per = per + (memory.use_rate(map, "projectiles") or 0) / s.ammo.stack
+    end
+    return per > 0 and math.max(free, 0) / per or math.huge
+end
+
 -- What the bot should buy in a town before it goes out, as {item, count} by priority, what the town sells, whether its
 -- meso, all but what it keeps for its ways (bag.kept), falls short of it, the potions it has no use for on that trip
 -- (bag.surplus), and the projectiles it takes out (memory.shots).
@@ -75,12 +93,12 @@ local function shopping(s, town)
             budget = math.max(budget - math.ceil(lacks / anywhere.fill) * anywhere.price, 0)
         end
     end
-    -- Potions for as long a trip out as what the bot has lasts (bag.lasts), bag.FULL at most: HP and MP for the same
-    -- seconds, on top of the drinks of each it keeps to get back to town (bag.RESERVE); each in the potion of this town
-    -- whose point costs least (travel.drink).
+    -- Potions for as long a trip out as what the bot has lasts (bag.lasts) and the use tab holds (fits), bag.FULL at
+    -- most: HP and MP for the same seconds, on top of the drinks of each it keeps to get back to town (bag.RESERVE);
+    -- each in the potion of this town whose point costs least (travel.drink).
     local g = hunt.ground
     local there, needs = travel.there(s, g), travel.needs(s, g, town)
-    local seconds = math.min(bag.lasts(there, needs), bag.FULL)
+    local seconds = math.min(bag.lasts(there, needs), bag.FULL, fits(s, needs, g.map))
     short = short or seconds < bag.STOCK
     for _, stat in ipairs({ "hp", "mp" }) do
         local n = needs[stat]

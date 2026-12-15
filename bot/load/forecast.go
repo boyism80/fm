@@ -48,6 +48,15 @@ func (a *BotActor) dropWorth(d wz.Drop) float64 {
 	return chance * count * float64(a.itemWorth(d.Item))
 }
 
+// mobDrops is the meso the drops of a kill of mob id bring the bot on average (dropWorth).
+func (a *BotActor) mobDrops(id uint32) float64 {
+	meso := 0.0
+	for _, d := range a.wz.MobDrops[id] {
+		meso += a.dropWorth(d)
+	}
+	return meso
+}
+
 // crowds are the mobs the spawn points of map m keep, as many at each as it refills to, and where on its floor the
 // bot may stand to strike each: a map that keeps fewer than its points hold (MobLimit) keeps each by that share.
 func (a *BotActor) crowds(m *wz.Map, z zone) []*crowd {
@@ -71,9 +80,7 @@ func (a *BotActor) crowds(m *wz.Map, z zone) []*crowd {
 		}
 		meso, ok := worths[sp.ID]
 		if !ok {
-			for _, d := range a.wz.MobDrops[sp.ID] {
-				meso += a.dropWorth(d)
-			}
+			meso = a.mobDrops(sp.ID)
 			worths[sp.ID] = meso
 		}
 		capacity += full

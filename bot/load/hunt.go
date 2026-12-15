@@ -658,6 +658,9 @@ func (o attackOption) saves(lap attackOption) float64 {
 // known only once the attack goes (swung): weighed with one rolled for each point, the point that rolled the longest
 // swing looked better than where the bot stood, and it walked on instead of striking. Weighing an attack by the kills
 // it brings, as the forecast weighs a crowd, cast Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
+// A kill is worth its exp and its drops, at the price the brain puts on meso as on the MP spent: priced without its
+// drops, a Bishop on a ground that loses meso healed for its MP and killed a third as much (2026-12-16). Each second
+// of an attack also costs the HP the ground's blows take meanwhile, at its price.
 func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills []uint32, faces []bool, air bool, hit map[uint32]bool, left purse) attackOption {
 	// The client makes no attack while the character holds a rope or ladder (UserLocal_TryNormalAttack 0x7A792A,
 	// TryShootAttack and TryMagicAttack read the same VecCtrl+0x11C).
@@ -665,6 +668,16 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 		return attackOption{}
 	}
 	s := a.stats()
+	// The exp of a kill, its drops counted at the hunt's exp a second (huntRate).
+	kills := make(map[uint32]float64)
+	killExp := func(model *wz.Mob) float64 {
+		exp, ok := kills[model.ID]
+		if !ok {
+			exp = float64(model.EXP) + a.mobDrops(model.ID)*e.act.MesoTime*a.huntRate()
+			kills[model.ID] = exp
+		}
+		return exp
+	}
 	var main, finisher attackOption
 	for _, skill := range skills {
 		if !a.swings(skill, left, air) {
@@ -684,7 +697,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 			if len(targets) == 0 {
 				continue
 			}
-			took := a.attackTime(skill, delay, len(targets)).Seconds() + price
+			took := a.attackTime(skill, delay, len(targets)).Seconds()*(1+e.act.HPUse*e.act.HPTime) + price
 			w, once, cycle, casts := 0.0, 0.0, 0.0, 1
 			wounds := make(map[uint32]wound)
 			for _, f := range finds {
@@ -693,7 +706,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 					model := a.wz.Monsters[a.b.Mobs[oid].MobId]
 					hp := a.hpLeft(oid, model)
 					dealt := s.worth(a, a.foe(oid), skill, i, len(hits), hp)
-					exp := float64(model.EXP) / math.Max(float64(model.MaxHP), 1)
+					exp := killExp(model) / math.Max(float64(model.MaxHP), 1)
 					mark := float64(a.b.MobBuffs[oid][constant.MobBuffShowdown])
 					w += f.share * dealt * exp * (100 + mark) / 100
 					dmg := s.worth(a, a.foe(oid), skill, i, len(hits), math.Inf(1))
@@ -1223,6 +1236,19 @@ func (a *BotActor) recharges() map[uint32]int {
 		}
 	}
 	return room
+}
+
+// ammoStack is how many of what the weapon fires a slot holds: the most a recharge fills a slot the bot holds to, 0
+// while it holds none.
+func (a *BotActor) ammoStack() int {
+	wt := a.stats().weaponType
+	most := 0
+	for _, item := range a.b.Items[constant.InventoryTypeConsume] {
+		if projectileFor(wt, item.ItemID) {
+			most = max(most, a.rechargeTo(item.ItemID))
+		}
+	}
+	return most
 }
 
 // rechargeTo is the count a shop's recharge fills a slot of the kind to: the WZ capacity, or more once the bot has

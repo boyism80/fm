@@ -671,6 +671,8 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 		Town:      uint32(num("town")),
 		MPTime:    num("mp_time"),
 		HPTime:    num("hp_time"),
+		MesoTime:  num("meso_time"),
+		HPUse:     num("hp_use"),
 		DeathTime: num("death_time"),
 	}
 	if seconds := num("seconds"); seconds > 0 {
@@ -735,6 +737,7 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 		set(ammo, "kind", float64(k.ammo))
 		set(ammo, "of", float64(k.ammoOf))
 		ammo.RawSetString("recharges", lua.LBool(k.recharges))
+		set(ammo, "stack", float64(a.ammoStack()))
 		s.RawSetString("ammo", ammo)
 	}
 	s.RawSetString("soul_arrow", lua.LBool(a.soulArrow()))

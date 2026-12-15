@@ -46,6 +46,12 @@ type Action struct {
 	// spells spend and what the mobs' blows take.
 	MPTime float64
 	HPTime float64
+	// MesoTime is the seconds of hunting one meso is worth to the bot (memory.meso_time): what a kill's drops bring
+	// is worth as much hunting as the MP spent on it costs.
+	MesoTime float64
+	// HPUse is the HP a second the blows of the ground take while the bot hunts there (forecast): a second an attack
+	// takes costs that HP too.
+	HPUse float64
 	// DeathTime is the seconds from a death on the ground back to it.
 	DeathTime float64
 	Until     map[string]float64
