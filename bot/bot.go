@@ -1006,7 +1006,7 @@ func (b *Bot) Move(resources *wz.Resources, pos types.Point[int16]) error {
 }
 
 // Face turns the bot where it is, in its stride or not, as the client does when the player presses the other direction.
-func (b *Bot) Face(resources *wz.Resources, left bool) Outbound {
+func (b *Bot) Face(resources *wz.Resources, left bool) *request.MovePlayer {
 	pos, _ := b.Position(resources)
 	stance := uint8(constant.StanceStandingRight)
 	if left {
