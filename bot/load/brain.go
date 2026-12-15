@@ -139,7 +139,7 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			meet := func(id uint32) {
 				loss, ok := losses[id]
 				if !ok {
-					hp, mp := s.hardestHit(a, w.wz.Monsters[id])
+					hp, mp := s.hardestHit(a, w.wz.Monsters[id], most)
 					loss = [2]float64{hp, mp}
 					losses[id] = loss
 				}

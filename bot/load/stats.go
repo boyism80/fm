@@ -491,17 +491,17 @@ func (s charStats) physicalDamage(a *BotActor, mob *wz.Mob, pad int, roll func(l
 	return math.Max(raw-cut, 1)
 }
 
-// hardestHit is the HP and the MP the character loses on average to the mob's strongest blow that lands: its touch
-// or any of its attacks, a magic one by its MAD. Magic Guard, which the bot keeps up, takes its share from MP instead
+// hardestHit is the HP and the MP the character loses to the mob's strongest blow that lands, at roll: its touch or
+// any of its attacks, a magic one by its MAD. Magic Guard, which the bot keeps up, takes its share from MP instead
 // (absorb_magic_guard in the game's skill script), so a guarding bot must keep that much MP as well.
-func (s charStats) hardestHit(a *BotActor, mob *wz.Mob) (hp, mp float64) {
-	d := s.physicalDamage(a, mob, mob.PADamage, mean)
+func (s charStats) hardestHit(a *BotActor, mob *wz.Mob, roll func(lo, hi float64) float64) (hp, mp float64) {
+	d := s.physicalDamage(a, mob, mob.PADamage, roll)
 	for _, at := range mob.Attacks {
 		switch {
 		case at.Magic:
-			d = math.Max(d, s.magicDamage(mob, mean))
+			d = math.Max(d, s.magicDamage(mob, roll))
 		case at.PADamage > 0:
-			d = math.Max(d, s.physicalDamage(a, mob, at.PADamage, mean))
+			d = math.Max(d, s.physicalDamage(a, mob, at.PADamage, roll))
 		}
 	}
 	return a.guarded(d)
@@ -521,8 +521,8 @@ func (a *BotActor) guarded(d float64) (hp, mp float64) {
 	return d - mp, mp
 }
 
-// harm is what a blow of a mob that lands does to the character: the HP and MP it takes (hardestHit) and the chance
-// that it kills it at all its HP (lethal).
+// harm is what a blow of a mob that lands does to the character: the HP and MP it takes on average (hardestHit) and
+// the chance that it kills it at all its HP (lethal).
 type harm struct{ hp, mp, kills float64 }
 
 // harms tells the harm of a mob's blow, the same each time while the character's stats are s.
@@ -531,7 +531,7 @@ func (s charStats) harms(a *BotActor) func(mob *wz.Mob) harm {
 	return func(mob *wz.Mob) harm {
 		h, ok := known[mob]
 		if !ok {
-			h.hp, h.mp = s.hardestHit(a, mob)
+			h.hp, h.mp = s.hardestHit(a, mob, mean)
 			h.kills = s.lethal(a, mob)
 			known[mob] = h
 		}
@@ -544,15 +544,15 @@ func (s charStats) harms(a *BotActor) func(mob *wz.Mob) harm {
 func (s charStats) lethal(a *BotActor, mob *wz.Mob) float64 {
 	full := float64(a.b.MaxHP)
 	kills := func(lands float64, damage func(roll func(lo, hi float64) float64) float64) float64 {
-		most, _ := a.guarded(damage(func(_, hi float64) float64 { return hi }))
-		if most < full {
+		hardest, _ := a.guarded(damage(most))
+		if hardest < full {
 			return 0
 		}
 		least, _ := a.guarded(damage(func(lo, _ float64) float64 { return lo }))
 		if least >= full {
 			return lands
 		}
-		return lands * (most - full) / (most - least)
+		return lands * (hardest - full) / (hardest - least)
 	}
 	strikes := func(pad int) float64 {
 		return kills(1-s.physicalMiss(mob)/100, func(roll func(lo, hi float64) float64) float64 {
@@ -576,9 +576,11 @@ func (s charStats) lethal(a *BotActor, mob *wz.Mob) float64 {
 	return chance
 }
 
-// danger is the HP and the MP the hardest blow takes of the mobs in the bot's map and of those of the ground it chose
-// (strikers): it keeps above the ground's blow before it sets out there, as the ground may strike it as it enters,
-// before it sees the mobs there. A map on the way strikes it as it walks through, where it sees them.
+// danger is the most HP and MP the hardest blow takes of the mobs in the bot's map and of those of the ground it chose
+// (strikers), at its highest roll: the bot keeps above it, and at its mean a Corsair stopped drinking at 2046 HP and
+// a blow above the mean killed it (docs/bot-history.ko.md 2026-12-16). It keeps above the ground's
+// blow before it sets out there, as the ground may strike it as it enters, before it sees the mobs there. A map on the
+// way strikes it as it walks through, where it sees them.
 func (a *BotActor) danger() (hp, mp float64) {
 	s := a.stats()
 	seen := make(map[uint32]bool)
@@ -588,7 +590,7 @@ func (a *BotActor) danger() (hp, mp float64) {
 			return
 		}
 		seen[id] = true
-		h, m := s.hardestHit(a, model)
+		h, m := s.hardestHit(a, model, most)
 		hp, mp = max(hp, h), max(mp, m)
 	}
 	for _, mob := range a.b.Mobs {
@@ -670,6 +672,11 @@ func landing(lo, hi float64, mob *wz.Mob) float64 {
 // mean stands for a roll when the brain weighs what an attack does on average.
 func mean(lo, hi float64) float64 {
 	return (lo + hi) / 2
+}
+
+// most stands for a roll when the brain weighs the most an attack does.
+func most(_, hi float64) float64 {
+	return hi
 }
 
 // actionNames is the client's action table by index (Action_InitNames 0x483DF3). Some swings are in it more than
