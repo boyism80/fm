@@ -17,6 +17,10 @@ bag.SPEND = 0.8
 bag.STOCK = 1800
 bag.FULL = 3600
 
+-- The seconds of hunting the bot buys its pet food for: food costs little and few towns sell it, so a player stocks up
+-- for a day, as the kit does.
+bag.FOOD = 86400
+
 -- The drinks of HP and of MP the bot keeps to get back to town on (needs_town).
 bag.RESERVE = 2
 
@@ -122,6 +126,15 @@ function bag.wealth(s)
         end
     end
     return worth
+end
+
+-- The fullness the food the bot carries gives its pet (s.pet.foods); 0 without a pet.
+function bag.food(s)
+    local total = 0
+    for id, fill in pairs(s.pet ~= nil and s.pet.foods or {}) do
+        total = total + fill * bag.count(s, id)
+    end
+    return total
 end
 
 -- What of its wealth the bot puts into the potions of one trip out, and what it keeps for its ways.

@@ -236,6 +236,17 @@ function travel.voyage_seconds(s, voyages, to, dest_town)
     return clock + from_dock
 end
 
+-- How long the way from where the bot is to map `to` of town `dest_town` takes: over land or by a scroll
+-- (travel.trip), else by the ships that reach its land (travel.voyage_seconds). Nil when none leads there.
+function travel.seconds(s, to, dest_town)
+    local seconds = travel.trip(s, s.map, to, dest_town)
+    if seconds ~= nil then
+        return seconds
+    end
+    local voyages = travel.voyages(s, s.map, to)
+    return voyages and travel.voyage_seconds(s, voyages, to, dest_town)
+end
+
 -- The ship that takes the bot from where it is toward map `to`, when the walk does not reach it.
 local function ferry_to(s, to)
     local voyages = travel.voyages(s, s.map, to)

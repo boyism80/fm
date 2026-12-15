@@ -34,6 +34,7 @@ voyage.children = {
 
 hunt.children = {
     upkeep,
+    require("node.feed"),
     require("node.back"),
     require("node.go"),
     require("node.field"),

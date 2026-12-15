@@ -16,11 +16,11 @@ import (
 
 // kitPet is the pet a kit brings out: of the pets that sweep for drops from afar and pick items up by their own skills
 // (pet WZ info), the one that grows hungry slowest. kitPetFood feeds every pet; a kit carries enough of it to keep the
-// pet out a day.
+// pet fed kitFoodTime, the day the brain stocks food for (bag.FOOD).
 const (
 	kitPet      = 5000040
 	kitPetFood  = 2120008
-	kitPetFoods = 20
+	kitFoodTime = 24 * time.Hour
 )
 
 // The pet follows an owner more than 80 px away and warps to the floor below one more than 300 px across or 200 px
@@ -67,9 +67,18 @@ type pet struct {
 	tries     map[uint32]time.Time
 	// summoning is whether the bot asked for its pet and the server has yet to show it.
 	summoning bool
+	// menu is what the pet menuOf eats and where it is sold.
+	menu   petMenu
+	menuOf uint32
 	// feeding is whether the bot fed the pet at fullness fedAtLevel and the server has yet to show another.
 	feeding    bool
 	fedAtLevel uint8
+}
+
+// petMenu is the foods the shops sell that a pet eats, by the fullness each gives, and the towns whose shops sell one.
+type petMenu struct {
+	foods map[uint32]int
+	towns []uint32
 }
 
 func newPet(a *BotActor) *pet {
@@ -90,24 +99,72 @@ func (p *pet) item() (bot.ItemSlot, bool) {
 	return bot.ItemSlot{}, false
 }
 
-// summon calls out the first pet the bot carries while none is out, as a player keeps one out, and asks once until
-// the server shows it.
+// carried is the pet the bot calls out and its slot: the first pet it carries, or false when it carries none.
+func (p *pet) carried() (int16, *wz.Pet, bool) {
+	var first int16
+	var found *wz.Pet
+	for slot, it := range p.a.b.Items[constant.InventoryTypeCash] {
+		if model, ok := p.a.wz.Items[it.ItemID].(*wz.Pet); ok && (found == nil || slot < first) {
+			first, found = slot, model
+		}
+	}
+	return first, found, found != nil
+}
+
+// foods is the menu of the pet the bot carries, made once for each pet, and false when it carries none.
+func (p *pet) foods() (petMenu, bool) {
+	_, model, ok := p.carried()
+	if !ok {
+		return petMenu{}, false
+	}
+	if p.menuOf == model.GetID() {
+		return p.menu, true
+	}
+	w := p.a.brain.world
+	menu := petMenu{foods: make(map[uint32]int)}
+	for id := range w.prices {
+		if fill := p.fills(id); fill > 0 {
+			menu.foods[id] = fill
+		}
+	}
+towns:
+	for _, town := range slices.Sorted(maps.Keys(w.shops)) {
+		for _, sh := range w.shops[town] {
+			for id := range sh.items {
+				if menu.foods[id] > 0 {
+					menu.towns = append(menu.towns, town)
+					continue towns
+				}
+			}
+		}
+	}
+	p.menu, p.menuOf = menu, model.GetID()
+	return menu, true
+}
+
+// fills is the fullness a food gives the pet the bot carries, 0 for an item it does not eat.
+func (p *pet) fills(itemID uint32) int {
+	_, model, ok := p.carried()
+	food, isFood := p.a.wz.Items[itemID].(*wz.Consume)
+	if !ok || !isFood || food.PetFood == nil || !food.PetFood.Feeds(model.GetID()) {
+		return 0
+	}
+	return food.PetFood.Fullness
+}
+
+// summon calls out the pet the bot carries while none is out, as a player keeps one out, and asks once until the
+// server shows it.
 func (p *pet) summon() {
 	a := p.a
 	if a.b.Pet != nil {
 		p.summoning = false
 		return
 	}
-	if p.summoning {
+	slot, _, ok := p.carried()
+	if p.summoning || !ok {
 		return
 	}
-	cash := a.b.Items[constant.InventoryTypeCash]
-	for _, slot := range slices.Sorted(maps.Keys(cash)) {
-		if _, ok := a.wz.Items[cash[slot].ItemID].(*wz.Pet); ok {
-			p.summoning = a.b.Send(&request.SummonPet{Tick: a.tick32(), Slot: slot}) == nil
-			return
-		}
-	}
+	p.summoning = a.b.Send(&request.SummonPet{Tick: a.tick32(), Slot: slot}) == nil
 }
 
 // reach is how far across from the owner a pet with skills sweeps for drops.

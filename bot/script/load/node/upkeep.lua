@@ -50,6 +50,31 @@ local function shopping(s, town)
     if bag.count(s, scroll) < 2 and sold[scroll] ~= nil then
         want(scroll, 2 - bag.count(s, scroll), sold[scroll].price)
     end
+    -- Food for the pet for a day of hunting (bag.FOOD): what its hunger takes in it, less what the food it carries
+    -- gives (bag.food); in the food of this town that gives a point for least. It comes before the potions, which take
+    -- what is left of the budget: a day of it costs little, and few towns sell it. A town that sells none keeps back
+    -- what the cheapest food costs in the towns that do (price), for the trip there (node.feed).
+    if s.pet ~= nil then
+        local lacks = s.pet.hunger * bag.FOOD - bag.food(s)
+        local here, anywhere = nil, nil
+        for id, fill in pairs(s.pet.foods) do
+            local food = { id = id, fill = fill, price = price(id) }
+            food.per = food.price / fill
+            if anywhere == nil or food.per < anywhere.per or food.per == anywhere.per and id < anywhere.id then
+                anywhere = food
+            end
+            local entry = sold[id]
+            if entry ~= nil and (here == nil or entry.price / fill < here.per
+                    or entry.price / fill == here.per and id < here.id) then
+                here = { id = id, fill = fill, price = entry.price, per = entry.price / fill }
+            end
+        end
+        if lacks > 0 and here ~= nil then
+            want(here.id, math.ceil(lacks / here.fill), here.price)
+        elseif lacks > 0 and anywhere ~= nil then
+            budget = math.max(budget - math.ceil(lacks / anywhere.fill) * anywhere.price, 0)
+        end
+    end
     -- Potions for as long a trip out as what the bot has lasts (bag.lasts), bag.FULL at most: HP and MP for the same
     -- seconds, on top of the drinks of each it keeps to get back to town (bag.RESERVE); each in the potion of this town
     -- whose point costs least (travel.drink).

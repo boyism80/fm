@@ -753,6 +753,23 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	}
 	s.RawSetString("items", items)
 
+	if _, model, ok := a.pet.carried(); ok {
+		menu, _ := a.pet.foods()
+		pet := L.NewTable()
+		set(pet, "hunger", float64(model.Hungry)/constant.PetHungerInterval.Seconds())
+		foods := L.NewTable()
+		for id, fill := range menu.foods {
+			foods.RawSetInt(int(id), lua.LNumber(fill))
+		}
+		pet.RawSetString("foods", foods)
+		towns := L.NewTable()
+		for _, town := range menu.towns {
+			towns.Append(lua.LNumber(town))
+		}
+		pet.RawSetString("towns", towns)
+		s.RawSetString("pet", pet)
+	}
+
 	skills := L.NewTable()
 	for id, lv := range b.Skills {
 		if lv > 0 {

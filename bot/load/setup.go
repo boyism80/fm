@@ -2,6 +2,7 @@ package load
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,9 +34,11 @@ func (a *BotActor) prepare() {
 }
 
 // carried is what the bot carries on top of its gear and supplies, as the admin command's item:count entries: what the
-// profile names and the kit's pet with its food.
+// profile names and the kit's pet with the food its hunger takes in kitFoodTime.
 func (a *BotActor) carried() []string {
-	return append(slices.Clone(a.profile.Carry), fmt.Sprintf("%d:1", kitPet), fmt.Sprintf("%d:%d", kitPetFood, kitPetFoods))
+	hunger := float64(a.wz.Items[kitPet].(*wz.Pet).Hungry) * kitFoodTime.Seconds() / constant.PetHungerInterval.Seconds()
+	foods := int(math.Ceil(hunger / float64(a.wz.Items[kitPetFood].(*wz.Consume).PetFood.Fullness)))
+	return append(slices.Clone(a.profile.Carry), fmt.Sprintf("%d:1", kitPet), fmt.Sprintf("%d:%d", kitPetFood, foods))
 }
 
 func (a *BotActor) setupStep(message string) {
