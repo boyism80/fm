@@ -8,20 +8,54 @@ local FIRST_SHOTS = 800
 
 local memory = {
     out_since = nil, -- when the bot last started hunting on what it bought in town
-    out_held = nil,  -- what its potions filled of HP and MP then (bag.held), and the projectiles it carried
+    out_used = nil,  -- what the potions it drank since filled of HP and MP, and the projectiles it fired
+    out_items = nil, -- the potions it carried and the projectiles it had at its last decision out there
     out_map = nil,   -- the ground it last hunted on this trip out
     trips = {},      -- map -> the seconds, the count, and the HP, MP and projectiles used of trips out that ended there
     goal = nil,      -- what it hunts a ground that pays for itself until it has (grounds.saved)
     meso_time = 0,   -- the seconds of hunting a meso is worth to it (lib.grounds)
 }
 
+-- The potions the bot carries for HP or MP, by item, and the projectiles it has.
+local function carried(s)
+    local items = { projectiles = s.projectiles }
+    for _, stat in ipairs({ "hp", "mp" }) do
+        for _, p in ipairs(bag.potions(s, stat)) do
+            items[p.id] = p.n
+        end
+    end
+    return items
+end
+
 -- A trip out starts when the bot first hunts on what it bought in town.
 function memory.start_trip(s)
     if memory.out_since == nil then
         memory.out_since = s.now
-        memory.out_held = { hp = bag.held(s, "hp"), mp = bag.held(s, "mp"), projectiles = s.projectiles }
+        memory.out_used = { hp = 0, mp = 0, projectiles = 0 }
+        memory.out_items = carried(s)
     end
     memory.out_map = s.map
+end
+
+-- What the bot used since its last decision out there: the potions it has fewer of, at what a drink of each fills
+-- (bag.gain), and the projectiles. What it picks up meanwhile is none of it: counted against what it used, the potions
+-- its pet picked up made a Night Lord's trips use no MP, so it sold its MP potions as more than it needed and went
+-- back to town for them again and again (docs/bot-history.ko.md 2026-12-16).
+local function tally(s)
+    local items = carried(s)
+    for id, n in pairs(memory.out_items) do
+        local fewer = n - (items[id] or 0)
+        if fewer > 0 then
+            if id == "projectiles" then
+                memory.out_used.projectiles = memory.out_used.projectiles + fewer
+            else
+                for _, stat in ipairs({ "hp", "mp" }) do
+                    memory.out_used[stat] = memory.out_used[stat] + fewer * bag.gain(s, item(id), stat)
+                end
+            end
+        end
+    end
+    memory.out_items = items
 end
 
 -- A trip out ends, by coming back to town or by dying: the potions it drank count toward what it uses up there.
@@ -30,13 +64,12 @@ function memory.end_trip(s)
         local trip = memory.trips[memory.out_map] or { seconds = 0, count = 0, hp = 0, mp = 0, projectiles = 0 }
         trip.seconds = trip.seconds + s.now - memory.out_since
         trip.count = trip.count + 1
-        for _, stat in ipairs({ "hp", "mp" }) do
-            trip[stat] = trip[stat] + math.max(memory.out_held[stat] - bag.held(s, stat), 0)
+        for _, key in ipairs({ "hp", "mp", "projectiles" }) do
+            trip[key] = trip[key] + memory.out_used[key]
         end
-        trip.projectiles = trip.projectiles + math.max(memory.out_held.projectiles - s.projectiles, 0)
         memory.trips[memory.out_map] = trip
     end
-    memory.out_since, memory.out_held = nil, nil
+    memory.out_since, memory.out_used, memory.out_items = nil, nil, nil
     memory.out_map = nil
 end
 
@@ -70,6 +103,9 @@ end
 
 -- A death and coming back to town end a trip out. What a death costs lowers what its ground yields (Go's ledger).
 function memory.observe(s)
+    if memory.out_since ~= nil and town_of(s.map) == nil then
+        tally(s)
+    end
     if s.events.dead then
         log(string.format("died on %d after %ds with %.1f drinks", s.map,
             memory.out_since ~= nil and s.now - memory.out_since or 0, bag.drinks(s, "hp")))
