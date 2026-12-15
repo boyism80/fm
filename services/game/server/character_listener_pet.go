@@ -56,7 +56,7 @@ func (l *CharacterListenerImpl) OnPetUpdated(ch *game.Character, pet *game.Pet) 
 	if !ok {
 		return
 	}
-	l.OnInventorySlotUpdated(ch, constant.InventoryTypeCash, slot, pet)
+	ch.Send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: pet.BuildS2C()}, types.SEND_POLICY_ENCRYPT)
 }
 
 func (l *CharacterListenerImpl) OnMountUpdated(ch *game.Character, level uint32, exp uint32, fatigue uint32, levelUp bool) {

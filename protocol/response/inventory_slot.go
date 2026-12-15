@@ -80,6 +80,14 @@ type AddInventorySlot struct {
 	FromDrop      bool
 }
 
+// ReplaceInventorySlot shows the item at a slot anew where more than its count changed (a pet's fullness and
+// closeness): the client takes it out and puts it back in one operation, as the count update carries only a count.
+type ReplaceInventorySlot struct {
+	InventoryType constant.InventoryType
+	Slot          int16
+	Item          dto.Item
+}
+
 type RemoveInventorySlot struct {
 	InventoryType constant.InventoryType
 	Slot          int16
@@ -142,6 +150,30 @@ func (p *AddInventorySlot) Deserialize(reader *stream.StreamReader) {
 }
 
 func (p *AddInventorySlot) Opcode() uint16 {
+	return 0x12
+}
+
+func (p *ReplaceInventorySlot) Serialize(writer *stream.StreamWriter) error {
+	writer.WriteBoolean(false)
+	writer.WriteU8(2)
+	writer.WriteU8(uint8(INVENTORY_MODE_REMOVE))
+	writer.WriteU8(uint8(p.InventoryType))
+	writer.Write16(p.Slot)
+	writer.WriteU8(uint8(INVENTORY_MODE_ADD))
+	writer.WriteU8(uint8(p.InventoryType))
+	writer.WriteU8(uint8(p.Slot))
+	p.Item.Serialize(writer, dto.ItemSerializeOption{
+		Trade:    false,
+		Slot:     0,
+		SlotMode: dto.SlotEncodeZero,
+	})
+	return nil
+}
+
+func (p *ReplaceInventorySlot) Deserialize(reader *stream.StreamReader) {
+}
+
+func (p *ReplaceInventorySlot) Opcode() uint16 {
 	return 0x12
 }
 
