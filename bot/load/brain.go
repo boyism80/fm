@@ -417,11 +417,12 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 // Decide runs the script on a fresh snapshot of the bot. `observe(s)` first takes in what happened, so no event is
 // lost to whatever acts. Then it descends the activity tree (`tree`) and moves the bot to the nodes it settles on.
 // The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity. The first that
-// uses an item goes beside whatever the bot does (Action.anytime), as aside, and keeps neither another reflex nor the
-// leaf from acting; the first of any other action is the plan. When none is, the leaf plans: its `act(s)` answers one
-// action or a list of them, and is asked only as the bot comes to the leaf or its plan runs out, so keep is true while
-// the leaf's plan runs on. A leaf that answers nothing changed what the tree stands on (it chose a ground, finished its
-// errands), so the tree is descended again, up to treePasses times.
+// uses an item goes beside whatever the bot does (Action.anytime), as aside, and keeps no other reflex from acting;
+// the first of any other action is the plan. When none is, the leaf plans: its `act(s)` answers one action or a list
+// of them, and is asked only as the bot comes to the leaf or its plan runs out, so keep is true while the leaf's plan
+// runs on. A leaf to be asked while an item goes aside is asked once that item is used. A leaf that answers nothing
+// changed what the tree stands on (it chose a ground, finished its errands), so the tree is descended again, up to
+// treePasses times.
 func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *order, keep bool) {
 	if a.L == nil {
 		L, err := br.state(a)
@@ -501,6 +502,12 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *ord
 
 		if stayed && a.orders.active() {
 			return nil, aside, true
+		}
+		// The item goes before the leaf is asked: a leaf may weigh every ground (choose), and a Corsair hit to its drink
+		// line drank six seconds later, after that, and died (docs/bot-history.ko.md 2026-12-16). The leaf is asked as
+		// the item's use ends, when the bot reconsiders.
+		if aside != nil {
+			return nil, aside, false
 		}
 		ret, via, err := br.answer(L, leaf.RawGetString("act"), s)
 		if err != nil {
