@@ -161,6 +161,8 @@ type Drop struct {
 	Owner    uint32
 	Type     constant.DropType
 	Position types.Point[int16]
+	// Seen is when the bot saw the drop: when it fell, or when the bot came to the map it lay on.
+	Seen time.Time
 }
 
 // NewRunID is the tag of a run that every bot name and account of the run carries: the Unix second in base 36. A
@@ -716,9 +718,9 @@ func (b *Bot) Update(pkt any) {
 		b.Skills[p.SkillID] = p.Level
 		b.Masters[p.SkillID] = p.MasterLevel
 	case *response.SpawnItem:
-		b.Drops[p.ID] = Drop{ItemID: p.ItemModel.GetID(), Owner: p.OwnerID, Type: p.DropType, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
+		b.Drops[p.ID] = Drop{ItemID: p.ItemModel.GetID(), Owner: p.OwnerID, Type: p.DropType, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}, Seen: b.Now()}
 	case *response.SpawnMeso:
-		b.Drops[p.ID] = Drop{Meso: p.Count, Owner: p.OwnerID, Type: p.DropType, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}}
+		b.Drops[p.ID] = Drop{Meso: p.Count, Owner: p.OwnerID, Type: p.DropType, Position: types.Point[int16]{X: p.Position.X, Y: p.Position.Y}, Seen: b.Now()}
 	case *response.RemoveItem:
 		delete(b.Drops, p.OID)
 	case *response.SpawnPet:

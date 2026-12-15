@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/dto"
@@ -129,16 +130,16 @@ func (e *huntExec) tick(a *BotActor) status {
 	if !walking && e.kite(a, me) {
 		return status{kind: running}
 	}
-	// A player picks up a drop before the next strike when the walk to it takes less than earning it again would,
-	// and the rest once nothing is left to hit. Weighing drops only once nothing was in reach left two thirds of the
-	// meso on a ground that always held a mob to strike (docs/bot-history.ko.md 2026-12-10).
+	// A player goes for a pile before the next strike when its first drop is about to vanish, and for the rest once
+	// nothing is left to hit. Weighing drops only once nothing was in reach left two thirds of the meso on a ground
+	// that always held a mob to strike (docs/bot-history.ko.md 2026-12-10).
 	facing := a.b.Stance%2 != 0
 	o := e.strikeFrom(a, me, arrival{}, nil, a.spare())
 	prey := me
 	if len(o.targets) > 0 {
 		prey = a.b.Mobs[o.targets[0]].Position
 	}
-	if dropID, drop, ok := e.drop(a, me, prey, len(o.targets) > 0, false); ok {
+	if dropID, drop, ok := e.drop(a, me, len(o.targets) > 0, false); ok {
 		return e.pickUp(a, dropID, drop)
 	}
 	if len(o.targets) > 0 && !o.jump {
@@ -229,7 +230,7 @@ func (e *huntExec) tick(a *BotActor) status {
 		return status{kind: running}
 	}
 
-	if dropID, drop, ok := e.drop(a, me, me, false, true); ok {
+	if dropID, drop, ok := e.drop(a, me, false, true); ok {
 		return e.pickUp(a, dropID, drop)
 	}
 
@@ -1581,91 +1582,72 @@ func (e *huntExec) reach(a *BotActor) int16 {
 	return int16(float64(area.box.Right) * 0.6)
 }
 
-// drop is the bot's own drop in the zone, one it keeps (keeps), whose walk gains the hunt the most time now: the
-// hunting a drop left behind costs is the time it takes to earn its worth again, and a walk earns every drop it passes
-// and what the pet sweeps up where it ends (gathering), as a player runs through what lies on a floor rather than from
-// one piece to the next. What the bot stands at or is about to pass needs no walk: the looter or the pet has it. The
-// bot keeps its hunting in profit as a player does (travel.money_time) and no more: what it spends past what it picks
-// up here it earns back at what it picks up here, and while that pays for the supplies it used up here, a drop is worth
-// no hunting and it leaves the drops for the mobs. With mobs to hit (idle false) a drop comes first only when its walk
-// takes less than that, what leaving prey for it loses counted (leaving), and one mobs strike on the way to waits while
-// the bot has a mob to strike where it is (striking): those mobs die as the hunt goes on, and the walk then costs none
-// of their hits; with none, the walk costs no hunting: it goes by the nearest drop to the last one that way.
-func (e *huntExec) drop(a *BotActor, me, prey types.Point[int16], striking, idle bool) (uint32, types.Point[int16], bool) {
-	var best uint32
-	var pos types.Point[int16]
-	_, _, income, spend := a.ledger.yielded(a.b.Map)
-	if a.ledger.paid(a.b.Map) {
-		return best, pos, false
+// drop is the bot's own drop in the zone that the hunt walks to now. Drops pile up where they fell while the bot hunts:
+// it goes for a pile only when its first drop would vanish (constant.ItemExpireTime after the bot saw it fall) were the
+// bot to wait a beat longer than the walk there takes, and walks to that drop, so the pile is as large as it gets and
+// the walk takes all of it: what the looter picks up on the way and what the pet sweeps up where it ends (gathering).
+// It goes only when the pile brings more meso a second of the way there and back than hunting picks up here (ledger),
+// and leaves a smaller one to vanish. What the bot stands at or is about to pass needs no walk. One that mobs strike on
+// the way to waits while the bot has a mob to strike where it is (striking). With nothing to hit (idle) the walk costs
+// no hunting: it goes by the nearest drop to the last one that way.
+func (e *huntExec) drop(a *BotActor, me types.Point[int16], striking, idle bool) (uint32, types.Point[int16], bool) {
+	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
+	if !ok {
+		return 0, types.Point[int16]{}, false
 	}
-	type loot struct {
-		oid  uint32
-		pos  types.Point[int16]
-		earn float64
-	}
-	var list []loot
 	now, _ := a.place()
 	picked := a.gathering(now, me)
+	type loot struct {
+		oid  uint32
+		d    bot.Drop
+		way  bot.Way
+		pile float64
+	}
+	var list []loot
 	for oid, d := range a.b.Drops {
 		if picked(d.Position) || !a.mayLoot(d) || !e.inZone(a, d.Position) || a.blocked(dropKey(oid)) || !a.keeps(d) {
 			continue
 		}
-		earn := math.Inf(1)
-		if income > 0 {
-			earn = float64(a.lootWorth(d)) * (spend - income) / spend / income
-		}
-		list = append(list, loot{oid: oid, pos: d.Position, earn: earn})
-	}
-	if len(list) == 0 {
-		return best, pos, false
-	}
-	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
-	if !ok {
-		return best, pos, false
-	}
-	leaving := e.leaving(a, prey)
-	piles := make([]loot, len(list))
-	for i, l := range list {
-		piles[i] = loot{oid: l.oid, pos: l.pos}
-		passes := a.gathering(me, l.pos)
-		for _, o := range list {
-			if passes(o.pos) {
-				piles[i].earn += o.earn
-			}
-		}
-	}
-	// The walk only takes from what a pile earns: past the pile that earns no more than the best gain found, none
-	// gains more.
-	slices.SortFunc(piles, func(p, q loot) int { return cmp.Compare(q.earn, p.earn) })
-	bestGain, found := 0.0, false
-	if idle {
-		near, far := loot{}, time.Duration(0)
-		for _, l := range piles {
-			if way, ok := travel(l.pos); ok && !way.Exposed && (!found || way.Time < far) {
-				near, far, found = l, way.Time, true
-			}
-		}
-		best, pos = near.oid, near.pos
-		for _, l := range piles {
-			if way, ok := travel(l.pos); ok && !way.Exposed && way.Time > far && a.gathering(me, l.pos)(near.pos) {
-				best, pos, far = l.oid, l.pos, way.Time
-			}
-		}
-		return best, pos, found
-	}
-	for _, l := range piles {
-		if found && l.earn <= bestGain {
-			break
-		}
-		way, ok := travel(l.pos)
+		way, ok := travel(d.Position)
 		if !ok || way.Exposed || striking && way.Hits > 0 {
 			continue
 		}
-		if gain := l.earn - (way.Time + leaving(l.pos, nil)).Seconds(); gain > bestGain {
-			best, pos, bestGain, found = l.oid, l.pos, gain, true
+		list = append(list, loot{oid: oid, d: d, way: way})
+	}
+	if len(list) == 0 {
+		return 0, types.Point[int16]{}, false
+	}
+
+	if idle {
+		near := slices.MinFunc(list, func(p, q loot) int { return cmp.Compare(p.way.Time, q.way.Time) })
+		best := near
+		for _, l := range list {
+			if l.way.Time > best.way.Time && a.gathering(me, l.d.Position)(near.d.Position) {
+				best = l
+			}
+		}
+		return best.oid, best.d.Position, true
+	}
+
+	// The hunt decides once a tick, and the looter takes the drop a beat after the bot reaches it.
+	late := constant.ItemExpireTime - tickInterval - lootInterval
+	_, _, income, _ := a.ledger.yielded(a.b.Map)
+	slices.SortFunc(list, func(p, q loot) int { return p.d.Seen.Compare(q.d.Seen) })
+	for _, l := range list {
+		if a.now.Before(l.d.Seen.Add(late - l.way.Time)) {
+			break
+		}
+		takes := a.gathering(me, l.d.Position)
+		for _, o := range list {
+			if takes(o.d.Position) {
+				l.pile += float64(a.lootWorth(o.d))
+			}
+		}
+		if income <= 0 || l.pile/(2*l.way.Time.Seconds()) > income {
+			return l.oid, l.d.Position, true
 		}
 	}
-	return best, pos, found
+	return 0, types.Point[int16]{}, false
 }
 
 func (e *huntExec) receive(a *BotActor, pkt any) {

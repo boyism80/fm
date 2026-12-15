@@ -305,6 +305,19 @@ func (f *field) dropReward(m *mob) {
 		dr := &drop{oid: f.oid, itemID: r.itemID, count: r.count, meso: r.meso, pos: types.Vector2[int16]{X: ground.X, Y: ground.Y}}
 		f.drops[dr.oid] = dr
 		f.showDrop(dr, constant.DropItemAnimationTypeLooting)
+		f.w.At(f.w.now.Add(constant.ItemExpireTime), func() { f.expire(dr) })
+	}
+}
+
+// expire takes away drop dr if it still lies where it fell, as the server does a mob's drop ItemExpireTime after it
+// fell (services/game map_everlast.go: an everlast map keeps only what players drop).
+func (f *field) expire(dr *drop) {
+	if f.drops[dr.oid] != dr {
+		return
+	}
+	delete(f.drops, dr.oid)
+	if f.w.here == f {
+		f.w.send(&response.RemoveItem{Mode: constant.RemoveItemTypeExpired, OID: dr.oid})
 	}
 }
 

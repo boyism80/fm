@@ -123,12 +123,6 @@ func (a *BotActor) losses() map[uint32]loss {
 	return a.ledger.lost
 }
 
-// paid is whether what the bot picked up hunting ground id pays for the supplies it used up there.
-func (l *ledger) paid(id uint32) bool {
-	y, ok := l.yields[id]
-	return ok && y.income >= y.spend
-}
-
 // share is how much of what its kills drop on ground id the bot picks up: what it found there, held to what it found on
 // all its grounds, and that to what bots do (pickedShare).
 func (l *ledger) share(id uint32) float64 {
