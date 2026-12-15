@@ -13,11 +13,11 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// petItem is the pet item model as the server makes it new: level 1, full, with the skills its WZ info gives
+// petItem is the item of pet sn at fullness with skills, at level 1; a new pet is full with the skills its WZ info gives
 // (services/game NewItemFromInternalProto).
-func (w *World) petItem(model *wz.Pet, sn uint64, fullness uint8) dto.Item {
+func (w *World) petItem(model *wz.Pet, sn uint64, fullness uint8, skills constant.PetSkill) dto.Item {
 	return &dto.PetItem{ItemId: model.GetID(), UniqueId: &sn, PetName: w.wz.GetItemName(model.GetID()), PetLevel: 1,
-		PetFullness: fullness, PetFlags: uint16(model.Skills)}
+		PetFullness: fullness, PetFlags: uint16(skills)}
 }
 
 // petSlot is the cash slot of the pet out and its item, or false while none is.
@@ -80,11 +80,11 @@ func (w *World) hunger(sn uint64) {
 		model := w.wz.Items[held.ItemID].(*wz.Pet)
 		fullness := int(held.PetFullness) - model.Hungry
 		if fullness <= constant.PetStarveFullness {
-			w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(model, sn, constant.PetStarvedFullness)})
+			w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(model, sn, constant.PetStarvedFullness, held.PetSkills)})
 			w.dismissPet(constant.PetRemoveReasonHungry)
 			return
 		}
-		w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(model, sn, uint8(fullness))})
+		w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(model, sn, uint8(fullness), held.PetSkills)})
 		w.hunger(sn)
 	})
 }
@@ -126,6 +126,33 @@ func (w *World) feedPet(p *request.PetFood) {
 	}
 	w.spend(constant.InventoryTypeConsume, p.Slot, 1)
 	fullness := min(int(held.PetFullness)+model.PetFood.Fullness, constant.PetMaxFullness)
-	w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(w.wz.Items[held.ItemID].(*wz.Pet), held.Serial, uint8(fullness))})
+	w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(w.wz.Items[held.ItemID].(*wz.Pet), held.Serial, uint8(fullness), held.PetSkills)})
 	w.stats(nil, true)
+}
+
+// teachPet uses a skill item on pet p.PetSN (script/item/519000x.lua, services/game Pets.ChangeSkill): the item goes,
+// and the pet learns its skill if it lacks it and has the skill that one needs; otherwise the item comes back.
+func (w *World) teachPet(p *request.UseCashItem) {
+	defer w.stats(nil, true)
+	held := w.me.Items[constant.InventoryTypeCash][int16(p.Slot)]
+	model, ok := w.wz.Items[held.ItemID].(*wz.CashItem)
+	if held.ItemID != p.ItemID || !ok || model.PetSkill == 0 || !model.PetSkillAdd {
+		return
+	}
+	cash := w.me.Items[constant.InventoryTypeCash]
+	for _, slot := range slices.Sorted(maps.Keys(cash)) {
+		pet := cash[slot]
+		if pet.Serial != p.PetSN {
+			continue
+		}
+		need, needs := constant.PetSkillRequires[model.PetSkill]
+		if pet.PetSkills&model.PetSkill != 0 || needs && pet.PetSkills&need == 0 {
+			return
+		}
+		w.spend(constant.InventoryTypeCash, int16(p.Slot), 1)
+		skills := pet.PetSkills | model.PetSkill
+		w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(w.wz.Items[pet.ItemID].(*wz.Pet), pet.Serial, pet.PetFullness, skills)})
+		w.send(&response.PetSkillChanged{SN: pet.Serial, Add: true, Skill: model.PetSkill})
+		return
+	}
 }

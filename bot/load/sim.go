@@ -140,12 +140,18 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	if err := w.Load(cfg.Sim.Tapes[p], scratch); err != nil {
 		return simRun{}, err
 	}
-	// The recording made the character; what the profile has it carry on top comes as the bot is made live (prepare).
+	// The recording made the character; what the profile has it carry on top comes as the bot is made live (prepare),
+	// and what it would buy in the cash shop, which the world has none of, comes with it.
 	for _, entry := range a.carried() {
 		var id uint32
 		var count int
 		if _, err := fmt.Sscanf(entry, "%d:%d", &id, &count); err == nil && !w.Give(id, count) {
 			log.Printf("sim %s: no room for %s", runID, entry)
+		}
+	}
+	for _, sale := range a.cash.wants() {
+		if !w.Give(sale.ItemID, int(sale.Count)) {
+			log.Printf("sim %s: no room for %d", runID, sale.ItemID)
 		}
 	}
 	for _, tape := range cfg.Sim.BuffTapes {

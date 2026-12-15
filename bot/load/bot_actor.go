@@ -83,6 +83,7 @@ type BotActor struct {
 	body     *body
 	loot     *looter
 	pet      *pet
+	cash     *cashShop
 	// held is the keydown attack the bot holds (UserLocal +0x1C40), nil when none.
 	held *keyDown
 	// exclusive is when the last request the client sends one at a time went, and locked is whether the server has yet
@@ -167,6 +168,7 @@ func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile,
 	a.body = newBody(a)
 	a.loot = newLooter(a)
 	a.pet = newPet(a)
+	a.cash = newCashShop(a)
 	return a
 }
 
@@ -184,7 +186,8 @@ func (a *BotActor) Receive(ctx actor.Context) {
 		a.receive(msg)
 		a.metrics.spent(&a.metrics.ReadTime, start)
 	case *disconnected:
-		if msg.gen != a.b.Gen {
+		// The connection a trip to the cash shop replaces closes on purpose.
+		if msg.gen != a.b.Gen || a.cash.moving() {
 			return
 		}
 		a.metrics.add(&a.metrics.Disconnects, 1)
@@ -201,6 +204,15 @@ func (a *BotActor) Receive(ctx actor.Context) {
 		}
 	case *lootTicked:
 		a.pickUp()
+	case *cashMoved:
+		if msg.err != nil {
+			a.metrics.add(&a.metrics.Disconnects, 1)
+			log.Printf("%s cash shop trip: %v", a.b.Name, msg.err)
+			a.close()
+			ctx.Stop(a.self)
+			return
+		}
+		a.cash.moved()
 	case *actor.Stopping:
 		a.close()
 	}
@@ -213,11 +225,7 @@ func (a *BotActor) enter(err error) {
 		return
 	}
 	a.metrics.add(&a.metrics.Entered, 1)
-	a.b.Listen(func(gen int, opcode uint16, body []byte) {
-		a.root.Send(a.self, &packetReceived{gen: gen, opcode: opcode, body: body})
-	}, func(gen int, err error) {
-		a.root.Send(a.self, &disconnected{gen: gen, err: err})
-	})
+	a.listen()
 	a.prepare()
 	go func() {
 		t, loot := time.NewTimer(tickInterval), time.NewTicker(lootInterval)
@@ -236,6 +244,15 @@ func (a *BotActor) enter(err error) {
 			}
 		}
 	}()
+}
+
+// listen hands the actor what the bot's connection reads, until it closes.
+func (a *BotActor) listen() {
+	a.b.Listen(func(gen int, opcode uint16, body []byte) {
+		a.root.Send(a.self, &packetReceived{gen: gen, opcode: opcode, body: body})
+	}, func(gen int, err error) {
+		a.root.Send(a.self, &disconnected{gen: gen, err: err})
+	})
 }
 
 func (a *BotActor) close() {
@@ -320,6 +337,7 @@ func (a *BotActor) receive(msg *packetReceived) {
 			a.locked = false
 		}
 	}
+	a.cash.receive(pkt)
 	a.receiveParty(pkt)
 	a.receiveSummon(pkt)
 	a.mobs.receive(pkt)
@@ -354,7 +372,7 @@ func (a *BotActor) wake(at time.Time) {
 
 func (a *BotActor) tick() {
 	a.now = a.b.Now()
-	if !a.ready {
+	if !a.ready || a.cash.tick() {
 		return
 	}
 	a.claimed = false

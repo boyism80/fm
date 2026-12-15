@@ -771,7 +771,7 @@ func (b *Bot) Update(pkt any) {
 }
 
 func (b *Bot) load(character *dto.Character) {
-	b.Moved, b.playing, b.path = nil, nil, nil
+	b.Moved, b.playing, b.path, b.Pet = nil, nil, nil, nil
 	clear(b.NPCs)
 	clear(b.Mobs)
 	clear(b.MobHP)

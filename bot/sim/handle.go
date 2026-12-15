@@ -51,6 +51,8 @@ func (w *World) handle(pkt bot.Outbound) {
 		w.petLoot(p)
 	case *request.PetFood:
 		w.feedPet(p)
+	case *request.UseCashItem:
+		w.teachPet(p)
 	case *request.ActiveSkill:
 		w.cast(p)
 	case *request.CancelBuff:

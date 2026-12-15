@@ -15,6 +15,7 @@ import (
 
 	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/common/config"
+	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
 	"github.com/robfig/cron/v3"
@@ -108,11 +109,15 @@ type World struct {
 	grounds []ground
 	shops   map[uint32][]shop
 	prices  map[uint32]int
-	taxis   map[uint32]taxi
-	lines   map[string]timetable
-	npcs    map[uint32]uint32
-	towns   map[uint32]uint32
-	gates   map[uint32][]gate
+	// sales is what the cash shop sells one of for good for the least NX, by item.
+	sales map[uint32]*wz.Commodity
+	// teachers is the cash item on sale that teaches a pet each skill for the least NX (Item.wz/Cash/0519.img).
+	teachers map[constant.PetSkill]uint32
+	taxis    map[uint32]taxi
+	lines    map[string]timetable
+	npcs     map[uint32]uint32
+	towns    map[uint32]uint32
+	gates    map[uint32][]gate
 	// bars are the levels the gates ask, lowest first: a bot passes the gates of the first `opened` of them.
 	bars []int
 	// obtainable is what a player comes by in the world: what its shops sell and its mobs drop.
@@ -188,7 +193,7 @@ type routeStep struct {
 }
 
 func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *World {
-	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]func() walk)}
+	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), sales: make(map[uint32]*wz.Commodity), teachers: make(map[constant.PetSkill]uint32), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]func() walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
@@ -206,6 +211,24 @@ func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *W
 	towns := slices.Sorted(maps.Keys(w.towns))
 	for _, town := range towns {
 		w.collectShops(town)
+	}
+	for _, sn := range slices.Sorted(maps.Keys(resources.Commodities)) {
+		c := resources.Commodities[sn]
+		if !c.OnSale || c.Count != 1 || c.Period != 0 || c.Price == 0 || len(c.Package) > 0 {
+			continue
+		}
+		if old, ok := w.sales[c.ItemID]; !ok || c.Price < old.Price {
+			w.sales[c.ItemID] = c
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(w.sales)) {
+		model, ok := resources.Items[id].(*wz.CashItem)
+		if !ok || model.PetSkill == 0 || !model.PetSkillAdd {
+			continue
+		}
+		if old, ok := w.teachers[model.PetSkill]; !ok || w.sales[id].Price < w.sales[old].Price {
+			w.teachers[model.PetSkill] = id
+		}
 	}
 	// A town's taxi is the driver standing in it whose list shows other towns; its script builds the list from rows of
 	// { map, fare, beginner fare }. The name does not tell: Lith Harbor's driver has none of a taxi, and the deluxe

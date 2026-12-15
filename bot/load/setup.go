@@ -34,11 +34,11 @@ func (a *BotActor) prepare() {
 }
 
 // carried is what the bot carries on top of its gear and supplies, as the admin command's item:count entries: what the
-// profile names and the kit's pet with the food its hunger takes in kitFoodTime.
+// profile names and the food its pet's hunger takes in kitFoodTime. The pet comes from the cash shop (cashShop).
 func (a *BotActor) carried() []string {
 	hunger := float64(a.wz.Items[kitPet].(*wz.Pet).Hungry) * kitFoodTime.Seconds() / constant.PetHungerInterval.Seconds()
 	foods := int(math.Ceil(hunger / float64(a.wz.Items[kitPetFood].(*wz.Consume).PetFood.Fullness)))
-	return append(slices.Clone(a.profile.Carry), fmt.Sprintf("%d:1", kitPet), fmt.Sprintf("%d:%d", kitPetFood, foods))
+	return append(slices.Clone(a.profile.Carry), fmt.Sprintf("%d:%d", kitPetFood, foods))
 }
 
 func (a *BotActor) setupStep(message string) {
@@ -114,6 +114,12 @@ func (a *BotActor) build() {
 	if a.profile.Map != 0 {
 		a.say(fmt.Sprintf("/맵이동 %d", a.profile.Map))
 	}
+	a.session()
+}
+
+// session asks for the admin modes the server keeps for the connection only, and so again after each server change:
+// invincible if the profile is, and last the player mode, whose reply makes the bot ready.
+func (a *BotActor) session() {
 	if a.profile.Invincible {
 		a.say("/무적")
 	}

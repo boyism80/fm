@@ -14,14 +14,19 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// kitPet is the pet a kit brings out: of the pets that sweep for drops from afar and pick items up by their own skills
-// (pet WZ info), the one that grows hungry slowest. kitPetFood feeds every pet; a kit carries enough of it to keep the
-// pet fed kitFoodTime, the day the brain stocks food for (bag.FOOD).
+// kitPet is the pet the bot buys in the cash shop: of the pets on sale with no skills of their own (pet WZ info), the
+// one that grows hungry slowest; it learns its skills from the skill items the bot buys with it, as a player's pet does.
+// kitPetFood feeds every pet; a kit carries enough of it to keep the pet fed kitFoodTime, the day the brain stocks food
+// for (bag.FOOD).
 const (
-	kitPet      = 5000040
+	kitPet      = 5000000
 	kitPetFood  = 2120008
 	kitFoodTime = 24 * time.Hour
 )
+
+// kitPetSkills are the skills the bot teaches its pet, each after the one it needs (constant.PetSkillRequires): what the
+// client's pet loots with, picking up items, sweeping for drops, from afar, and others' drops once they are free.
+var kitPetSkills = []constant.PetSkill{constant.PetSkillPickupItem, constant.PetSkillDropSweep, constant.PetSkillLongRange, constant.PetSkillPickupAll}
 
 // The pet follows an owner more than 80 px away and warps to the floor below one more than 300 px across or 200 px
 // up or down away (VecCtrlPet_DecideInput 0x80373C). It sweeps for drops once the owner's x stayed 100 ms.
@@ -73,6 +78,10 @@ type pet struct {
 	// feeding is whether the bot fed the pet at fullness fedAtLevel and the server has yet to show another.
 	feeding    bool
 	fedAtLevel uint8
+	// teaching is whether the bot used a skill item on the pet while it had skills taughtFrom and the server has yet to
+	// show others; a refused item comes back and is not used again.
+	teaching   bool
+	taughtFrom constant.PetSkill
 }
 
 // petMenu is the foods the shops sell that a pet eats, by the fullness each gives, and the towns whose shops sell one.
@@ -201,6 +210,7 @@ func (p *pet) tick() {
 		p.path = nil
 	}
 	p.feed(it)
+	p.teach(it)
 	p.loot(it.PetSkills)
 }
 
@@ -278,9 +288,19 @@ func (p *pet) sweepDir(me types.Point[int16], skills constant.PetSkill) int {
 	return 0
 }
 
-// takes reports whether the pet picks up d: the bot's own drops, items only with the pickup skill.
+// takes reports whether the pet picks up d: the bot's own drops, items only with the pickup skill and none WZ marks
+// pickUpBlock (Item_IsPickUpBlock 0x542AA5). The client does not skip an item the bot may hold one of and already
+// does: its pet asks again every 3 s and the server refuses it.
 func (p *pet) takes(d bot.Drop, skills constant.PetSkill) bool {
-	return p.a.mayLoot(d) && (d.ItemID == 0 || skills&(constant.PetSkillPickupItem|constant.PetSkillPickupAll) != 0)
+	if !p.a.mayLoot(d) {
+		return false
+	}
+	if d.ItemID == 0 {
+		return true
+	}
+	model := p.a.wz.Items[d.ItemID]
+	return skills&(constant.PetSkillPickupItem|constant.PetSkillPickupAll) != 0 &&
+		(model == nil || model.GetTraits()&constant.ItemTraitPickUpBlock == 0)
 }
 
 // place puts the pet at pos on foothold fh walking dir, and records the move on the path the client sends.
@@ -327,6 +347,34 @@ func (p *pet) loot(skills constant.PetSkill) {
 		p.tries[oid] = a.now
 		a.metrics.add(&a.metrics.PetLoots, 1)
 		return
+	}
+}
+
+// teach uses on the pet the first skill item the bot carries for a kit skill the pet lacks and may learn now
+// (constant.PetSkillRequires), and waits for the server to show the skills it taught before it uses another.
+func (p *pet) teach(it bot.ItemSlot) {
+	a := p.a
+	if p.teaching && it.PetSkills == p.taughtFrom {
+		return
+	}
+	p.teaching = false
+	for _, skill := range kitPetSkills {
+		if it.PetSkills&skill != 0 {
+			continue
+		}
+		if need, ok := constant.PetSkillRequires[skill]; ok && it.PetSkills&need == 0 {
+			continue
+		}
+		cash := a.b.Items[constant.InventoryTypeCash]
+		for _, slot := range slices.Sorted(maps.Keys(cash)) {
+			if cash[slot].ItemID != a.brain.world.teachers[skill] {
+				continue
+			}
+			if a.b.Send(&request.UseCashItem{Slot: uint16(slot), ItemID: cash[slot].ItemID, PetSN: it.Serial, Tick: a.tick32()}) == nil {
+				p.teaching, p.taughtFrom = true, it.PetSkills
+			}
+			return
+		}
 	}
 }
 
