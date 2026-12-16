@@ -251,12 +251,14 @@ func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 }
 
 // learn spends the SP the profile's class has at its level as a player puts it, a point at a time as each level and
-// advancement gives it, on what the skill plan picks. The kit reads every mastery book: it has every fourth-job skill
-// of its line, the ones it put no SP in at level 0.
+// advancement gives it, on what the skill plan picks for the levels to come, as a bot that levels does (nextSkill): a
+// plan made only for the profile's level put a Corsair's fourth-job SP in Maple Warrior and none in Rapid Fire, which
+// a Corsair that levels from 120 masters by 130 and earns two thirds more with (docs/bot-history.ko.md 2026-12-17).
+// The kit reads every mastery book: it has every fourth-job skill of its line, the ones it put no SP in at level 0.
 func (a *BotActor) learn() []string {
 	own := lineOf(int(a.profile.Class))
 	line, first := classLine(int(a.profile.Class)), own.first
-	plan := skillPlan{wz: a.wz, until: int(a.profile.Level), weapons: own.weapons, levels: make(map[uint32]int), casts: a.brain.casts}
+	plan := skillPlan{wz: a.wz, until: len(a.wz.ExpTable), weapons: own.weapons, levels: make(map[uint32]int), casts: a.brain.casts}
 	sp, tier := 0, -1
 	spend := func() {
 		for ; sp > 0; sp-- {
