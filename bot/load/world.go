@@ -429,18 +429,20 @@ func (w *World) collectShops(town uint32, scripts string) {
 			w.towns[cur] = town
 		}
 		for _, sp := range m.NpcSpawns {
-			s := w.wz.Shops[sp.ID]
-			if s == nil {
-				if sh, ok := talkShop(sp.ID, cur, scripts); ok {
-					w.shops[town] = append(w.shops[town], sh)
+			var sh shop
+			if s := w.wz.Shops[sp.ID]; s != nil {
+				sh = shop{npc: s.NpcID, mapID: cur, items: make(map[uint32]int, len(s.Items))}
+				for _, it := range s.Items {
+					sh.items[it.ItemID] = it.Price
 				}
+			} else if talk, ok := talkShop(sp.ID, cur, scripts); ok {
+				sh = talk
+			} else {
 				continue
 			}
-			sh := shop{npc: s.NpcID, mapID: cur, items: make(map[uint32]int, len(s.Items))}
-			for _, it := range s.Items {
-				sh.items[it.ItemID] = it.Price
-				if old, ok := w.prices[it.ItemID]; it.Price > 0 && (!ok || it.Price < old) {
-					w.prices[it.ItemID] = it.Price
+			for id, price := range sh.items {
+				if old, ok := w.prices[id]; price > 0 && (!ok || price < old) {
+					w.prices[id] = price
 				}
 			}
 			w.shops[town] = append(w.shops[town], sh)
@@ -463,8 +465,9 @@ func (w *World) collectShops(town uint32, scripts string) {
 	}
 }
 
-// talkShop is the shop an NPC's script makes of its words, false for a script that sells nothing so. Its goods keep
-// out of the lowest prices (World.prices): a character that has not done its quest cannot buy them.
+// talkShop is the shop an NPC's script makes of its words, false for a script that sells nothing so. Its goods count
+// among the lowest prices (World.prices) as those of any shop: left out, a dropped Elixir was worth nothing, and the
+// bot neither looted it nor weighed it (docs/bot-history.ko.md 2026-12-17).
 func talkShop(npc, mapID uint32, scripts string) (shop, bool) {
 	data, err := os.ReadFile(filepath.Join(scripts, "npc", strconv.Itoa(int(npc))+".lua"))
 	if err != nil {

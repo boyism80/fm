@@ -306,13 +306,11 @@ function bag.surplus(s, needs, seconds)
                 extra[p.id] = p.extra
             end
         end
-        -- Of the drinks past the hunt's need goes what the shops sell back (price): one bought only so many a day,
-        -- as an Elixir, the hunt drinks in time and no shop sells again today.
         local left = stock.spare - n.rate * seconds
         local list = stock.drinks
         table.sort(list, function(p, q) return p.sale / p.gain > q.sale / q.gain end)
         for _, p in ipairs(list) do
-            local count = p.sale > 0 and price(p.id) ~= nil and math.min(math.floor(left / p.gain), p.n) or 0
+            local count = p.sale > 0 and math.min(math.floor(left / p.gain), p.n) or 0
             if count > 0 then
                 extra[p.id] = count
                 left = left - count * p.gain
