@@ -479,8 +479,10 @@ func (m *Mob) Banish(actx actor.Context, ch *Character) bool {
 	return ch.Warp(actx, targetMap, spawnPoint) == nil
 }
 
+// TakeDamage lands a hit of amount on the mob and reports whether it killed it. A hit of 0 landed and took nothing:
+// the mob still counts the attacker, turns to it and shows its HP, as the original server's damage call did.
 func (m *Mob) TakeDamage(attacker *Character, amount uint32) bool {
-	if amount == 0 || m.GetHp() == 0 {
+	if m.GetHp() == 0 {
 		return false
 	}
 	if attacker != nil && m.carnivalTeam != constant.CarnivalTeamNone {

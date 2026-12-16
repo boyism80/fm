@@ -101,7 +101,9 @@ func (sc *Summons) Attack(actx actor.Context, oid uint32, animation uint8, damag
 	}
 
 	var targets []SummonAttackTarget
+	landed := make(map[uint32]bool, len(damages))
 	for _, ap := range damages {
+		landed[ap.OID] = ap.Landed()
 		for _, dp := range ap.DamagePairs {
 			if dp.Damage == 0 {
 				continue
@@ -114,7 +116,7 @@ func (sc *Summons) Attack(actx actor.Context, oid uint32, animation uint8, damag
 	if len(targets) > 0 {
 		sc.owner.listener.OnSummonAttack(sc.owner, summon, animation, targets)
 	}
-	sc.owner.damageTo(damages)
+	sc.owner.damageTo(damages, landed)
 	return summon, nil
 }
 

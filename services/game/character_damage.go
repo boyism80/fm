@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"log"
+	"math"
 
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/core/clock"
@@ -58,6 +59,11 @@ func (ch *Character) Attack(actx actor.Context, kind AttackKind, payload dto.Att
 	}
 
 	ch.cheat.Pace(actx, info)
+	// The mobs the client's hits reached take what the attack hooks leave of them, nothing included.
+	landed := make(map[uint32]bool, len(info.Damages))
+	for _, ap := range info.Damages {
+		landed[ap.OID] = ap.Landed()
+	}
 	var skill *SkillEntry
 	if info.Skill != 0 {
 		skill = ch.skills.Get(info.Skill)
@@ -87,7 +93,7 @@ func (ch *Character) Attack(actx actor.Context, kind AttackKind, payload dto.Att
 	}
 	// The others play the attack only on the mobs still in the field (UserRemote_OnAttack 0x7CF1BD), so it goes out
 	// before the hits kill any of them.
-	ch.damageTo(info.Damages)
+	ch.damageTo(info.Damages, landed)
 	if len(info.Damages) > 0 {
 		ch.lieDetector.huntedAt = clock.Now()
 	}
@@ -402,7 +408,10 @@ func (ch *Character) HypnotizeDamage(sourceOID, targetOID, damage uint32) bool {
 	return true
 }
 
-func (ch *Character) damageTo(damages []dto.AttackPair) {
+// damageTo lands the hits of an attack on the mobs it reached (landed), each mob its hits at once as the original
+// server did. A mob a script cut the hits of to nothing, as Sanctuary does to one left 1 HP, still takes the attack
+// and shows its HP.
+func (ch *Character) damageTo(damages []dto.AttackPair, landed map[uint32]bool) {
 	if len(damages) == 0 {
 		return
 	}
@@ -412,6 +421,9 @@ func (ch *Character) damageTo(damages []dto.AttackPair) {
 	}
 
 	for _, damage := range damages {
+		if !landed[damage.OID] {
+			continue
+		}
 		mob := mapInstance.GetMob(damage.OID)
 		if mob == nil || !mob.IsAlive() {
 			continue
@@ -423,12 +435,7 @@ func (ch *Character) damageTo(damages []dto.AttackPair) {
 		if total > 0 {
 			ch.dojo.charge(mob, total)
 		}
-		for _, damagePair := range damage.DamagePairs {
-			if damagePair.Damage == 0 {
-				continue
-			}
-			mob.TakeDamage(ch, damagePair.Damage)
-		}
+		mob.TakeDamage(ch, uint32(min(total, math.MaxUint32)))
 	}
 }
 

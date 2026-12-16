@@ -16,6 +16,16 @@ type AttackPair struct {
 	DamagePairs []DamagePair
 }
 
+// Landed reports whether the client's attack reached the mob: a hit of 0 is a miss.
+func (ap AttackPair) Landed() bool {
+	for _, dp := range ap.DamagePairs {
+		if dp.Damage > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 type AttackHeader struct {
 	FieldKey uint8
 	Targets  uint8
