@@ -598,11 +598,11 @@ func (e *huntExec) teleport(a *BotActor) uint32 {
 	return 0
 }
 
-// rush makes the gathering swing (gather) where it is worth more a second than the strike here, here, and than every
-// spot the bot may walk to.
-func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], here float64, walking bool, plans [2]plan) (status, bool) {
+// rush makes the gathering swing (gather) where it is worth more a second than beat, the strike here or the walk
+// under way, and than every spot the bot may walk to.
+func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], beat float64, walking bool, plans [2]plan) (status, bool) {
 	g, rate := e.gather(a, me, plans)
-	if rate <= here {
+	if rate <= beat {
 		return status{}, false
 	}
 	if c, ok := e.spot(a, me, prey, rate); ok {
@@ -618,15 +618,15 @@ func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], here float64, 
 	return e.swing(a, me, g), true
 }
 
-// await walks or stands for the mobs that come on (bide) where that is worth more a second than the strike here,
-// here, and than every spot the bot may walk to.
-func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], here float64, walking bool, plans [2]plan) (status, bool) {
+// await walks or stands for the mobs that come on (bide) where that is worth more a second than beat, the strike here
+// or the walk under way, and than every spot the bot may walk to.
+func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], beat float64, walking bool, plans [2]plan) (status, bool) {
 	p := plans[0]
 	if plans[1].rate > p.rate {
 		p = plans[1]
 	}
 	near := absDiff(p.to.X, me.X) < 6
-	if p.rate <= here || near && p.after == 0 {
+	if p.rate <= beat || near && p.after == 0 {
 		return status{}, false
 	}
 	if c, ok := e.spot(a, me, prey, p.rate); ok {

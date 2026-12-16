@@ -156,14 +156,18 @@ func (e *huntExec) tick(a *BotActor) status {
 		// lone mobs from afar (docs/bot-history.ko.md 2026-12-10).
 		here := e.rate(a, a.stats(), me, arrival{}, o, 0)
 		plans := e.bide(a, me)
-		if st, ok := e.rush(a, me, prey, here, walking, plans); ok {
+		// A Rush or a wait for the mobs beats the walk under way as well as the strike here: weighed against the strike
+		// alone, they went out on the way to a spot worth more, and the floor ends a Dark Knight walked to in order to
+		// rush every mob ahead were never rushed from (docs/bot-history.ko.md 2026-12-17).
+		goal, onWay := e.leads(a, here)
+		if st, ok := e.rush(a, me, prey, max(here, goal), walking, plans); ok {
 			return st
 		}
-		if st, ok := e.await(a, me, prey, here, walking, plans); ok {
+		if st, ok := e.await(a, me, prey, max(here, goal), walking, plans); ok {
 			return st
 		}
-		if rate, ok := e.leads(a, here); ok {
-			e.bound(a, me, e.walkGoal, rate)
+		if onWay {
+			e.bound(a, me, e.walkGoal, goal)
 			return status{kind: running}
 		}
 		if c, ok := e.spot(a, me, prey, here); ok {
@@ -193,14 +197,15 @@ func (e *huntExec) tick(a *BotActor) status {
 		here = e.rate(a, a.stats(), me, arrival{}, o, 0)
 	}
 	plans := e.bide(a, me)
-	if st, ok := e.rush(a, me, prey, here, walking, plans); ok {
+	goal, onWay := e.leads(a, here)
+	if st, ok := e.rush(a, me, prey, max(here, goal), walking, plans); ok {
 		return st
 	}
-	if st, ok := e.await(a, me, prey, here, walking, plans); ok {
+	if st, ok := e.await(a, me, prey, max(here, goal), walking, plans); ok {
 		return st
 	}
-	if rate, ok := e.leads(a, here); ok {
-		e.bound(a, me, e.walkGoal, rate)
+	if onWay {
+		e.bound(a, me, e.walkGoal, goal)
 		return status{kind: running}
 	}
 	if c, ok := e.spot(a, me, prey, here); ok {
