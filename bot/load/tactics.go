@@ -615,7 +615,7 @@ func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], here float64, 
 		}
 	}
 	e.pace = rate
-	return e.swing(a, me, g.skill, g.targets), true
+	return e.swing(a, me, g), true
 }
 
 // await walks or stands for the mobs that come on (bide) where that is worth more a second than the strike here,

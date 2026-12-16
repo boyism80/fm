@@ -183,7 +183,7 @@ func (e *huntExec) tick(a *BotActor) status {
 			e.takeOff(a, leap)
 			return status{kind: running}
 		}
-		return e.swing(a, me, o.skill, o.targets)
+		return e.swing(a, me, o)
 	}
 
 	// With no strike from where it stands, the bot goes where a strike is worth most (spot), as it does with one: a
@@ -908,18 +908,21 @@ func (c *inPlace) attack(p types.Point[int16]) bool {
 	return true
 }
 
-// swing sends one attack the way the client builds it and holds the character for the action's delay. When the
-// first target is behind, the client turns first, and records the turn on the path it sends every flush (Bot.Play):
-// the users' clients sent no turn on its own before a strike, where the bot's did 11 to 59 times in 10 minutes. The
-// attack goes as soon as the turn has played: a tick later, a Marksman lost a tenth of a second on 31% of its shots.
-func (e *huntExec) swing(a *BotActor, me types.Point[int16], skill uint32, targets []uint32) status {
+// swing sends attack o the way the client builds it and holds the character for the action's delay. It faces the way
+// o was weighed facing: a mob under the bot hits one way and not the other, as its body is not even about its
+// center, and facing it by its center made a Corsair shoot at the air 93 times and stand 95 s
+// (docs/bot-history.ko.md 2026-12-17). Facing the other way, the client turns first, and records the turn on the path
+// it sends every flush (Bot.Play): the users' clients sent no turn on its own before a strike, where the bot's did 11
+// to 59 times in 10 minutes. The attack goes as soon as the turn has played: a tick later, a Marksman lost a tenth of a
+// second on 31% of its shots.
+func (e *huntExec) swing(a *BotActor, me types.Point[int16], o attackOption) status {
 	// The other clients play an attack as it comes, so it waits for the moves before it to play: the character
 	// attacks from where they end.
 	if a.now.Before(a.played) {
 		return status{kind: running}
 	}
 
-	left := a.b.Mobs[targets[0]].Position.X < me.X
+	skill, left := o.skill, o.left
 	if left != (a.b.Stance%2 != 0) {
 		face := a.b.Face(a.wz, left)
 		if err := a.b.Play(face, a.now); err != nil {
