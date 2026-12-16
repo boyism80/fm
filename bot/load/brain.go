@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +16,8 @@ import (
 	"github.com/boyism80/fm/types"
 	lua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
+
+	"github.com/boyism80/fm/protocol/response"
 )
 
 // Brain is the decision script every bot runs: its activity tree (`tree`) turns a snapshot of the bot into the
@@ -224,6 +228,11 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	L.SetGlobal("shops", L.NewFunction(func(L *lua.LState) int {
 		t := L.NewTable()
 		for _, sh := range w.shops[uint32(L.CheckInt(1))] {
+			// A shop that sells by words sells only to a bot that has done its quest, and only as many of a good a day
+			// as it has left (left) and a talk lets through (most).
+			if sh.quest != 0 && a.b.Quests[uint16(sh.quest)] != response.QuestWireStatusCompleted {
+				continue
+			}
 			row := L.NewTable()
 			row.RawSetString("npc", lua.LNumber(sh.npc))
 			row.RawSetString("map", lua.LNumber(sh.mapID))
@@ -232,7 +241,29 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 				items.RawSetInt(int(id), lua.LNumber(price))
 			}
 			row.RawSetString("items", items)
+			if sh.talk {
+				row.RawSetString("most", lua.LNumber(sh.most))
+				left := L.NewTable()
+				for id, n := range sh.daily {
+					left.RawSetInt(int(id), lua.LNumber(max(n-a.today.count(a.now, id), 0)))
+				}
+				row.RawSetString("left", left)
+			}
 			t.Append(row)
+		}
+		L.Push(t)
+		return 1
+	}))
+	// rationed is the towns with a shop that sells the bot goods only so many a day (shop.daily).
+	L.SetGlobal("rationed", L.NewFunction(func(L *lua.LState) int {
+		t := L.NewTable()
+		for _, town := range slices.Sorted(maps.Keys(w.shops)) {
+			for _, sh := range w.shops[town] {
+				if len(sh.daily) > 0 && (sh.quest == 0 || a.b.Quests[uint16(sh.quest)] == response.QuestWireStatusCompleted) {
+					t.Append(lua.LNumber(town))
+					break
+				}
+			}
 		}
 		L.Push(t)
 		return 1

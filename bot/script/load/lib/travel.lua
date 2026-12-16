@@ -129,14 +129,27 @@ function travel.needs(s, g, town)
 end
 
 -- The potion the bot carries that it drinks now for `missing` HP or MP (stat), on its way to ground g or hunting there:
--- the one the ground was weighed with, then the one it buys for it (g.drinks), while it has any, as how fast that one
--- fills set what the blows there cost (recovery.deaths in Go), else the one whose point costs least; before it has a
--- ground, the one that fills the most.
+-- the one the ground was weighed with, then the one it buys for it (g.drinks), while it has any, or one it carries that
+-- fills as much for less a point, as how fast that one fills set what the blows there cost (recovery.deaths in Go),
+-- else the one whose point costs least; before it has a ground, the one that fills the most.
 function travel.sip(s, g, stat, missing)
     if g ~= nil and g.drinks ~= nil then
+        local list = bag.potions(s, stat, missing)
         for _, id in ipairs(g.drinks[stat]) do
             if bag.count(s, id) > 0 then
-                return id
+                -- One that fills as much a drink for less a point goes first (bag.drunk).
+                local best = nil
+                for _, p in ipairs(list) do
+                    if p.id == id then
+                        best = p
+                    end
+                end
+                for _, p in ipairs(list) do
+                    if best ~= nil and p.gain >= best.gain and p.per < best.per then
+                        best = p
+                    end
+                end
+                return best and best.id or id
             end
         end
     end
@@ -433,6 +446,37 @@ function travel.observe(s)
     if s.now - aboard.since > VOYAGE_LIMIT or (s.map ~= aboard.station and s.map ~= f.waiting and s.map ~= f.deck and s.map ~= f.cabin) then
         travel.aboard = nil
     end
+end
+
+-- The town the bot hunting on ground g goes to for what a shop sells only so many of a day (bag.rations), and those
+-- goods there: the town whose goods save more meso on the potion g's town sells, as seconds of hunting
+-- (memory.meso_time), than the trip there and back takes. A good whose purchase failed lately counts for nothing. Nil
+-- when none is worth the trip, and while the bot is in such a town, whose errands buy them (upkeep).
+function travel.ration(s, g)
+    if g == nil or g.town == nil or memory.meso_time <= 0 then
+        return nil
+    end
+    local here = town_of(s.map)
+    local there, needs = travel.there(s, g), travel.needs(s, g, g.town)
+    local best, best_gain, goods = nil, 0, nil
+    for _, town in ipairs(rationed()) do
+        if town == here then
+            return nil
+        end
+        local saved, list = 0, {}
+        for _, r in ipairs(bag.rations(there, town, needs)) do
+            if not blocked({ kind = "buy", npc = r.npc, item = r.id }) then
+                saved = saved + r.saved
+                list[#list + 1] = r
+            end
+        end
+        local trip = travel.seconds(s, town, town)
+        local gain = trip ~= nil and saved * memory.meso_time - 2 * trip or 0
+        if gain > best_gain then
+            best, best_gain, goods = town, gain, list
+        end
+    end
+    return best, goods
 end
 
 return travel

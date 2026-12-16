@@ -98,16 +98,17 @@ function bag.potions(s, stat, missing)
 end
 
 -- The potions the shops of town sell for HP or MP (stat): what each fills of a drink, its price, and
--- that price a point (`per`).
+-- that price a point (`per`). One that fills both counts at its whole price for each.
 function bag.sold(s, town, stat)
     local list = {}
     for _, sh in ipairs(shops(town)) do
         for id, price in pairs(sh.items) do
             local it = price > 0 and item(id) or nil
-            if it ~= nil and it.move_to <= 0 then
-                local other = stat == "hp" and (it.mp + it.mp_rate) or (it.hp + it.hp_rate)
+            -- A good a shop sells only so many of a day (`left`) cannot keep up a hunt: the errands buy it besides
+            -- (upkeep), and the hunt drinks it in place of its potion where it does better (bag.drunk).
+            if it ~= nil and it.move_to <= 0 and (sh.left == nil or sh.left[id] == nil) then
                 local gain = bag.gain(s, it, stat)
-                if other == 0 and gain > 0 then
+                if gain > 0 then
                     list[#list + 1] = { id = id, gain = gain, price = price, per = price / gain }
                 end
             end
@@ -161,6 +162,62 @@ function bag.drinks(s, stat)
     return bag.held(s, stat) / bag.missing(s, stat)
 end
 
+-- The potions the hunt at `n` drinks for HP or MP (stat), by id, and whether it drinks any (none listed): those the
+-- ground was weighed with (n.drinks), and any the bot carries that fill at least what the potion it buys (n.pot) fills
+-- a drink for less a point, as the Elixirs a shop sells only so many of a day: how fast a drink fills is what set the
+-- cost of the blows there, and such a potion fills no slower.
+function bag.drunk(s, n, stat)
+    local drunk = {}
+    for _, id in ipairs(n.drinks or {}) do
+        drunk[id] = true
+    end
+    if next(drunk) == nil then
+        return drunk, true
+    end
+    for _, p in ipairs(bag.potions(s, stat)) do
+        if n.pot ~= nil and p.gain >= n.pot.gain and p.per < n.pot.per then
+            drunk[p.id] = true
+        end
+    end
+    return drunk, false
+end
+
+-- What the shops of town sell only so many of a day (shop.left) that the hunt at `needs` would drink in place of its
+-- potion (bag.drunk): each good once, for the first stat it fills as a drink of the potion does for less a point, all
+-- that is left of it today that the bot's meso pays for (the sale takes as many talks as it needs), with the meso that
+-- saves on the potion (`saved`). A hunt drinks far more than a day's sale and the good keeps, so the bot takes all of
+-- it whatever it carries: bought for the seconds of one trip out, the errands of El Nath took one Elixir after the
+-- trip there was weighed by the day's 150 (docs/bot-history.ko.md 2026-12-17).
+function bag.rations(s, town, needs)
+    local list, taken = {}, {}
+    for _, sh in ipairs(shops(town)) do
+        for id, left in pairs(sh.left or {}) do
+            local it, price = item(id), sh.items[id]
+            for _, stat in ipairs({ "hp", "mp" }) do
+                local n = needs[stat]
+                local gain = n ~= nil and it ~= nil and bag.gain(s, it, stat) or 0
+                if not taken[id] and left > 0 and gain > 0 and gain >= n.pot.gain and price / gain < n.pot.per then
+                    taken[id] = true
+                    local count = math.min(left, math.floor(math.max(s.meso - bag.kept(s), 0) / price))
+                    if count > 0 then
+                        list[#list + 1] = {
+                            id = id,
+                            stat = stat,
+                            gain = gain,
+                            price = price,
+                            count = count,
+                            npc = sh.npc,
+                            map = sh.map,
+                            saved = count * (gain * n.pot.per - price)
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return list
+end
+
 -- What the potions the bot carries for HP or MP (stat) are to the hunt at `n`: the drinks it keeps to get back to town
 -- (bag.RESERVE) any of them fill, those it fills least a point first, and past those the hunt counts only the potions
 -- it drinks (n.drinks) as its stock (`drinks`: `spare` points, what they fetch at a shop, `sale`), as how fast they fill is what the
@@ -169,11 +226,7 @@ end
 -- bought none of the potion its ground chose after one killed it, and died again on the white ones
 -- (docs/bot-history.ko.md 2026-12-16).
 function bag.stock(s, n, stat)
-    local drunk = {}
-    for _, id in ipairs(n.drinks or {}) do
-        drunk[id] = true
-    end
-    local all = next(drunk) == nil
+    local drunk, all = bag.drunk(s, n, stat)
     local stock = { spare = 0, sale = 0, drinks = {}, goods = {}, extra = 0 }
     local reserve = bag.RESERVE * bag.missing(s, stat)
     for _, p in ipairs(bag.potions(s, stat)) do
@@ -239,19 +292,27 @@ end
 -- drink past the reserve (bag.stock), and of those it drinks what `seconds` leave, those a shop pays most a point for
 -- first.
 function bag.surplus(s, needs, seconds)
-    local extra = {}
+    local extra, drunk = {}, {}
+    for stat, n in pairs(needs) do
+        for id in pairs(bag.drunk(s, n, stat)) do
+            drunk[id] = true
+        end
+    end
     for stat, n in pairs(needs) do
         local stock = bag.stock(s, n, stat)
         for _, p in ipairs(stock.goods) do
-            if p.sale > 0 and p.extra > 0 then
+            -- A potion that fills both is no good to sell for the one while the hunt drinks it for the other.
+            if p.sale > 0 and p.extra > 0 and not drunk[p.id] then
                 extra[p.id] = p.extra
             end
         end
+        -- Of the drinks past the hunt's need goes what the shops sell back (price): one bought only so many a day,
+        -- as an Elixir, the hunt drinks in time and no shop sells again today.
         local left = stock.spare - n.rate * seconds
         local list = stock.drinks
         table.sort(list, function(p, q) return p.sale / p.gain > q.sale / q.gain end)
         for _, p in ipairs(list) do
-            local count = p.sale > 0 and math.min(math.floor(left / p.gain), p.n) or 0
+            local count = p.sale > 0 and price(p.id) ~= nil and math.min(math.floor(left / p.gain), p.n) or 0
             if count > 0 then
                 extra[p.id] = count
                 left = left - count * p.gain

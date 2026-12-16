@@ -93,6 +93,9 @@ func (act *Action) executor(a *BotActor) executor {
 	case "cast":
 		return newCastExec(a, act.Skill)
 	case "buy", "sell":
+		if sh, ok := a.brain.world.seller(act.NPC); ok && sh.talk {
+			return newSaleExec(a, act, sh)
+		}
 		return newShopExec(a, act)
 	case "ride", "talk":
 		return newTalkExec(a, act)

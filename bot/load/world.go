@@ -41,11 +41,18 @@ const warpTime = 500 * time.Millisecond
 // Shops in buildings this many portals from a town count as the town's shops.
 const townReach = 2
 
-// shop is an NPC shop of a town, the map it stands in, and what it sells at which price.
+// shop is an NPC shop of a town, the map it stands in, and what it sells at which price. One with no WZ shop sells by
+// its NPC's words (talk): a menu with an entry (from 1) for each item, a number asked of how many, at most most a talk,
+// daily of an item a day (none for no bound), and only to a character that has done quest.
 type shop struct {
 	npc   uint32
 	mapID uint32
 	items map[uint32]int
+	talk  bool
+	menu  map[uint32]int
+	daily map[uint32]int
+	most  int
+	quest uint32
 }
 
 // taxi is the driver standing in a town and the map it stands in, and what its list shows for each town it drives
@@ -79,6 +86,14 @@ var (
 	takeoffMs  = regexp.MustCompile(`local TAKEOFF_MS = (\d+)`)
 	sailMs     = regexp.MustCompile(`local SAIL_MS = (\d+)`)
 	cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+)
+
+// What a script that sells by words holds: a row of its goods in menu order (item, price, and how many a day), the
+// quest a buyer must have done, the most the number it asks lets through, and the trade itself.
+var (
+	goodsRow  = regexp.MustCompile(`item = (\d+),\s*cost = (\d+)(?:,\s*max = (\d+))?`)
+	questGate = regexp.MustCompile(`me:quest\((\d+)\):completed\(\)`)
+	numberMax = regexp.MustCompile(`(?s)me:dialog_number\(.*?,\s*\d+,\s*\d+,\s*(\d+)\)`)
 )
 
 // fareRow is a row of a taxi script's routes: { map, fare, beginner fare }.
@@ -210,7 +225,7 @@ func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *W
 	}
 	towns := slices.Sorted(maps.Keys(w.towns))
 	for _, town := range towns {
-		w.collectShops(town)
+		w.collectShops(town, scripts)
 	}
 	for _, sn := range slices.Sorted(maps.Keys(resources.Commodities)) {
 		c := resources.Commodities[sn]
@@ -399,8 +414,8 @@ func (w *World) exits(id uint32, at types.Point[int16], opened int) []crossing {
 }
 
 // collectShops finds the shops of a town: in the town and in the buildings a few portals from it, leaving out other
-// towns.
-func (w *World) collectShops(town uint32) {
+// towns. An NPC with no WZ shop whose script trades meso for goods it lists is a shop that sells by words (talkShop).
+func (w *World) collectShops(town uint32, scripts string) {
 	depth := map[uint32]int{town: 0}
 	queue := []uint32{town}
 	for len(queue) > 0 {
@@ -416,6 +431,9 @@ func (w *World) collectShops(town uint32) {
 		for _, sp := range m.NpcSpawns {
 			s := w.wz.Shops[sp.ID]
 			if s == nil {
+				if sh, ok := talkShop(sp.ID, cur, scripts); ok {
+					w.shops[town] = append(w.shops[town], sh)
+				}
 				continue
 			}
 			sh := shop{npc: s.NpcID, mapID: cur, items: make(map[uint32]int, len(s.Items))}
@@ -443,6 +461,80 @@ func (w *World) collectShops(town uint32) {
 			queue = append(queue, next)
 		}
 	}
+}
+
+// talkShop is the shop an NPC's script makes of its words, false for a script that sells nothing so. Its goods keep
+// out of the lowest prices (World.prices): a character that has not done its quest cannot buy them.
+func talkShop(npc, mapID uint32, scripts string) (shop, bool) {
+	data, err := os.ReadFile(filepath.Join(scripts, "npc", strconv.Itoa(int(npc))+".lua"))
+	if err != nil {
+		return shop{}, false
+	}
+	text := string(data)
+	most := numberMax.FindStringSubmatch(text)
+	rows := goodsRow.FindAllStringSubmatch(text, -1)
+	if most == nil || len(rows) == 0 || !strings.Contains(text, "me:exchange(") {
+		return shop{}, false
+	}
+	sh := shop{npc: npc, mapID: mapID, items: make(map[uint32]int), talk: true, menu: make(map[uint32]int), daily: make(map[uint32]int)}
+	sh.most, _ = strconv.Atoi(most[1])
+	if gate := questGate.FindStringSubmatch(text); gate != nil {
+		quest, _ := strconv.Atoi(gate[1])
+		sh.quest = uint32(quest)
+	}
+	for i, row := range rows {
+		item, _ := strconv.Atoi(row[1])
+		price, _ := strconv.Atoi(row[2])
+		sh.items[uint32(item)] = price
+		sh.menu[uint32(item)] = i + 1
+		if row[3] != "" {
+			sh.daily[uint32(item)], _ = strconv.Atoi(row[3])
+		}
+	}
+	return sh, true
+}
+
+// seller is the shop the NPC keeps.
+func (w *World) seller(npc uint32) (shop, bool) {
+	for _, shops := range w.shops {
+		for _, sh := range shops {
+			if sh.npc == npc {
+				return sh, true
+			}
+		}
+	}
+	return shop{}, false
+}
+
+// openers are the quests a character of level has done that open the shops that sell by words (shop.quest): each one
+// a shop asks for, with the quests it asks for before it, when the character is old enough to start them all. A player
+// of the level of the grounds that need the shop's goods has long done them.
+func (w *World) openers(level int) []uint32 {
+	var done []uint32
+	var chain func(id uint32) bool
+	chain = func(id uint32) bool {
+		q := w.wz.Quests[id]
+		if q == nil || q.Start.Requirements.LevelMin > level {
+			return false
+		}
+		for before := range q.Start.Requirements.Quest {
+			if !chain(before) {
+				return false
+			}
+		}
+		if !slices.Contains(done, id) {
+			done = append(done, id)
+		}
+		return true
+	}
+	for _, town := range slices.Sorted(maps.Keys(w.shops)) {
+		for _, sh := range w.shops[town] {
+			if sh.quest != 0 {
+				chain(sh.quest)
+			}
+		}
+	}
+	return done
 }
 
 // summarize sums up a map's spawns into a hunting ground; a town, a boss map, a map with no way back to a town

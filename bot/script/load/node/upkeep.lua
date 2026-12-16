@@ -100,10 +100,24 @@ local function shopping(s, town)
     local there, needs = travel.there(s, g), travel.needs(s, g, town)
     local seconds = math.min(bag.lasts(there, needs), bag.FULL, fits(s, needs, g.map))
     short = short or seconds < bag.STOCK
+    -- What a shop sells only so many of a day goes first (bag.rations), here or in the town the bot goes to for it next
+    -- (travel.ration), and the potion makes up the rest: bought first, the potion took the meso the trip was for.
+    local rationed = {}
+    local _, ahead = travel.ration(s, g)
+    for _, r in ipairs(ahead or {}) do
+        rationed[r.stat] = (rationed[r.stat] or 0) + r.count * r.gain
+        budget = math.max(budget - r.count * r.price, 0)
+    end
+    for _, r in ipairs(bag.rations(there, town, needs)) do
+        log(string.format("%s potion %d fills %d for %d meso: buys the %d left today", r.stat, r.id, r.gain, r.price,
+            r.count))
+        want(r.id, r.count, r.price)
+        rationed[r.stat] = (rationed[r.stat] or 0) + r.count * r.gain
+    end
     for _, stat in ipairs({ "hp", "mp" }) do
         local n = needs[stat]
         if n ~= nil then
-            local lacks = n.rate * seconds - bag.stock(there, n, stat).spare
+            local lacks = n.rate * seconds - bag.stock(there, n, stat).spare - (rationed[stat] or 0)
             if lacks > 0 then
                 local count = math.ceil(lacks / n.pot.gain)
                 log(string.format("%s potion %d fills %d for %d meso, %.1f a second for %ds: buys %d", stat, n.pot.id,

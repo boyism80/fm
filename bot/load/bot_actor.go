@@ -131,6 +131,8 @@ type BotActor struct {
 	// paid is what the bot paid a piece for each supply it bought last, which the shops of other towns may sell for
 	// less (stock).
 	paid map[uint32]int
+	// today is what the bot bought today of the goods a shop sells only so many of a day (shop.daily).
+	today daySales
 	// summons are the bot's own summons by object id.
 	summons map[uint32]*summon
 	// chase is what the bot is going after to strike, the mob or, on another floor, that floor, and since when. A

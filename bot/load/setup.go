@@ -25,12 +25,20 @@ const (
 )
 
 // prepare makes the bot the character of its profile through the admin commands the integration bots use:
-// level, class, meso, and items first; stats, skills, and worn equipment once the items are in; and last the
-// player mode, so the server judges the bot as it judges a player.
+// level, class, meso, items, and the quests that open the shops of its level (World.openers) first; stats, skills,
+// and worn equipment once the items are in; and last the player mode, so the server judges the bot as it judges a
+// player.
 func (a *BotActor) prepare() {
 	a.outfit()
 	items := append(slices.Clone(a.profile.Items), a.carried()...)
-	a.say(fmt.Sprintf("/봇초기화 %d %d %d %s", a.profile.Level, a.profile.Class, a.profile.Meso, strings.Join(items, ",")))
+	quests := []string{"-"}
+	if done := a.brain.world.openers(int(a.profile.Level)); len(done) > 0 {
+		quests = quests[:0]
+		for _, id := range done {
+			quests = append(quests, fmt.Sprintf("%d:2", id))
+		}
+	}
+	a.say(fmt.Sprintf("/봇초기화 %d %d %d %s %s", a.profile.Level, a.profile.Class, a.profile.Meso, strings.Join(items, ","), strings.Join(quests, ",")))
 }
 
 // carried is what the bot carries on top of its gear and supplies, as the admin command's item:count entries: what the
