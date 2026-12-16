@@ -170,11 +170,13 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 1
 	}))
 	L.SetGlobal("forecast", L.NewFunction(func(L *lua.LState) int {
-		l := a.forecast(uint32(L.CheckInt(1)), prices{hp: float64(L.CheckNumber(2)), mp: float64(L.CheckNumber(3)), death: float64(L.CheckNumber(4))})
-		for _, v := range []float64{l.rate, l.pace, l.targets, l.hpUse, l.mpUse, l.ammo, l.income} {
+		cost := prices{hp: float64(L.CheckNumber(2)), mp: float64(L.CheckNumber(3)), death: float64(L.CheckNumber(4)),
+			hpDrink: float64(L.CheckNumber(5)), mpDrink: float64(L.CheckNumber(6))}
+		l := a.forecast(uint32(L.CheckInt(1)), cost)
+		for _, v := range []float64{l.rate, l.pace, l.targets, l.hpUse, l.mpUse, l.ammo, l.income, l.safe} {
 			L.Push(lua.LNumber(v))
 		}
-		return 7
+		return 8
 	}))
 	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
 		id := uint32(L.CheckInt(1))
@@ -452,6 +454,7 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *ord
 		L.Pop(1)
 		if t != nil {
 			a.lines.hp, a.lines.mp = float64(lua.LVAsNumber(t.RawGetString("hp"))), float64(lua.LVAsNumber(t.RawGetString("mp")))
+			a.lines.hpFloor, a.lines.hpRoom = float64(lua.LVAsNumber(t.RawGetString("hp_floor"))), float64(lua.LVAsNumber(t.RawGetString("hp_room")))
 		}
 	}
 	root, ok := L.GetGlobal("tree").(*lua.LTable)
@@ -678,6 +681,8 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 		Town:      uint32(num("town")),
 		MPTime:    num("mp_time"),
 		HPTime:    num("hp_time"),
+		HPGain:    num("hp_gain"),
+		MPGain:    num("mp_gain"),
 		MesoTime:  num("meso_time"),
 		HPUse:     num("hp_use"),
 		DeathTime: num("death_time"),

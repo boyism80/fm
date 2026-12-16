@@ -1078,11 +1078,60 @@ func (b *Bot) Route(resources *wz.Resources, pos types.Point[int16], last Strike
 }
 
 // Way is the quickest walk to a point of the bot's map: the time it takes, with that the hits of the mobs on the way
-// lose (Hits), and whether one throws the bot below every floor there (routeLabel.exposed), a way a walk takes only where
-// no other gets there.
+// lose (Hits), and whether one throws the bot below every floor there (routeLabel.exposed), a way a walk takes only
+// where no other gets there.
 type Way struct {
 	Time, Hits time.Duration
 	Exposed    bool
+	g          *routeMap
+	label      *routeLabel
+	end        types.Point[int16]
+	fire       Fire
+	spent      float64
+}
+
+// Toll is the HP and MP the blows of the mobs on the way take, wherever they land, as its fire tells: along each walk
+// on a floor and at each rope it takes hold of. The search prices only the blows that throw the character off its way;
+// reckoning what all of them take at every point it reaches made the spot search over a crowd slow enough that blows
+// landed before the bot drank (docs/bot-history.ko.md 2026-12-16), so it is asked of a way being weighed.
+func (w Way) Toll() (hp, mp float64) {
+	if w.fire == nil || w.label == nil {
+		return 0, 0
+	}
+	g := w.g
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	ms := exposeStep / (WalkSpeed * g.speed) * 1000
+	walk := func(n int, x1, x2, after float64) {
+		chain := g.nodes[n].chain
+		if chain < 0 {
+			return
+		}
+		lo, hi := min(x1, x2), max(x1, x2)
+		for x := math.Floor(lo/exposeStep) * exposeStep; x <= hi; x += exposeStep {
+			y, ok := g.surface(chain, x)
+			if !ok || x < lo {
+				continue
+			}
+			shots := w.fire(types.Point[int16]{X: int16(x), Y: int16(y)}, after)
+			hp, mp = hp+shots.HP*ms, mp+shots.MP*ms
+		}
+	}
+	walk(w.label.node, w.label.at, float64(w.end.X), w.spent+w.label.cost)
+	for l := w.label; l.prev != nil; l = l.prev {
+		from, p := l.at, l.prev
+		if l.act != nil {
+			from = l.act.act.x
+		}
+		walk(p.node, p.at, from, w.spent+p.cost)
+		if node := g.nodes[l.node]; node.chain < 0 && (g.nodes[p.node].chain >= 0 || g.nodes[p.node].rope.ID != node.rope.ID) {
+			shots := w.fire(types.Point[int16]{X: node.rope.X, Y: int16(l.at)}, w.spent+l.cost)
+			if shots.Rate > 0 {
+				hp, mp = hp+shots.Aloft*shots.HP/shots.Rate, mp+shots.Aloft*shots.MP/shots.Rate
+			}
+		}
+	}
+	return hp, mp
 }
 
 // Travel reckons by one search of the route graph the walk from where the bot stands to each point of its map, under
@@ -1178,7 +1227,9 @@ func (g *routeMap) travel(w *walker) (func(pos types.Point[int16]) (Way, bool), 
 	return func(pos types.Point[int16]) (Way, bool) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		return g.way(labels, pos)
+		way, ok := g.way(labels, pos)
+		way.fire, way.spent = w.fire, float64(w.spent)
+		return way, ok
 	}, true
 }
 
@@ -1210,6 +1261,9 @@ func (g *routeMap) way(labels map[int]*routeLabel, pos types.Point[int16]) (Way,
 		Time:    time.Duration((l.cost + rest) * float64(time.Millisecond)),
 		Hits:    time.Duration(l.hits * float64(time.Millisecond)),
 		Exposed: l.exposed,
+		g:       g,
+		label:   l,
+		end:     pos,
 	}, true
 }
 

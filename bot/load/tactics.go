@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/boyism80/fm/bot"
+	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/types"
 )
@@ -41,11 +42,12 @@ func (e *huntExec) aim(a *BotActor) strikeChoice {
 			return 0, false
 		}
 		cost := o.took - min(o.hold, flight.Seconds())
-		x := e.exposure(a, a.stats(), me, arrival{}, cost, fall)
+		p := a.prices(e.act)
+		x := e.exposure(a, a.stats(), me, arrival{}, cost, fall, a.recovery(p, float64(a.mpWant(o.skill))/o.hold))
 		if x.lost {
 			return 0, false
 		}
-		cost += x.over(a.prices(e.act))
+		cost += x.over(p)
 		second := max(e.pace, a.huntRate())
 		if o.besides(e.lap)+o.once+o.saves(e.lap)*second < second*cost {
 			return 0, false
@@ -314,24 +316,87 @@ const (
 	touchBelow = 20
 )
 
-// prices are what the bot's losses cost it in seconds of hunting: a point of HP and of MP, and a death.
-type prices struct{ hp, mp, death float64 }
+// prices are what the bot's losses cost it in seconds of hunting: a point of HP and of MP, a death, and a Dispel that
+// takes its buffs off (BotActor.rebuff); with what a drink of the potions it pays HP and MP with gives back, which
+// tells how fast it pays them.
+type prices struct{ hp, mp, death, dispel, hpDrink, mpDrink float64 }
 
 // exposure is what standing somewhere for a while costs the bot in blows: how many land on it, how many of those push
-// it to the left, the HP and MP each takes on average, the chance that one kills it at all its HP (charStats.lethal),
-// the flight each throws it into and the way back where it throws the bot off that floor (Bot.Fall), lost where one
-// comes down on no floor.
+// it to the left, the HP and MP each takes on average and the mean square of that HP, the most the hardest takes
+// (top), the chance that the blows kill it and of that the chance that one does at all the bot's HP (sure), which no
+// potion helps (recovery.deaths), the flight each throws it into and the way back where it throws the bot off that
+// floor (Bot.Fall), lost where one comes down on no floor; and how many times a mob takes the bot's buffs off.
 type exposure struct {
 	blows, left  float64
-	hp, mp       float64
-	deaths       float64
+	dispels      float64
+	hp, mp, hp2  float64
+	top          float64
+	deaths, sure float64
 	back, flight time.Duration
 	lost         bool
 }
 
+// recovery is how the bot holds its HP up as blows land: it drinks back up to its line, the hardest blow and room
+// above it, at least floor and at most full, hpDrink HP a drink. Its drinks of HP and of MP go one each slot seconds:
+// the client lets an item use through once none waits for the server's answer and 200 ms passed since the last
+// (useGap, UserLocal_CanSendExclusiveRequest), and the bot's tick comes half a tick after that on average
+// (tickInterval). So the drinks of mpDrink MP that pay Magic Guard's share of a blow and the MP its attacks cast a
+// second (cast) take the turns of the HP ones.
+type recovery struct{ floor, room, full, slot, hpDrink, mpDrink, cast float64 }
+
+// recovery is how the bot holds its HP up drinking the potions it pays HP and MP with (p), at the lines its brain last
+// told, as its attacks cast MP a second.
+func (a *BotActor) recovery(p prices, cast float64) recovery {
+	full := float64(a.b.MaxHP)
+	floor := full
+	if a.lines.hp > 0 {
+		floor = a.lines.hpFloor * full
+	}
+	return recovery{floor: floor, room: a.lines.hpRoom, full: full, slot: (useGap + tickInterval/2).Seconds(),
+		hpDrink: p.hpDrink, mpDrink: p.mpDrink, cast: cast}
+}
+
+// deaths is the chance that each blow of mean hp and mp (mean square hp2 of the HP) that lands every gap seconds, the
+// hardest taking at most top HP, kills the bot along with those before it: each takes the bot under its line by what
+// the drinks since the last did not give back, and one that finds less HP than it takes kills it. A point of MP the
+// blow or the casts take costs as many HP as the drink of HP the drink of MP would have been, and a blow's MP no more
+// than itself, as one that finds no MP takes it of HP. The bot's deficit under its line walks up by the blow and down
+// by the drinks, never under nothing, as a drift with that spread; the chance is one over the blows it takes to reach
+// the line less a mean blow (Harrison, reflected Brownian motion's first passage).
+func (r recovery) deaths(hp, mp, hp2, top, gap float64) float64 {
+	line := min(max(r.floor, top+r.room), r.full)
+	reach := line - hp
+	if reach <= 0 {
+		return 1
+	}
+	guard, cast := mp, 0.0
+	if r.mpDrink > 0 {
+		trade := r.hpDrink / r.mpDrink
+		guard, cast = mp*min(trade, 1), r.cast*gap*trade
+	}
+	taken, scale := hp+guard, 1.0
+	if hp > 0 {
+		scale = taken / hp
+	}
+	drift, spread := taken+cast-r.hpDrink/r.slot*gap, max(hp2-hp*hp, 0)*scale*scale
+	var blows float64
+	switch {
+	case spread == 0 && drift <= 0:
+		return 0
+	case spread == 0:
+		blows = reach / drift
+	case math.Abs(drift) < 1e-9:
+		blows = reach * reach / spread
+	default:
+		k := 2 * drift / spread
+		blows = (math.Exp(-k*reach)-1)/(k*drift) + reach/drift
+	}
+	return min(1/max(blows, 1), 1)
+}
+
 // exposure is what standing at at for stand seconds costs the bot in blows, from the mobs of its map as it finds them
-// there; fall is what a blow there costs it.
-func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mobs arrival, stand float64, fall bot.Fall) exposure {
+// there; fall is what a blow there costs it, and r how it drinks back what they take.
+func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mobs arrival, stand float64, fall bot.Fall, r recovery) exposure {
 	var x exposure
 	m := a.wz.Maps[a.b.Map]
 	floor := lanes.find(m, at)
@@ -341,19 +406,31 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 	harms := s.harms(a)
 	for oid, mob := range a.b.Mobs {
 		if model := a.wz.Monsters[mob.MobId]; model != nil {
-			x.meet(harms, a.mobs.floor(oid, mob.Position) == floor, model, mobs.finds(oid, mob, at), at, 1, stand)
+			x.meet(harms, a.mobs.floor(oid, mob.Position) == floor, a.mobs.chases(oid), model, mobs.finds(oid, mob, at), at, 1, stand)
 		}
 	}
-	x.end(stand, fall)
+	x.end(stand, fall, r)
 	return x
 }
+
+// mobSkillDispel is the mob skill that takes the buffs off the character it reaches (the game's script/mob/skill/127.lua).
+const mobSkillDispel = 127
 
 // meet adds the blows n mobs of model at pos land on the bot standing at at for stand seconds, the mobs on the bot's
 // floor where onFloor. A chasing mob comes at the bot, a walking one along at's floor and a flying one across and up or
 // down at its speed: once its attack reaches at it attacks and again each time the attack's motion ends
 // (mobControl.act), and once it touches the bot it touches it again each time the bot's invincibility ends. Each blow
-// takes the HP and MP of the mob's hardest, Magic Guard's share from MP, or the bot's life.
-func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor bool, model *wz.Mob, pos, at types.Point[int16], n, stand float64) {
+// takes the HP and MP of the mob's hardest, Magic Guard's share from MP, or the bot's life. A mob that chases the bot,
+// whose controller it is, casts its Dispel on it each cooldown while the bot stands in the skill's area: the server
+// grants the skill whenever the controller asks and it is off cooldown (MobSkills.Choice), a chasing mob asks on its
+// moves (mobControl.asks), and the skill reaches the controller alone (the game's skill_characters).
+func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *wz.Mob, pos, at types.Point[int16], n, stand float64) {
+	h := harms(model)
+	if d := h.dispel; d != nil && chasing && d.CooltimeMs > 0 {
+		if area, ok := d.Area(int32(pos.X), int32(pos.Y), at.X < pos.X); !ok || area.ContainsPoint(types.Point[int32]{X: int32(at.X), Y: int32(at.Y)}) {
+			x.dispels += n * stand / (float64(d.CooltimeMs) / 1000)
+		}
+	}
 	window := invincibleAfterHit.Seconds()
 	blows := 0.0
 	across := math.Abs(float64(at.X) - float64(pos.X))
@@ -395,7 +472,6 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor bool, model *wz.Mob, p
 		return
 	}
 	blows *= n
-	h := harms(model)
 	x.blows += blows
 	// A blow pushes the bot away from the mob that lands it, and one standing at the bot's x either way: 26 falls of
 	// 219 knocks off a floor of the user's, where pushing either way would have made 75 (docs/bot-history.ko.md
@@ -407,20 +483,27 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor bool, model *wz.Mob, p
 		x.left += blows / 2
 	}
 	x.hp, x.mp = x.hp+blows*(1-h.kills)*h.hp, x.mp+blows*(1-h.kills)*h.mp
+	x.hp2 += blows * (1 - h.kills) * (h.hp*h.hp + h.spread)
+	x.top = max(x.top, h.top)
 	x.deaths += blows * h.kills
 }
 
 // end takes the blows the mobs met land at most: none within the bot's invincibility of the one before
-// (invincibleAfterHit), and none after the one that kills it. Where any lands, fall tells the way back from where a
-// hit pushing to either side throws the bot, and each costs the bot as the blows pushing to that side share them.
-func (x *exposure) end(stand float64, fall bot.Fall) {
+// (invincibleAfterHit), and none after the one that kills it, one at all its HP (charStats.lethal) or one that finds
+// it under as its drinks fall behind the blows before (recovery.deaths). Where any lands, fall tells the way back from
+// where a hit pushing to either side throws the bot, and each costs the bot as the blows pushing to that side share
+// them.
+func (x *exposure) end(stand float64, fall bot.Fall, r recovery) {
 	if x.blows == 0 {
 		return
 	}
 	met := x.blows
 	share := x.left / met
 	x.blows = min(met, stand/invincibleAfterHit.Seconds())
-	x.hp, x.mp, x.deaths = x.hp/met, x.mp/met, 1-math.Exp(-x.deaths*x.blows/met)
+	x.hp, x.mp, x.hp2 = x.hp/met, x.mp/met, x.hp2/met
+	lethal := x.deaths / met
+	x.sure = 1 - math.Exp(-lethal*x.blows)
+	x.deaths = 1 - math.Exp(-(lethal+(1-lethal)*r.deaths(x.hp, x.mp, x.hp2, x.top, stand/x.blows))*x.blows)
 	for _, side := range []struct {
 		left  bool
 		share float64
@@ -436,9 +519,22 @@ func (x *exposure) end(stand float64, fall bot.Fall) {
 }
 
 // over is what the blows cost: the HP and MP of each, the flight it throws the bot into, and the way back after each
-// that throws the bot off its floor, and the death one may bring.
+// that throws the bot off its floor, and the death one may bring; and the buffs each Dispel takes off.
 func (x exposure) over(p prices) float64 {
-	return x.blows*(x.hp*p.hp+x.mp*p.mp+x.flight.Seconds()+x.back.Seconds()) + x.deaths*p.death
+	return x.blows*(x.hp*p.hp+x.mp*p.mp+x.flight.Seconds()+x.back.Seconds()) + x.deaths*p.death + x.dispels*p.dispel
+}
+
+// rebuff is what a Dispel costs the bot at mpPrice seconds a point of MP: the cast of each buff it takes off, its
+// seconds and its MP, as the bot casts them again (skills.keep_up). It leaves a morph and a ride (the game's 127.lua).
+func (a *BotActor) rebuff(mpPrice float64) float64 {
+	cost := 0.0
+	for id, b := range a.buffs {
+		if b.ends.IsZero() || slices.Contains(b.flags, constant.BuffFlagMorph) {
+			continue
+		}
+		cost += a.castTime(id, false).Seconds() + float64(a.mpCost(id))*mpPrice
+	}
+	return cost
 }
 
 // near is the closest mob on the bot's floor, its whole lane up or down a slope, within kiteGap of it.

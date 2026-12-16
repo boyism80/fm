@@ -68,17 +68,33 @@ function travel.drink(s, town, stat, way)
     return cheapest(s, bag.sold(s, town, stat), way)
 end
 
--- The potion the bot carries for HP or MP (stat) whose point costs it least on a ground so far from its town (way),
--- of those it carries enough of for the hunt it plans (travel.HORIZON) at `rate` points a second, or at any rate
--- before it knows one: a potion that runs out sooner leaves the hunt to the shop's (travel.drink).
-function travel.carried(s, stat, way, rate)
-    local list = {}
+-- The potions the bot may drink for HP or MP (stat) on a ground so far from town (way), each with what one point of it
+-- costs the bot there (point_time), cheapest first: those the shops of town sell (`sold`), and of the others those it
+-- carries enough of for the hunt it plans (travel.HORIZON) at `rate` points a second, as one that runs out sooner
+-- leaves the hunt to the shop's. A potion that costs more a point and fills no more than another is none of them: it
+-- neither costs less nor holds the bot up better.
+function travel.drinks(s, town, stat, way, rate)
+    local outlay = bag.outlay(s)
+    local list, seen = {}, {}
+    for _, pot in ipairs(bag.sold(s, town, stat)) do
+        seen[pot.id] = true
+        list[#list + 1] = { pot = pot, time = point_time(pot, way, outlay), sold = true }
+    end
     for _, pot in ipairs(bag.potions(s, stat)) do
-        if rate == nil or pot.n * pot.gain >= rate * travel.HORIZON then
-            list[#list + 1] = pot
+        if not seen[pot.id] and pot.n * pot.gain >= rate * travel.HORIZON then
+            list[#list + 1] = { pot = pot, time = point_time(pot, way, outlay) }
         end
     end
-    return cheapest(s, list, way)
+    table.sort(list, function(p, q)
+        return p.time < q.time or p.time == q.time and p.pot.gain > q.pot.gain
+    end)
+    local kept, most = {}, 0
+    for _, o in ipairs(list) do
+        if o.pot.gain > most then
+            kept[#kept + 1], most = o, o.pot.gain
+        end
+    end
+    return kept
 end
 
 -- The bot as it will be on ground g, under the hardest blows of its mobs.
@@ -87,23 +103,43 @@ function travel.there(s, g)
 end
 
 -- What the bot's hunting on ground g takes of the potions of `town`, for HP and for MP (bag.lasts): the one it drinks,
--- and how much a second, as its trips out there spent it or else as the forecast has it. One that town does not sell is
--- none of it.
+-- and how much a second, as its trips out there spent it or else as the forecast has it. It buys the potion the ground
+-- was weighed with (g.buys) where town sells it, else the one whose point costs least there, and drinks those of
+-- g.drinks first (`drinks`). One that town does not sell is none of it.
 function travel.needs(s, g, town)
     local there, way = travel.there(s, g), travel.supply_way(s, g)
     local needs = {}
     for _, stat in ipairs({ "hp", "mp" }) do
-        local pot = travel.drink(there, town, stat, way)
+        local pot = nil
+        for _, p in ipairs(bag.sold(there, town, stat)) do
+            if g.buys ~= nil and p.id == g.buys[stat] then
+                pot = p
+            end
+        end
+        pot = pot or travel.drink(there, town, stat, way)
         if pot ~= nil then
-            needs[stat] = { pot = pot, rate = memory.use_rate(g.map, stat) or g[stat .. "_use"] }
+            needs[stat] = {
+                pot = pot,
+                rate = memory.use_rate(g.map, stat) or g[stat .. "_use"],
+                drinks = g.drinks ~= nil and g.drinks[stat] or {}
+            }
         end
     end
     return needs
 end
 
--- The potion the bot carries that it drinks now for `missing` HP or MP (stat), on its way to ground g or hunting there;
--- before it has a ground, the one that fills the most.
+-- The potion the bot carries that it drinks now for `missing` HP or MP (stat), on its way to ground g or hunting there:
+-- the one the ground was weighed with, then the one it buys for it (g.drinks), while it has any, as how fast that one
+-- fills set what the blows there cost (recovery.deaths in Go), else the one whose point costs least; before it has a
+-- ground, the one that fills the most.
 function travel.sip(s, g, stat, missing)
+    if g ~= nil and g.drinks ~= nil then
+        for _, id in ipairs(g.drinks[stat]) do
+            if bag.count(s, id) > 0 then
+                return id
+            end
+        end
+    end
     local list = bag.potions(s, stat, missing)
     if g ~= nil then
         local best = cheapest(s, list, travel.supply_way(s, g))

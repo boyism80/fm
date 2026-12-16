@@ -1389,6 +1389,12 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64) 
 						if len(o.targets) == 0 {
 							continue
 						}
+						// The blows on the way only lower the rate there, so they are reckoned (Way.Toll) only for a
+						// spot that beats the best without them.
+						if e.rate(a, s, at, mobs, o, leaving(at, o.targets)) <= rate {
+							continue
+						}
+						mobs.hp, mobs.mp = way.Toll()
 						if r := e.rate(a, s, at, mobs, o, leaving(at, o.targets)); r > rate {
 							rate, found = r, true
 							best = spotChoice{at: at, rate: r, skill: o.skill, targets: len(o.targets), walk: walk, lap: o}
@@ -1402,16 +1408,16 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64) 
 }
 
 // leaving tells what going to a point of another floor than prey's costs on top of the way there, prey being where the
-// mobs stand the bot strikes from where it is: the way back, its time and the hits on it, when mobs the strike there
-// (struck) leaves alive stay on prey's floor. The mobs it provoked go on chasing it and hold the ropes their attacks
-// reach, wherever on their floor it comes back by then. A strike that takes every mob of that floor along needs no way
-// back: the hunt goes on from there. Counting the way down and not the climb back made a drop to pick off one mob look
+// mobs stand the bot strikes from where it is: the way back, its time with what the hits on it lose (Way.Time), when
+// mobs the strike there (struck) leaves alive stay on prey's floor. The mobs it provoked go on chasing it and hold the
+// ropes their attacks reach, wherever on their floor it comes back by then. A strike that takes every mob of that floor
+// along needs no way back: the hunt goes on from there. Counting the way down and not the climb back made a drop to pick off one mob look
 // cheap, and the climb to a floor that strikes the mobs below with those around it dear (docs/bot-history.ko.md
 // 2026-12-12).
 func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.Point[int16], struck []uint32) time.Duration {
 	m := a.wz.Maps[a.b.Map]
 	home, fire := lanes.find(m, prey), a.mobs.fire()
-	later := func(at types.Point[int16], after float64) (float64, float64) {
+	later := func(at types.Point[int16], after float64) bot.Shots {
 		return fire(at, after+chaseBase.Seconds()*1000)
 	}
 	var left []uint32
@@ -1433,7 +1439,7 @@ func (e *huntExec) leaving(a *BotActor, prey types.Point[int16]) func(to types.P
 		if !ok {
 			if travel, ok := a.b.TravelFrom(a.wz, to, later); ok {
 				way, _ := travel(prey)
-				lost = way.Time + way.Hits
+				lost = way.Time
 			}
 			back[floor] = lost
 		}
@@ -1545,8 +1551,10 @@ func (e *huntExec) bound(a *BotActor, me, to types.Point[int16], rate float64) b
 }
 
 // rate is what the option is worth a second struck from at, with the walk there and the blows there counted: the bot
-// stays for the strikes that kill what it hits, so the walk is spread over them, and the mobs that can hit it there
-// land their blows while it stands (exposure). left is what leaving for at loses the bot later (leaving).
+// stays for the strikes that kill what it hits, so the walk is spread over them with the HP and MP the blows on it take
+// (arrival), and the mobs that can hit it there land their blows while it stands (exposure). left is what leaving for
+// at loses the bot later (leaving). Priced by its time alone, a walk under a crowd's shots looked cheap: a Bowmaster
+// walked 15 seconds from point to point through them and died (docs/bot-history.ko.md 2026-12-16).
 func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption, left time.Duration) float64 {
 	exp, secs, ok := e.stay(a, s, at, mobs, o, left)
 	if !ok {
@@ -1558,20 +1566,23 @@ func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs ar
 // stay is the exp and the seconds of the option's casts from at (rate); ok is false where a blow there throws the bot
 // off for good.
 func (e *huntExec) stay(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption, left time.Duration) (exp, secs float64, ok bool) {
-	x := e.exposure(a, s, at, mobs, float64(o.casts)*o.hold, func(left bool) (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at, left) })
+	p := a.prices(e.act)
+	x := e.exposure(a, s, at, mobs, float64(o.casts)*o.hold, func(left bool) (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at, left) },
+		a.recovery(p, float64(a.mpWant(o.skill))/o.hold))
 	if x.lost {
 		return 0, 0, false
 	}
-	return o.cycle + o.once, o.span() + mobs.after.Seconds() + left.Seconds() + x.over(a.prices(e.act)), true
+	return o.cycle + o.once, o.span() + mobs.after.Seconds() + mobs.hp*p.hp + mobs.mp*p.mp + left.Seconds() + x.over(p), true
 }
 
 // prices are what the bot's losses cost it as it hunts by act: a death the way back, and the exp it takes at what the
 // ground promises a second, as the ledger books it (BotActor.earned).
 func (a *BotActor) prices(act *Action) prices {
-	p := prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime}
+	p := prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}
 	if a.free() {
 		p.mp = 0
 	}
+	p.dispel = a.rebuff(p.mp)
 	if rate := a.ledger.promise[a.b.Map]; rate > 0 {
 		p.death += a.deathExp() / rate
 	}

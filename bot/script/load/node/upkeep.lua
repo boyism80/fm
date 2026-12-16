@@ -95,7 +95,7 @@ local function shopping(s, town)
     end
     -- Potions for as long a trip out as what the bot has lasts (bag.lasts) and the use tab holds (fits), bag.FULL at
     -- most: HP and MP for the same seconds, on top of the drinks of each it keeps to get back to town (bag.RESERVE);
-    -- each in the potion of this town whose point costs least (travel.drink).
+    -- each in the potion the ground buys (travel.needs), of which only the potions the hunt drinks count (bag.stock).
     local g = hunt.ground
     local there, needs = travel.there(s, g), travel.needs(s, g, town)
     local seconds = math.min(bag.lasts(there, needs), bag.FULL, fits(s, needs, g.map))
@@ -103,7 +103,7 @@ local function shopping(s, town)
     for _, stat in ipairs({ "hp", "mp" }) do
         local n = needs[stat]
         if n ~= nil then
-            local lacks = n.rate * seconds + bag.RESERVE * bag.missing(there, stat) - bag.held(there, stat)
+            local lacks = n.rate * seconds - bag.stock(there, n, stat).spare
             if lacks > 0 then
                 local count = math.ceil(lacks / n.pot.gain)
                 log(string.format("%s potion %d fills %d for %d meso, %.1f a second for %ds: buys %d", stat, n.pot.id,

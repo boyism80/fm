@@ -92,8 +92,9 @@ type BotActor struct {
 	locked    bool
 	claimed   bool
 	// lines are the shares of HP and MP under which the hunt asks the brain again, as the brain last told them
-	// (brain.lua lines); 0 for none.
-	lines struct{ hp, mp float64 }
+	// (brain.lua lines), 0 for none; with them the HP line where no blow lands (hpFloor) and the HP kept above the
+	// hardest blow (hpRoom).
+	lines struct{ hp, mp, hpFloor, hpRoom float64 }
 	// drank is when the bot last used an item.
 	drank   time.Time
 	inPlace inPlace

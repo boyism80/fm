@@ -521,9 +521,13 @@ func (a *BotActor) guarded(d float64) (hp, mp float64) {
 	return d - mp, mp
 }
 
-// harm is what a blow of a mob that lands does to the character: the HP and MP it takes on average (hardestHit) and
-// the chance that it kills it at all its HP (lethal).
-type harm struct{ hp, mp, kills float64 }
+// harm is what a blow of a mob that lands does to the character: the HP and MP it takes on average (hardestHit), the
+// variance of that HP over the rolls and the most HP at the highest (top), and the chance that it kills it at all its
+// HP (lethal); with the mob's Dispel, nil for one that has none.
+type harm struct {
+	hp, mp, spread, top, kills float64
+	dispel                     *wz.MobSkillLevelData
+}
 
 // harms tells the harm of a mob's blow, the same each time while the character's stats are s.
 func (s charStats) harms(a *BotActor) func(mob *wz.Mob) harm {
@@ -532,7 +536,15 @@ func (s charStats) harms(a *BotActor) func(mob *wz.Mob) harm {
 		h, ok := known[mob]
 		if !ok {
 			h.hp, h.mp = s.hardestHit(a, mob, mean)
+			h.top, _ = s.hardestHit(a, mob, most)
+			least, _ := s.hardestHit(a, mob, func(lo, _ float64) float64 { return lo })
+			h.spread = (h.top - least) * (h.top - least) / 12
 			h.kills = s.lethal(a, mob)
+			for _, slot := range mob.Skills {
+				if slot.SkillID == mobSkillDispel {
+					h.dispel = a.wz.MobSkills[slot.SkillID][slot.Level]
+				}
+			}
 			known[mob] = h
 		}
 		return h

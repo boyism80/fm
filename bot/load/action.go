@@ -46,6 +46,9 @@ type Action struct {
 	// spells spend and what the mobs' blows take.
 	MPTime float64
 	HPTime float64
+	// HPGain and MPGain are what a drink of the potions the brain priced HP and MP by gives back.
+	HPGain float64
+	MPGain float64
 	// MesoTime is the seconds of hunting one meso is worth to the bot (memory.meso_time): what a kill's drops bring
 	// is worth as much hunting as the MP spent on it costs.
 	MesoTime float64

@@ -477,6 +477,12 @@ func (mc *mobControl) perform(c *controlled, action int, skill, level uint8, dur
 	c.busy = a.now.Add(time.Duration(max(duration, mobMotion)) * time.Millisecond)
 }
 
+// chases reports whether the bot controls mob oid and the mob chases it.
+func (mc *mobControl) chases(oid uint32) bool {
+	c, ok := mc.mobs[oid]
+	return ok && c.aggro
+}
+
 // asks is the flag that asks the server for a skill to use next: a chasing mob sets it when it faces left or on
 // 70 of 100 rolls (Mob_SendMovement 0x5AF17E).
 func (mc *mobControl) asks(c *controlled) bool {
@@ -531,6 +537,8 @@ func (mc *mobControl) herd() herd {
 type arrival struct {
 	herd  herd
 	after time.Duration
+	// hp and mp are what the blows on the way there take (bot.Way.Toll).
+	hp, mp float64
 }
 
 // finds is where the bot at at finds the mob it sees as mob now.
@@ -541,19 +549,21 @@ func (r arrival) finds(oid uint32, mob dto.Mob, at types.Point[int16]) types.Poi
 	return mob.Position
 }
 
-// assailant is a provoked mob free to act as a search starts, and the attacks it has the MP for.
+// assailant is a provoked mob free to act as a search starts, the attacks it has the MP for, and what its blow takes.
 type assailant struct {
 	pursuer
 	attacks []*wz.MobAttack
+	harm    harm
 }
 
 // fire is how often the provoked mobs free to act strike now, for a whole search: one the bot controls as it chases the
 // bot and has the MP for (act), another as its controller's client attacks with it. A mob strikes the character at
 // at, after ms, from where it walked meanwhile toward at along its floor (closing), till the character gets there and
 // stands there, whichever way it faces as it turns to the one it chases. It strikes again each time the motion of an
-// attack that reaches the character ends, of those it picks from at random (act).
+// attack that reaches the character ends, of those it picks from at random (act), and takes what its blow does (harms).
 func (mc *mobControl) fire() bot.Fire {
 	var assailants []assailant
+	harms := mc.a.stats().harms(mc.a)
 	for oid, mob := range mc.a.b.Mobs {
 		model := mc.a.wz.Monsters[mob.MobId]
 		if model == nil {
@@ -571,7 +581,7 @@ func (mc *mobControl) fire() bot.Fire {
 		} else if !mc.provoked[oid] {
 			continue
 		}
-		t := assailant{pursuer: mc.pursuer(oid, mob)}
+		t := assailant{pursuer: mc.pursuer(oid, mob), harm: harms(model)}
 		for i := range model.Attacks {
 			if model.Attacks[i].MpCon <= mp {
 				t.attacks = append(t.attacks, &model.Attacks[i])
@@ -582,9 +592,9 @@ func (mc *mobControl) fire() bot.Fire {
 		}
 		assailants = append(assailants, t)
 	}
-	return func(at types.Point[int16], after float64) (float64, float64) {
+	return func(at types.Point[int16], after float64) bot.Shots {
 		walk := fireAhead + time.Duration(after*float64(time.Millisecond))
-		rate, aloft := 0.0, 0.0
+		var shots bot.Shots
 		for _, t := range assailants {
 			pos := t.closing(at, walk)
 			picks, motion, lead := 0, 0, 0
@@ -594,11 +604,14 @@ func (mc *mobControl) fire() bot.Fire {
 				}
 			}
 			if picks > 0 {
-				rate += float64(picks) / float64(motion)
-				aloft += float64(lead) / float64(motion)
+				rate := float64(picks) / float64(motion)
+				shots.Rate += rate
+				shots.Aloft += float64(lead) / float64(motion)
+				shots.HP += rate * t.harm.hp
+				shots.MP += rate * t.harm.mp
 			}
 		}
-		return rate, aloft
+		return shots
 	}
 }
 

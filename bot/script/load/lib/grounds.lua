@@ -100,43 +100,116 @@ local function offered(s)
     return list
 end
 
--- What a second on ground g earns the bot before its yield, at what its potions cost it there (travel.drink): the exp
+-- The seconds an exp takes at `rate`; none earns no exp at all.
+local function per_exp(rate)
+    return rate > 0 and 1 / rate or math.huge
+end
+
+-- What a second on ground g earns the bot before its yield, at what its potions cost it there (travel.drinks): the exp
 -- (g.exp), the meso it picks up (g.picks) and the meso it spends on potions, stars, bullets and arrows (g.spend), with
 -- the HP and MP it uses and how many mobs a crowd there holds. The potions are drunk at the line the ground's hardest
 -- blow sets, so the nearer that blow comes to all the bot's HP, the less a drink there fills and the more a point costs;
--- a ground whose town sells no potion for HP or MP earns nothing. Go plays the hunt at the meso of the potions priced in
--- seconds, as the hunt picks its attacks; the exp is what is left of it with that meso paid in meso (value). What the
--- bot found it spends there counts by as much as it knows of it (yielded): the forecast does not see all a hunt meets.
+-- a ground where the bot has no potion for HP or MP that lasts, of its town's or its own, earns nothing. Go plays the
+-- hunt at the meso of the potions priced in seconds, as the hunt picks its attacks; the exp is what is left of it with
+-- that meso paid in meso (value). What the bot found it spends there counts by as much as it knows of it (yielded): the
+-- forecast does not see all a hunt meets.
+--
+-- A potion that fills little costs least a point, but the client lets one item use through at a time (USE_GAP), HP and
+-- MP alike: where blows come faster than its drinks give back, they wear the bot down to where one kills it, which Go
+-- counts (recovery.deaths). A Corsair drank white potions where a blow took 2100 of its 2778 HP and died
+-- (docs/bot-history.ko.md 2026-12-16). So the ground is weighed with each potion that could earn more: one that fills
+-- more, at most the lap's rate as if no such death came (safe), one that fills no more, no more than the lap's rate, as
+-- it spares none of those deaths, either less what it costs more a point over what the lap drinks of it. It buys the
+-- best the town sells (g.buys) and drinks the best of all first, one it carries enough of for the hunt there at the
+-- rate its trips there spent, or before it knows one, at what the first weighing spends.
 local function forecast_ground(s, g)
     local there = travel.there(s, g)
     g.exp, g.picks, g.spend, g.targets, g.hp_use, g.mp_use = 0, 0, 0, 0, 0, 0
     local way = travel.supply_way(s, g)
-    local hp, hp_time = travel.drink(there, g.town, "hp", way)
-    local mp, mp_time = travel.drink(there, g.town, "mp", way)
-    -- What the bot carries enough of for its hunt there it drinks before it buys: a player with Power Elixirs casts
-    -- Meteor on every crowd, where one on shop potions makes the way to town each 650k MP of them take.
-    local kept, kept_time = travel.carried(there, "hp", way, memory.use_rate(g.map, "hp"))
-    if kept ~= nil and (hp == nil or kept_time < hp_time) then
-        hp, hp_time = kept, kept_time
+    g.death_time = travel.trip(s, g.town, g.map, g.town) or 0
+    -- The first weighing tells how fast the hunt drinks: at the shop's potion that fills most, or where town sells none,
+    -- at what the bot carries that fills most, held then to what lasts at that rate like the rest. It is the one no
+    -- potion beats for want of filling: weighed first with the cheapest, a ground where white potions die at every
+    -- crowd earned nothing, that cut the search for a better one, and a Marksman went there on white potions anyway and
+    -- died (docs/bot-history.ko.md 2026-12-16).
+    local firsts = {}
+    for _, stat in ipairs({ "hp", "mp" }) do
+        local list = travel.drinks(there, g.town, stat, way, math.huge)
+        if #list == 0 then
+            list = travel.drinks(there, g.town, stat, way, 0)
+        end
+        firsts[stat] = list[#list]
     end
-    kept, kept_time = travel.carried(there, "mp", way, memory.use_rate(g.map, "mp"))
-    if kept ~= nil and (mp == nil or kept_time < mp_time) then
-        mp, mp_time = kept, kept_time
-    end
-    if hp == nil or mp == nil then
+    if firsts.hp == nil or firsts.mp == nil then
         return
     end
-    g.hp_time, g.mp_time = hp_time, mp_time
-    g.death_time = travel.trip(s, g.town, g.map, g.town) or 0
-    local rate, pace, targets, hp_use, mp_use, ammo, picks = forecast(g.map, hp_time, mp_time, g.death_time)
-    if rate <= 0 then
+    local function weigh(hp, mp)
+        local f = { hp = hp, mp = mp }
+        f.rate, f.pace, f.targets, f.hp_use, f.mp_use, f.ammo, f.picks, f.safe =
+            forecast(g.map, hp.time, mp.time, g.death_time, hp.pot.gain, mp.pot.gain)
+        return f
+    end
+    local best = weigh(firsts.hp, firsts.mp)
+    local options = {}
+    for _, stat in ipairs({ "hp", "mp" }) do
+        options[stat] = travel.drinks(there, g.town, stat, way, memory.use_rate(g.map, stat) or best[stat .. "_use"])
+    end
+    if #options.hp == 0 or #options.mp == 0 then
+        return
+    end
+    local buys = { hp = best, mp = best }
+    local function lasts(f)
+        local function among(stat)
+            for _, o in ipairs(options[stat]) do
+                if o.pot.id == f[stat].pot.id then
+                    return true
+                end
+            end
+            return false
+        end
+        return among("hp") and among("mp")
+    end
+    local hp, mp = options.hp[1], options.mp[1]
+    if hp.pot.id ~= best.hp.pot.id or mp.pot.id ~= best.mp.pot.id then
+        local f = weigh(hp, mp)
+        for _, stat in ipairs({ "hp", "mp" }) do
+            if f[stat].sold and f.rate > buys[stat].rate then
+                buys[stat] = f
+            end
+        end
+        if f.rate > best.rate or not lasts(best) then
+            best = f
+        end
+    end
+    if best.pace > 0 and best.safe > 0 then
+        for _, stat in ipairs({ "hp", "mp" }) do
+            for _, o in ipairs(options[stat]) do
+                local top = o.pot.gain > best[stat].pot.gain and best.safe or best.rate
+                local dearer = best[stat .. "_use"] * (o.time - best[stat].time) / best.pace
+                if o.pot.id ~= best[stat].pot.id and per_exp(top) + dearer < per_exp(best.rate) then
+                    local f = weigh(stat == "hp" and o or best.hp, stat == "mp" and o or best.mp)
+                    if o.sold and f.rate > buys[stat].rate then
+                        buys[stat] = f
+                    end
+                    if f.rate > best.rate then
+                        best = f
+                    end
+                end
+            end
+        end
+    end
+    hp, mp = best.hp.pot, best.mp.pot
+    g.hp_time, g.mp_time, g.hp_gain, g.mp_gain = best.hp.time, best.mp.time, hp.gain, mp.gain
+    g.buys = { hp = buys.hp.hp.pot.id, mp = buys.mp.mp.pot.id }
+    g.drinks = { hp = { hp.id, g.buys.hp }, mp = { mp.id, g.buys.mp } }
+    if best.rate <= 0 then
         return
     end
     local _, spend, known = yielded(g.map)
-    local potions = hp_use * hp.per + mp_use * mp.per
-    g.targets, g.picks, g.hp_use, g.mp_use = targets, picks, hp_use, mp_use
-    g.exp = 1 / (1 / rate - potions * memory.meso_time / pace)
-    g.spend = known * spend + (1 - known) * (potions + ammo)
+    local potions = best.hp_use * hp.per + best.mp_use * mp.per
+    g.targets, g.picks, g.hp_use, g.mp_use = best.targets, best.picks, best.hp_use, best.mp_use
+    g.exp = 1 / (1 / best.rate - potions * memory.meso_time / best.pace)
+    g.spend = known * spend + (1 - known) * (potions + best.ammo)
 end
 
 -- What a second of the bot's time on ground g is worth in exp at its yield, a meso it earns there past what it spends
@@ -264,18 +337,32 @@ function grounds_lib.choose(s)
             memory.goal = nil
         end
     end
-    -- The ground it scored next best of those it forecast, the other it lives on aside: that one is worth as much.
+    -- The ground it scored next best of those it forecast, the other it lives on aside: that one is worth as much. Where
+    -- it lives on two, the rival is one that would take the place of the ground it goes to, as living has it: one that
+    -- loses meso where that one does, one that pays where that one pays. A ground that pays outscored the one of more
+    -- exp by the meso it earns, and held against that one at the worth of a meso it outdid it seconds after each choice;
+    -- living chose the same pair again, 60 times in 10 minutes (docs/bot-history.ko.md 2026-12-16).
+    local function pays(g)
+        local _, meso = earns(g)
+        return meso >= 0
+    end
     for _, g in ipairs(list) do
-        if g.exp ~= nil and g.map ~= best.map and (payer == nil or g.map ~= payer.map)
+        if g.exp ~= nil and g.map ~= best.map and (payer == nil or g.map ~= payer.map and pays(g) == pays(best))
             and (best.rival == nil or value(g, worth) * g.left > value(best.rival, worth) * best.rival.left) then
             best.rival = g
         end
     end
     best.meso_worth = worth
     best.trip = memory.trip_seconds(best.map)
-    -- The hunt prices its potions at what a meso is worth now.
+    -- The hunt prices its potions at what a meso is worth now, and so does the ground it is held against (outdone):
+    -- weighed at the prices before, a Bishop's rival outdid its ground seconds after each choice, which chose the same
+    -- ground again, 60 times in 10 minutes (docs/bot-history.ko.md 2026-12-16).
     memory.meso_time = worth / value(best, worth)
     forecast_ground(s, best)
+    if best.rival ~= nil then
+        forecast_ground(s, best.rival)
+        best.rival.left = left(s, best.rival)
+    end
     best.needs = travel.needs(s, best, best.town)
     log(string.format(
         "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d meso %d lasts %.0f owes %.0f payer %d worth %.3f",

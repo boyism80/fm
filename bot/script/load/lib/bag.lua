@@ -161,26 +161,58 @@ function bag.drinks(s, stat)
     return bag.held(s, stat) / bag.missing(s, stat)
 end
 
+-- What the potions the bot carries for HP or MP (stat) are to the hunt at `n`: the drinks it keeps to get back to town
+-- (bag.RESERVE) any of them fill, those it fills least a point first, and past those the hunt counts only the potions
+-- it drinks (n.drinks) as its stock (`drinks`: `spare` points, what they fetch at a shop, `sale`), as how fast they fill is what the
+-- ground was weighed with; the others are goods for a shop (`goods`, those the stock leaves past the reserve, `extra`
+-- of them a stat's worth). Counted as points of any potion, a Marksman that bought white potions by the thousand
+-- bought none of the potion its ground chose after one killed it, and died again on the white ones
+-- (docs/bot-history.ko.md 2026-12-16).
+function bag.stock(s, n, stat)
+    local drunk = {}
+    for _, id in ipairs(n.drinks or {}) do
+        drunk[id] = true
+    end
+    local all = next(drunk) == nil
+    local stock = { spare = 0, sale = 0, drinks = {}, goods = {}, extra = 0 }
+    local reserve = bag.RESERVE * bag.missing(s, stat)
+    for _, p in ipairs(bag.potions(s, stat)) do
+        if all or drunk[p.id] then
+            stock.spare, stock.sale = stock.spare + p.n * p.gain, stock.sale + p.n * p.sale
+            stock.drinks[#stock.drinks + 1] = p
+        else
+            stock.goods[#stock.goods + 1] = p
+        end
+    end
+    table.sort(stock.goods, function(p, q) return p.sale / p.gain < q.sale / q.gain end)
+    for _, p in ipairs(stock.goods) do
+        local kept = math.min(math.ceil(reserve / p.gain), p.n)
+        reserve = reserve - kept * p.gain
+        p.extra = p.n - kept
+        stock.extra = stock.extra + p.extra * p.sale
+    end
+    stock.spare = stock.spare - math.max(reserve, 0)
+    return stock
+end
+
 -- How many seconds the bot hunts on what it has, all but `owes` meso of it, at `needs`: the potion it buys for HP and
 -- for MP (`pot`) and how much of it a second there takes (`rate`). Its meso and loot past what it keeps for its ways buy
--- what it runs short of, and so do the potions it carries for the other that it has no use for in that time, at what a
--- shop pays for them. What it has of both lasts until the first of the two is gone; from then on it buys that one, and
--- spends on each what a second takes of it. The drinks it keeps to get back to town on (bag.RESERVE) are none of it.
+-- what it runs short of, and so do the potions it carries for the other that it has no use for in that time and those
+-- the hunt does not drink (bag.stock), at what a shop pays for them. What it has of both lasts until the first of the
+-- two is gone; from then on it buys that one, and spends on each what a second takes of it. The drinks it keeps to get
+-- back to town on (bag.RESERVE) are none of it.
 function bag.lasts(s, needs, owes)
     local meso = s.meso + s.loot - bag.kept(s) - (owes or 0)
     local burn, ends = 0, {}
     for stat, n in pairs(needs) do
-        local points, sale = 0, 0
-        for _, p in ipairs(bag.potions(s, stat)) do
-            points = points + p.n * p.gain
-            sale = sale + p.n * p.sale
-        end
-        local spare = points - bag.RESERVE * bag.missing(s, stat)
+        local stock = bag.stock(s, n, stat)
+        local spare = stock.spare
+        meso = meso + stock.extra
         if spare <= 0 then
             meso = meso + spare * n.pot.per
             burn = burn + n.rate * n.pot.per
         else
-            local per = sale / points
+            local per = stock.sale / spare
             meso = meso + spare * per
             burn = burn + n.rate * per
             if n.rate > 0 then
@@ -203,13 +235,20 @@ function bag.lasts(s, needs, owes)
     return burn > 0 and seconds + meso / burn or math.huge
 end
 
--- The potions the bot has no use for in `seconds` of hunting at `needs`, as item -> count: those a shop pays most a
--- point for first.
+-- The potions the bot has no use for in `seconds` of hunting at `needs`, as item -> count: those the hunt does not
+-- drink past the reserve (bag.stock), and of those it drinks what `seconds` leave, those a shop pays most a point for
+-- first.
 function bag.surplus(s, needs, seconds)
     local extra = {}
     for stat, n in pairs(needs) do
-        local left = bag.held(s, stat) - bag.RESERVE * bag.missing(s, stat) - n.rate * seconds
-        local list = bag.potions(s, stat)
+        local stock = bag.stock(s, n, stat)
+        for _, p in ipairs(stock.goods) do
+            if p.sale > 0 and p.extra > 0 then
+                extra[p.id] = p.extra
+            end
+        end
+        local left = stock.spare - n.rate * seconds
+        local list = stock.drinks
         table.sort(list, function(p, q) return p.sale / p.gain > q.sale / q.gain end)
         for _, p in ipairs(list) do
             local count = p.sale > 0 and math.min(math.floor(left / p.gain), p.n) or 0
@@ -232,10 +271,14 @@ function bag.fires(s, id)
 end
 
 -- The drink lines Go's hunt asks the brain again below, as shares: of HP, and of MP while the bot has a drink of it.
--- They move with what a blow takes (bag.band), so every decision tells them anew.
+-- They move with what a blow takes (bag.band), so every decision tells them anew. With them go the HP line where no
+-- blow lands (hp_floor) and the HP the bot keeps above the hardest blow (hp_room), from which Go finds the line of a
+-- ground it weighs.
 function bag.lines(s)
     return {
         hp = bag.band(s, "hp").low,
+        hp_floor = bag.band(s, "hp", 0).low,
+        hp_room = DANGER_ROOM * s.max_hp,
         mp = bag.drinks(s, "mp") > 0 and bag.band(s, "mp").low or nil,
     }
 end
