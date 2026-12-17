@@ -85,17 +85,19 @@ local function at(s, map)
     return nil
 end
 
--- The grounds the bot weighs: the one its profile pins (GROUND), whatever the bot would make of it, or every ground up
--- to ABOVE its level where its hunt did not fail lately.
-local function offered(s)
-    if GROUND ~= 0 then
-        return { at(s, GROUND) }
-    end
+-- The grounds a bot that chooses weighs: every ground up to ABOVE its level where its hunt did not fail lately, each with
+-- the most it could give (Go's ceiling, at its yield).
+local function free(s)
     local list = {}
     for _, g in ipairs(within(s, 1, s.level + ABOVE)) do
         if not blocked({ kind = "hunt", map = g.map }) then
             list[#list + 1] = g
         end
+    end
+    for _, g in ipairs(list) do
+        local exp, meso = ceiling(g.map)
+        local yield = yielded(g.map)
+        g.most = { exp = exp * yield, meso = meso * yield }
     end
     return list
 end
@@ -314,13 +316,24 @@ end
 -- more exp, as a player spends meso on exp. It leaves that one while what it has still lasts it START to hunt on, and
 -- goes to the payer until it has that and what half an hour (bag.STOCK) of the first loses it (memory.goal).
 function grounds_lib.choose(s)
-    local list = offered(s)
-    for _, g in ipairs(list) do
-        local exp, meso = ceiling(g.map)
-        local yield = yielded(g.map)
-        g.most = { exp = exp * yield, meso = meso * yield }
-    end
+    local list = free(s)
     local best, payer, worth = living(s, list)
+    -- The ground the profile pins (GROUND) is where the bot hunts, whatever it would make of it, and it goes to no other
+    -- to earn meso; a meso is worth to it what it is to a bot that chooses. Priced by the pinned ground alone, which
+    -- pays no other, a meso was worth nothing, and a Hero 125 in the simulator priced a blow at a tenth of a live bot's
+    -- and struck in the air three times as often (docs/bot-history.ko.md 2026-12-17).
+    if GROUND ~= 0 then
+        local g = at(s, GROUND)
+        if g == nil then
+            return nil
+        end
+        forecast_ground(s, g)
+        g.left = left(s, g)
+        if earns(g) <= 0 then
+            return nil
+        end
+        best, payer, list = g, nil, { g }
+    end
     local saving = memory.goal ~= nil
     memory.goal = nil
     if best == nil then
