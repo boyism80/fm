@@ -102,7 +102,7 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 
 // simulate plays one run: the world makes the recorded character, and the bot then plays at the world's clock, its
 // ticks and the world's packets taken in time order on this goroutine, until the run's time is up or it dies.
-// simRun is what one simulated run did: its metrics, and the meso it earned with its bag counted (wealth).
+// simRun is what one simulated run did: its metrics, and the meso its hunt earned (sim.World.Earned).
 type simRun struct {
 	metrics *Metrics
 	earned  int64
@@ -167,7 +167,6 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	}
 	w.At(w.Now().Add(tickInterval), tick)
 	w.Every(lootInterval, a.pickUp)
-	opening := newWealth(b, resources)
 
 	end := simStart.Add(time.Duration(cfg.Sim.DurationSec) * time.Second)
 	for at := w.Now(); at.Before(end) && !w.Died(); {
@@ -179,5 +178,5 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	unanswered, uncast := w.Unanswered()
 	log.Printf("sim %s: %s of play in %s, died %v: %s", runID, w.Now().Sub(simStart), time.Since(started).Round(time.Millisecond), w.Died(), metrics)
 	log.Printf("sim %s: unanswered %v, uncast skills %v", runID, unanswered, uncast)
-	return simRun{metrics: metrics, earned: newWealth(b, resources).total() - opening.total()}, nil
+	return simRun{metrics: metrics, earned: w.Earned()}, nil
 }

@@ -124,7 +124,7 @@ func (w *World) feedPet(p *request.PetFood) {
 		w.stats(nil, true)
 		return
 	}
-	w.spend(constant.InventoryTypeConsume, p.Slot, 1)
+	w.useUp(constant.InventoryTypeConsume, p.Slot, 1)
 	fullness := min(int(held.PetFullness)+model.PetFood.Fullness, constant.PetMaxFullness)
 	w.send(&response.ReplaceInventorySlot{InventoryType: constant.InventoryTypeCash, Slot: slot, Item: w.petItem(w.wz.Items[held.ItemID].(*wz.Pet), held.Serial, uint8(fullness), held.PetSkills)})
 	w.stats(nil, true)

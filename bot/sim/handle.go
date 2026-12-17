@@ -263,7 +263,7 @@ func (w *World) useItem(p *request.UseItem) {
 		w.stats(nil, true)
 		return
 	}
-	w.spend(constant.InventoryTypeConsume, int16(p.Slot), 1)
+	w.useUp(constant.InventoryTypeConsume, int16(p.Slot), 1)
 	effect := model.ActiveEffect
 	hp := int32(w.me.HP) + int32(effect.HP) + int32(w.me.MaxHP)*int32(effect.HPRate)/100
 	mp := int32(w.me.MP) + int32(effect.MP) + int32(w.me.MaxMP)*int32(effect.MPRate)/100
@@ -298,10 +298,13 @@ func (w *World) loot(p *request.ItemLoot) {
 func (w *World) pickUp(dr *drop, mode constant.RemoveItemType) {
 	if dr.itemID == 0 {
 		w.meso(dr.meso)
+		w.looted += int64(dr.meso)
 		w.send(&response.ShowMesoGain{Count: dr.meso, Mode: constant.ShowMesoGainTypeStatus})
 	} else if !w.give(dr.itemID, dr.count, true) {
 		w.stats(nil, true)
 		return
+	} else {
+		w.looted += int64(w.wz.Items[dr.itemID].SellPrice(dr.count))
 	}
 	delete(w.here.drops, dr.oid)
 	w.send(&response.RemoveItem{Mode: mode, OID: dr.oid, CharacterId: w.me.CharID})
@@ -481,6 +484,7 @@ func (w *World) trade(p *request.NpcShop) {
 			return
 		}
 		w.meso(-int32(price))
+		w.paid[tx.ItemID] = it.Price
 		w.send(&response.ConfirmShopTransaction{Code: constant.ShopTransactionBuyOK})
 	case *request.SellTransaction:
 		model := w.wz.Items[tx.ItemID]

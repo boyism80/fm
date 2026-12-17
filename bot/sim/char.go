@@ -154,6 +154,34 @@ func (w *World) spend(kind constant.InventoryType, slot int16, count uint16) boo
 	return true
 }
 
+// useUp takes count from the stack in slot of the bag of kind as the character uses it, at the price it paid: a
+// rechargeable at what its recharge takes, anything else at what it last paid a shop or, never bought, the least a
+// shop asks, or what a shop pays for it where none sells it.
+func (w *World) useUp(kind constant.InventoryType, slot int16, count uint16) bool {
+	held, ok := w.me.Items[kind][slot]
+	if !ok || !w.spend(kind, slot, count) {
+		return false
+	}
+	model := w.wz.Items[held.ItemID]
+	if c, ok := model.(*wz.Consume); ok && c.GetTraits()&constant.ItemTraitRechargeable != 0 {
+		w.usedUp += int64(c.RechargePrice(count))
+		return true
+	}
+	price, ok := w.paid[held.ItemID]
+	if !ok {
+		for _, shop := range w.wz.Shops {
+			if it := shop.Find(held.ItemID); it != nil && it.Price > 0 && (price == 0 || it.Price < price) {
+				price = it.Price
+			}
+		}
+	}
+	if price == 0 && model != nil {
+		price = model.SellPrice(1)
+	}
+	w.usedUp += int64(price) * int64(count)
+	return true
+}
+
 // shoot takes the projectiles of a ranged attack that names the slot (services/game Inventory.useAmmo): a rechargeable
 // from its slot only, arrows from every slot holding the same arrows, in slot order.
 func (w *World) shoot(slot int16, count uint16) bool {
@@ -163,7 +191,7 @@ func (w *World) shoot(slot int16, count uint16) bool {
 		return false
 	}
 	if model := w.wz.Items[held.ItemID]; model == nil || model.GetTraits()&constant.ItemTraitRechargeable != 0 {
-		return w.spend(constant.InventoryTypeConsume, slot, count)
+		return w.useUp(constant.InventoryTypeConsume, slot, count)
 	}
 	var stacks []int16
 	total := 0
@@ -178,7 +206,7 @@ func (w *World) shoot(slot int16, count uint16) bool {
 	}
 	for _, s := range stacks {
 		take := min(count, bag[s].Count)
-		w.spend(constant.InventoryTypeConsume, s, take)
+		w.useUp(constant.InventoryTypeConsume, s, take)
 		count -= take
 		if count == 0 {
 			break

@@ -58,6 +58,10 @@ type World struct {
 	petAt types.Vector2[int16]
 	// serials is the last serial the world gave a cash item.
 	serials uint64
+	// looted is the meso the character picked up and its items at the price a shop pays for them, usedUp what it used of
+	// its supplies at the price it last paid a shop for each (paid), and both leave out its shop trades.
+	looted, usedUp int64
+	paid           map[uint32]int
 
 	// unanswered counts the packets the bot sent that the world has no answer for, and uncast the buff skills the bot cast
 	// that the recorded run never did.
@@ -70,7 +74,7 @@ type World struct {
 func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint64, start time.Time, latency time.Duration) *World {
 	return &World{wz: resources, rates: rates, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), now: start,
 		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), summons: make(map[uint32]*response.SpawnSummon), castAt: make(map[uint32]time.Time), cooled: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
-		unanswered: make(map[string]int), uncast: make(map[uint32]int)}
+		paid: make(map[uint32]int), unanswered: make(map[string]int), uncast: make(map[uint32]int)}
 }
 
 // Learn takes from the recorded run at tape the buff and summon each skill gave that the world's own recording never
@@ -135,6 +139,11 @@ func (w *World) Load(tape string, scratch *bot.Bot) error {
 // Died reports whether the character died; the world has no revival.
 func (w *World) Died() bool {
 	return w.died
+}
+
+// Earned is what the hunt made in meso: what the character looted less what it used up.
+func (w *World) Earned() int64 {
+	return w.looted - w.usedUp
 }
 
 // Unanswered is what the bot sent that the world has no answer for: packets by type, and skills the recorded run never
