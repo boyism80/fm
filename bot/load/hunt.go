@@ -170,9 +170,15 @@ func (e *huntExec) tick(a *BotActor) status {
 			e.bound(a, me, e.walkGoal, goal)
 			return status{kind: running}
 		}
-		if c, ok := e.spot(a, me, prey, here); ok {
-			e.head(a, me, here, c)
-			return status{kind: running}
+		// A walk under way was the spot worth most with its walk counted; once the strike here beats where it goes, the
+		// bot strikes here, as a player shoots what comes into reach on the way. Picking a new spot from each point of
+		// the walk chased the mobs as they moved: half the walks of a Bowmaster changed goal before a strike, and the
+		// strike at the end hit fewer mobs than planned (docs/bot-history.ko.md 2026-12-18).
+		if !walking {
+			if c, ok := e.spot(a, me, prey, here); ok {
+				e.head(a, me, here, c)
+				return status{kind: running}
+			}
 		}
 		// A walk on a floor breaks off where the character is and the strike goes at once; one in the air flies
 		// on, and the strike waits for it.
