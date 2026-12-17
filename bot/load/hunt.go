@@ -1598,8 +1598,10 @@ func (a *BotActor) prices(act *Action) prices {
 }
 
 // standFor is where to stand to hit the mob: on its floor, in front of it inside the first attack's reach, on the
-// side the bot comes from. A hit pushes the character away from the mob, so the bot takes the far side where only
-// there the floor goes on far enough behind it to hold it.
+// side the bot comes from, the one its walk gets to sooner. Taking the side of the mob the bot stood on sent a bot
+// under a mob on the floor above walking for one side, past the mob, and back for the other, for minutes
+// (docs/bot-history.ko.md 2026-12-17). A hit pushes the character away from the mob, so the bot takes the far side
+// where only there the floor goes on far enough behind it to hold it.
 func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point[int16] {
 	gap := e.reach(a)
 	near, far := types.Point[int16]{X: mob.X - gap, Y: mob.Y}, types.Point[int16]{X: mob.X + gap, Y: mob.Y}
@@ -1613,6 +1615,13 @@ func (e *huntExec) standFor(a *BotActor, me, mob types.Point[int16]) types.Point
 	}
 	if me.X > mob.X {
 		near, far = far, near
+	}
+	if travel, ok := a.b.Travel(a.wz, a.mobs.fire()); ok {
+		toNear, nearOK := travel(near)
+		toFar, farOK := travel(far)
+		if farOK && (!nearOK || toFar.Time < toNear.Time) {
+			near, far = far, near
+		}
 	}
 	if e.inZone(a, far) && !a.body.holds(near, near.X < mob.X) && a.body.holds(far, far.X < mob.X) {
 		return far
