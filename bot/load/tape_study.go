@@ -108,6 +108,8 @@ type tapeStudy struct {
 	// airborne and climbing are whether the last move played left the character in the air and on a rope or ladder.
 	airborne bool
 	climbing bool
+	// floor is the floor the character last stood on, nil after a warp.
+	floor *lane
 
 	// visit counts the maps the character entered; mobs are the mobs struck on this one that still live, engaged every
 	// mob struck, and mobTracks where the moves of each mob put it and when (mobPlayed: when its last path sent ends).
@@ -508,14 +510,25 @@ func (s *tapeStudy) moved(at time.Time, start types.Vector2[int16], fragments []
 		if name, ok := moveNames[f.GetCommand()]; ok {
 			step = fmt.Sprintf("%s %dms", name, d.Milliseconds())
 		}
+		var landed *lane
 		if p, ok := fragmentPosition(f); ok {
 			s.track = append(s.track, studyPoint{at: from, mapID: s.me.Map, pos: p})
 			step += fmt.Sprintf(" (%d,%d)", p.X, p.Y)
+			if !air && !climb {
+				landed = s.stand(p)
+			}
 		}
 		steps = append(steps, step)
+		if landed != nil {
+			s.event(at, "move %s", strings.Join(steps, ", "))
+			steps = steps[:0]
+			s.event(at, "floor %s", s.floorMobs(from, landed))
+		}
 	}
 	s.played = from
-	s.event(at, "move %s", strings.Join(steps, ", "))
+	if len(steps) > 0 {
+		s.event(at, "move %s", strings.Join(steps, ", "))
+	}
 }
 
 // fragmentKind is what a fragment of a move spends its time on, whether it leaves the character in the air (off every

@@ -3,6 +3,7 @@ package load
 import (
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -138,6 +139,48 @@ func (s *tapeStudy) mobDied(at time.Time, oid uint32, killed bool, animation int
 func (s *tapeStudy) leaveMobs() {
 	s.mobs = make(map[uint32]*studyMob)
 	s.visit++
+	s.floor = nil
+}
+
+// stand puts the character on the floor under p, and returns that floor when it is another than the one it stood on
+// before, nil otherwise.
+func (s *tapeStudy) stand(p types.Point[int16]) *lane {
+	m := s.wz.Maps[s.me.Map]
+	if m == nil {
+		return nil
+	}
+	floor := lanes.find(m, p)
+	if floor == nil || floor == s.floor {
+		return nil
+	}
+	s.floor = floor
+	return floor
+}
+
+// floorMobs tells the mobs that give exp on a floor at a time, where their tracks had them, against all of the map's:
+// a recording of a player's hunt then shows how full a floor is when the player goes to it, not only the mobs struck
+// there.
+func (s *tapeStudy) floorMobs(at time.Time, floor *lane) string {
+	m := s.wz.Maps[s.me.Map]
+	on, all := 0, 0
+	var points []string
+	for _, oid := range slices.Sorted(maps.Keys(s.me.Mobs)) {
+		mob := s.me.Mobs[oid]
+		if model := s.wz.Monsters[mob.MobId]; model == nil || model.EXP == 0 {
+			continue
+		}
+		all++
+		pos, ok := s.mobPosition(studyMobKey{s.visit, oid}, at)
+		if !ok {
+			pos = mob.Position
+		}
+		if lanes.find(m, pos) != floor {
+			continue
+		}
+		on++
+		points = append(points, fmt.Sprintf("%d#%d (%d,%d)", mob.MobId, oid, pos.X, pos.Y))
+	}
+	return fmt.Sprintf("%.0f..%.0f mobs %d of %d | %s", floor.left, floor.right, on, all, strings.Join(points, "; "))
 }
 
 // placeTargets puts each mob an attack hit where its track had it, and counts the attacks that turned from mobs the
