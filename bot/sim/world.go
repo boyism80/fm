@@ -59,9 +59,11 @@ type World struct {
 	// serials is the last serial the world gave a cash item.
 	serials uint64
 	// looted is the meso the character picked up, usedUp what it used of its supplies at the price it last paid a shop
-	// for each (paid); the items it picks up and its shop trades count in neither.
+	// for each (paid); the items it picks up and its shop trades count in neither. A potion no shop sells costs what the
+	// shops ask for the HP and MP it filled (points).
 	looted, usedUp int64
 	paid           map[uint32]int
+	points         wz.PointPrices
 
 	// unanswered counts the packets the bot sent that the world has no answer for, and uncast the buff skills the bot cast
 	// that the recorded run never did.
@@ -74,7 +76,7 @@ type World struct {
 func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint64, start time.Time, latency time.Duration) *World {
 	return &World{wz: resources, rates: rates, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), now: start,
 		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), summons: make(map[uint32]*response.SpawnSummon), castAt: make(map[uint32]time.Time), cooled: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
-		paid: make(map[uint32]int), unanswered: make(map[string]int), uncast: make(map[uint32]int)}
+		paid: make(map[uint32]int), points: resources.PointPrices(), unanswered: make(map[string]int), uncast: make(map[uint32]int)}
 }
 
 // Learn takes from the recorded run at tape the buff and summon each skill gave that the world's own recording never

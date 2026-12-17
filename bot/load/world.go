@@ -124,6 +124,9 @@ type World struct {
 	grounds []ground
 	shops   map[uint32][]shop
 	prices  map[uint32]int
+	// points are the least the shops ask for a point of HP and of MP, what the HP and MP a potion no shop sells fills is
+	// worth (Lua point_prices).
+	points wz.PointPrices
 	// sales is what the cash shop sells one of for good for the least NX, by item.
 	sales map[uint32]*wz.Commodity
 	// teachers is the cash item on sale that teaches a pet each skill for the least NX (Item.wz/Cash/0519.img).
@@ -208,7 +211,7 @@ type routeStep struct {
 }
 
 func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *World {
-	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), sales: make(map[uint32]*wz.Commodity), teachers: make(map[constant.PetSkill]uint32), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]func() walk)}
+	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), points: resources.PointPrices(), sales: make(map[uint32]*wz.Commodity), teachers: make(map[constant.PetSkill]uint32), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]func() walk)}
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {

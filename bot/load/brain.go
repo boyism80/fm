@@ -280,6 +280,11 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(lua.LNumber(lands.Sub(a.now).Seconds()))
 		return 2
 	}))
+	L.SetGlobal("point_prices", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(w.points.HP))
+		L.Push(lua.LNumber(w.points.MP))
+		return 2
+	}))
 	L.SetGlobal("price", L.NewFunction(func(L *lua.LState) int {
 		price, ok := w.prices[uint32(L.CheckInt(1))]
 		if !ok {

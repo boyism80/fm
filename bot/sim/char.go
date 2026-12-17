@@ -156,7 +156,8 @@ func (w *World) spend(kind constant.InventoryType, slot int16, count uint16) boo
 
 // useUp takes count from the stack in slot of the bag of kind as the character uses it, at the price it paid: a
 // rechargeable at what its recharge takes, anything else at what it last paid a shop or, never bought, the least a
-// shop asks, or what a shop pays for it where none sells it.
+// shop asks; a potion none sells at what the shops ask for the HP and MP it fills now, before it fills them, and
+// anything else at what a shop pays for it.
 func (w *World) useUp(kind constant.InventoryType, slot int16, count uint16) bool {
 	held, ok := w.me.Items[kind][slot]
 	if !ok || !w.spend(kind, slot, count) {
@@ -174,6 +175,12 @@ func (w *World) useUp(kind constant.InventoryType, slot int16, count uint16) boo
 				price = it.Price
 			}
 		}
+	}
+	if c, ok := model.(*wz.Consume); ok && price == 0 {
+		effect := c.ActiveEffect
+		hp := min(effect.HP+int(w.me.MaxHP)*effect.HPRate/100, int(w.me.MaxHP)-int(w.me.HP))
+		mp := min(effect.MP+int(w.me.MaxMP)*effect.MPRate/100, int(w.me.MaxMP)-int(w.me.MP))
+		price = int(math.Round(w.points.Of(float64(max(hp, 0)), float64(max(mp, 0)))))
 	}
 	if price == 0 && model != nil {
 		price = model.SellPrice(1)

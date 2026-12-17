@@ -81,15 +81,18 @@ end
 
 -- Potions the bot carries for HP or MP (stat): what each fills with `missing` missing (bag.gain), how many, the price of
 -- one, to buy and as a shop takes it (`sale`), and that price a point (`per`). One that fills both, as the Power Elixirs
--- a player carries, counts for each: the bot drinks it for whichever runs low.
+-- a player carries, counts for each: the bot drinks it for whichever runs low. One no shop sells costs what the shops
+-- ask for the HP and MP a drink of it fills (point_prices): taken at what a shop pays for it, an event's Power Elixir
+-- cost nothing, and the mages that drank one at every blow looked to spend nothing (docs/bot-history.ko.md 2026-12-18).
 function bag.potions(s, stat, missing)
     local list = {}
+    local hp_point, mp_point = point_prices()
     for id, n in pairs(s.items) do
         local it = item(id)
         if it ~= nil and n > 0 and it.move_to <= 0 then
             local gain = bag.gain(s, it, stat, missing)
             if gain > 0 then
-                local cost = price(id) or it.price
+                local cost = price(id) or bag.gain(s, it, "hp") * hp_point + bag.gain(s, it, "mp") * mp_point
                 list[#list + 1] = { id = id, gain = gain, n = n, price = cost, sale = it.price, per = cost / gain }
             end
         end
@@ -118,12 +121,15 @@ function bag.sold(s, town, stat)
 end
 
 -- The meso the bot has, with what a shop pays for its loot and what the potions it carries for HP and MP cost at the
--- shops, so buying, which turns the one into the other, leaves it where it was.
+-- shops, so buying, which turns the one into the other, leaves it where it was. A potion that fills both counts once.
 function bag.wealth(s)
-    local worth = s.meso + s.loot
+    local worth, counted = s.meso + s.loot, {}
     for _, stat in ipairs({ "hp", "mp" }) do
         for _, p in ipairs(bag.potions(s, stat)) do
-            worth = worth + p.n * p.price
+            if not counted[p.id] then
+                counted[p.id] = true
+                worth = worth + p.n * p.price
+            end
         end
     end
     return worth
