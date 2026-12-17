@@ -206,12 +206,12 @@ func (w *World) showdown(skill uint32, damaged []*mob, data *wz.SkillLevelData) 
 // on_damaged hook does (services/game script/character/hook.lua): Divine Body takes none of it; Magic Guard takes its
 // share and the attack's MP burn from MP, and all of the MP it has when that is less; a deadly attack leaves 1 HP and
 // 1 MP; else the attack burns its MP and the rest comes off HP. A character recorded invincible takes its hits as
-// well: load bots hunt with no invincibility (docs/bot-history.ko.md 2026-12-17).
+// well: load bots hunt with no invincibility (docs/bot-history.ko.md 2026-12-17). Every hit is answered with the HP,
+// one that takes none too, as the server's TakeDamage does.
 func (w *World) damaged(p *request.Damaged) {
-	if p.Damage <= 0 || w.me.HP == 0 {
-		return
-	}
-	if _, ok := w.me.Buff(constant.BuffFlagDivineBody); ok {
+	hp, mp := int32(w.me.HP), int32(w.me.MP)
+	if _, divine := w.me.Buff(constant.BuffFlagDivineBody); p.Damage <= 0 || hp == 0 || divine {
+		w.stats(map[constant.Stat]int32{constant.StatHP: hp}, true)
 		return
 	}
 	var deadly bool
@@ -223,7 +223,6 @@ func (w *World) damaged(p *request.Damaged) {
 			}
 		}
 	}
-	hp, mp := int32(w.me.HP), int32(w.me.MP)
 	_, infinity := w.me.Buff(constant.BuffFlagInfinity)
 	guard, _ := w.me.Buff(constant.BuffFlagMagicGuard)
 	switch {
