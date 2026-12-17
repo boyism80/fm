@@ -15,7 +15,7 @@ import (
 var forecastOffsets = []int16{-200, -100, 0, 100, 200}
 
 // crowd is the mobs alive at a spawn point of a map the bot forecasts, of the full count the point keeps on average,
-// and the meso one of them brings on average (dropWorth). The counts are expected ones: a map that keeps fewer
+// and the meso one of them brings on average (mobDrops). The counts are expected ones: a map that keeps fewer
 // mobs than its points hold fills points it takes at random, so each holds its share of the map's limit.
 type crowd struct {
 	pos   types.Point[int16]
@@ -29,30 +29,17 @@ type crowd struct {
 	meso   float64
 }
 
-// dropWorth is the meso a drop row brings the bot a kill on average: its chance by the server's drop rate, at most a
-// sure drop, of its meso by the meso rate, or of what the item is worth to it (itemWorth). A row only a quest shows the
-// bot drops it nothing.
-func (a *BotActor) dropWorth(d wz.Drop) float64 {
-	rates := a.brain.world.rates
-	chance := min(float64(d.Prob)*rates.Drop, 1)
-	if d.Item == 0 {
-		return chance * d.MeanMeso() * rates.Meso
-	}
-	if a.wz.DropQuest(d) != 0 {
-		return 0
-	}
-	count := 1.0
-	if d.Min != 0 && d.Max != 0 {
-		count = float64(d.Min+d.Max) / 2
-	}
-	return chance * count * float64(a.itemWorth(d.Item))
-}
-
-// mobDrops is the meso the drops of a kill of mob id bring the bot on average (dropWorth).
+// mobDrops is the meso the drops of a kill of mob id bring the bot on average: each meso row's chance by the server's
+// drop rate, at most a sure drop, of its meso by the meso rate. The items it drops count nothing: a hunt pays for its
+// supplies in the meso it picks up, as the loot a shop buys mostly comes as rare equipment that leaves a hunt short for
+// most of the time (docs/bot-history.ko.md 2026-12-18).
 func (a *BotActor) mobDrops(id uint32) float64 {
+	rates := a.brain.world.rates
 	meso := 0.0
 	for _, d := range a.wz.MobDrops[id] {
-		meso += a.dropWorth(d)
+		if d.Item == 0 {
+			meso += min(float64(d.Prob)*rates.Drop, 1) * d.MeanMeso() * rates.Meso
+		}
 	}
 	return meso
 }
@@ -295,7 +282,7 @@ func (a *BotActor) mobsYielded(id uint32) float64 {
 
 // forecast is the exp a second the bot would earn hunting map id beside those who hunt it now (hunters), how many mobs
 // a crowd it strikes holds on average, the HP and MP it spends a second there, the meso its stars, bullets or arrows
-// cost a second (ammoCost), and the meso its kills bring a second (dropWorth), at what its losses cost it in seconds
+// cost a second (ammoCost), and the meso its kills bring a second (mobDrops), at what its losses cost it in seconds
 // of hunting (prices; a death's are the way back, and the exp it takes comes off what the lap earns). It plays one lap
 // of the map as a hunter does: from the floor that keeps the most exp, under a spawn point with mobs left it strikes,
 // with its best attack from its best place on that floor, the crowd it reaches there until that crowd is dead, picks
