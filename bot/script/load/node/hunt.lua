@@ -15,9 +15,8 @@ end
 
 -- The ground stands until the hunt there fails, ends a trip out there, which tells how long its potions last there and
 -- leaves it the meso that prices them, or yields so little that the ground it scored next best is worth more by now
--- (grounds.outdone), or what the bot has is down to where it leaves a ground that loses it meso (grounds.drained) or up
--- to what it went for meso for (grounds.saved). A new level changes which grounds suit the character, so the leader
--- or a solo bot looks again; mates hunt where the leader leads.
+-- (grounds.outdone). A new level changes which grounds suit the character, so the leader or a solo bot looks again;
+-- mates hunt where the leader leads.
 function hunt.observe(s)
     local g = hunt.ground
     if g == nil then
@@ -30,8 +29,7 @@ function hunt.observe(s)
     elseif s.events.levelup then
         log("level " .. s.level .. ": choose the ground again")
         hunt.ground = nil
-    elseif blocked({ kind = "hunt", map = g.map }) or memory.trip_seconds(g.map) ~= g.trip or grounds.outdone(s, g)
-        or grounds.drained(s, g) or grounds.saved(s) then
+    elseif blocked({ kind = "hunt", map = g.map }) or memory.trip_seconds(g.map) ~= g.trip or grounds.outdone(s, g) then
         hunt.ground = nil
     end
 end

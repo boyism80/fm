@@ -10,9 +10,6 @@ local travel = require("lib.travel")
 -- kills in one strike may earn more than one of mobs nearer its level.
 local ABOVE = 3
 
--- The seconds the bot could still hunt on what it has as it leaves a ground that loses it meso for one that pays.
-local START = 600
-
 local grounds_lib = {}
 
 -- What of ground g's value is left to the bot: the part of the horizon the way there leaves. The ways back to town and
@@ -226,9 +223,10 @@ local function earns(g)
     return value(g, 0) * g.left, (g.picks * yielded(g.map) - g.spend) * g.left
 end
 
--- The ground of list worth most at exp and meso of those worths; nil when none is worth any. Each is forecast only
--- while the most it could give (Go's ceiling, at its yield) tops the best found.
-local function pick(s, list, exp_worth, meso_worth)
+-- The ground of list worth most at exp and meso of those worths, of those that earn at least `least` meso a second;
+-- nil when none is worth any. Each is forecast only while the most it could give (Go's ceiling, at its yield) tops the
+-- best found.
+local function pick(s, list, exp_worth, meso_worth, least)
     for _, g in ipairs(list) do
         g.bound = exp_worth * g.most.exp + meso_worth * g.most.meso
     end
@@ -244,80 +242,47 @@ local function pick(s, list, exp_worth, meso_worth)
         end
         local exp, meso = earns(g)
         local worth = exp_worth * exp + meso_worth * meso
-        if worth > most then
+        if meso >= least and worth > most then
             best, most = g, worth
         end
     end
     return best, most
 end
 
--- The grounds the bot lives on, and the exp a meso is worth to it. A bot that hunts the ground of most exp and loses
--- meso there earns it back on another, so what counts is the exp of the two together, each for the share of the time
--- that leaves its meso even: a meso is worth what makes the two worth the same, and no third is worth more than they
--- are at that. The first is the one of more exp; the second, the payer, is nil where the first pays for itself or no
--- ground pays, and a meso is worth nothing then.
+-- The ground the bot hunts, and the exp a meso is worth to it: the ground of most exp of those that pay for themselves,
+-- as a player keeps the meso a hunt earns to buy what takes it to better grounds later. Hunting a ground that loses
+-- meso, paid for by hunting one that pays, earned more exp a minute but spent all the meso the bot earned
+-- (docs/bot-history.ko.md 2026-12-17). A meso is worth the exp the bot gives up for each it keeps: what the ground of
+-- most exp of all earns more, over what it loses more; nothing where that ground pays. Where none pays, the bot hunts
+-- the ground of most exp, and a meso is worth nothing.
 local function living(s, list)
-    local best = pick(s, list, 1, 0)
+    local top = pick(s, list, 1, 0, -math.huge)
+    if top == nil then
+        return nil, 0
+    end
+    local best = pick(s, list, 1, 0, 0)
     if best == nil then
-        return nil, nil, 0
+        return top, 0
     end
-    local best_exp, best_meso = earns(best)
-    local payer = best_meso < 0 and pick(s, list, 0, 1) or nil
-    if payer == nil then
-        return best, nil, 0
+    local top_exp, top_meso = earns(top)
+    local exp, meso = earns(best)
+    if meso <= top_meso then
+        return best, 0
     end
-    while true do
-        local exp, meso = earns(payer)
-        local worth = (best_exp - exp) / (meso - best_meso)
-        local g, most = pick(s, list, 1, worth)
-        -- The margin is the rounding of the two sums.
-        if most <= (exp + worth * meso) * (1 + 1e-9) then
-            return best, payer, worth
-        end
-        local g_exp, g_meso = earns(g)
-        if g_meso < 0 then
-            best, best_exp, best_meso = g, g_exp, g_meso
-        else
-            payer = g
-        end
-    end
+    return best, (top_exp - exp) / (meso - top_meso)
 end
 
--- Whether the ground the bot scored next best is worth more to it by now than ground g, at what each yields after the
--- hunting since: on g it has no way left to go.
+-- Whether the ground the bot scored next best earns more exp by now than ground g, at what each yields after the
+-- hunting since: on g it has no way left to go. Both pay, or neither does (living).
 function grounds_lib.outdone(s, g)
     local rival = g.rival
-    return rival ~= nil and
-        value(g, g.meso_worth) * (s.map == g.map and 1 or g.left) < value(rival, g.meso_worth) * rival.left
+    return rival ~= nil and value(g, 0) * (s.map == g.map and 1 or g.left) < value(rival, 0) * rival.left
 end
 
--- The seconds the bot could hunt on what it has, all but what it owes, on whichever of the two grounds it lives on
--- (`purse.grounds`) it lasts longer on: what it keeps past that is meso that earns it no exp, which costs it more than
--- the short trips out of a bot near the end of what it has (docs/bot-history.ko.md 2026-12-11).
-local function lasts(s, purse)
-    local most = 0
-    for _, g in ipairs(purse.grounds) do
-        most = math.max(most, bag.lasts(travel.there(s, g), g.needs, purse.owes))
-    end
-    return most
-end
-
--- Whether what the bot has is down to where it leaves ground g for the one that pays (g.purse), and whether it has what
--- it went there for (memory.goal).
-function grounds_lib.drained(s, g)
-    return g.purse ~= nil and lasts(s, g.purse) <= START
-end
-
-function grounds_lib.saved(s)
-    return memory.goal ~= nil and lasts(s, memory.goal) >= START
-end
-
--- The ground the bot goes to, with how long its trips out there lasted when chosen: of the two it lives on, the one of
--- more exp, as a player spends meso on exp. It leaves that one while what it has still lasts it START to hunt on, and
--- goes to the payer until it has that and what half an hour (bag.STOCK) of the first loses it (memory.goal).
+-- The ground the bot goes to (living), with how long its trips out there lasted when chosen.
 function grounds_lib.choose(s)
     local list = free(s)
-    local best, payer, worth = living(s, list)
+    local best, worth = living(s, list)
     -- The ground the profile pins (GROUND) is where the bot hunts, whatever it would make of it, and it goes to no other
     -- to earn meso; a meso is worth to it what it is to a bot that chooses. Priced by the pinned ground alone, which
     -- pays no other, a meso was worth nothing, and a Hero 125 in the simulator priced a blow at a tenth of a live bot's
@@ -332,40 +297,25 @@ function grounds_lib.choose(s)
         if earns(g) <= 0 then
             return nil
         end
-        best, payer, list = g, nil, { g }
+        best, list = g, { g }
     end
-    local saving = memory.goal ~= nil
-    memory.goal = nil
     if best == nil then
         return nil
     end
-    if payer ~= nil then
-        best.needs, payer.needs = travel.needs(s, best, best.town), travel.needs(s, payer, payer.town)
-        best.purse = { grounds = { best, payer }, owes = 0 }
-        memory.goal = { grounds = { best, payer }, owes = bag.STOCK * (best.spend - best.picks * yielded(best.map)) }
-        if grounds_lib.drained(s, best) or saving and not grounds_lib.saved(s) then
-            best.purse = nil
-            best, payer = payer, best
-        else
-            memory.goal = nil
-        end
-    end
-    -- The ground it scored next best of those it forecast, the other it lives on aside: that one is worth as much. Where
-    -- it lives on two, the rival is one that would take the place of the ground it goes to, as living has it: one that
-    -- loses meso where that one does, one that pays where that one pays. A ground that pays outscored the one of more
-    -- exp by the meso it earns, and held against that one at the worth of a meso it outdid it seconds after each choice;
-    -- living chose the same pair again, 60 times in 10 minutes (docs/bot-history.ko.md 2026-12-16).
+    -- The ground it scored next best of those it forecast, one that would take the place of the ground it goes to, as
+    -- living has it: of most exp of those that pay where that one pays, or lose meso where that one does. Held against
+    -- one that does not pay as it does, a ground outdid it seconds after each choice, which chose the same ground again,
+    -- 60 times in 10 minutes (docs/bot-history.ko.md 2026-12-16).
     local function pays(g)
         local _, meso = earns(g)
         return meso >= 0
     end
     for _, g in ipairs(list) do
-        if g.exp ~= nil and g.map ~= best.map and (payer == nil or g.map ~= payer.map and pays(g) == pays(best))
-            and (best.rival == nil or value(g, worth) * g.left > value(best.rival, worth) * best.rival.left) then
+        if g.exp ~= nil and g.map ~= best.map and pays(g) == pays(best)
+            and (best.rival == nil or value(g, 0) * g.left > value(best.rival, 0) * best.rival.left) then
             best.rival = g
         end
     end
-    best.meso_worth = worth
     best.trip = memory.trip_seconds(best.map)
     -- The hunt prices its potions at what a meso is worth now, and so does the ground it is held against (outdone):
     -- weighed at the prices before, a Bishop's rival outdid its ground seconds after each choice, which chose the same
@@ -378,12 +328,11 @@ function grounds_lib.choose(s)
     end
     best.needs = travel.needs(s, best, best.town)
     log(string.format(
-        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d meso %d lasts %.0f owes %.0f payer %d worth %.3f",
+        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d meso %d lasts %.0f worth %.3f",
         best.map, best.level, best.exp, yielded(best.map), best.targets, best.mp_time, best.hp_time, best.spend,
         best.picks * yielded(best.map), best.hunters, value(best, worth) * best.left,
         best.rival and best.rival.map or 0, bag.wealth(s), s.meso,
-        math.min(bag.lasts(travel.there(s, best), best.needs), travel.HORIZON * 3), memory.goal and memory.goal.owes or 0,
-        payer and payer.map or 0, worth))
+        math.min(bag.lasts(travel.there(s, best), best.needs), travel.HORIZON * 3), worth))
     return best
 end
 

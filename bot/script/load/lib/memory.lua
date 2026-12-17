@@ -12,7 +12,6 @@ local memory = {
     out_items = nil, -- the potions it carried and the projectiles it had at its last decision out there
     out_map = nil,   -- the ground it last hunted on this trip out
     trips = {},      -- map -> the seconds, the count, and the HP, MP and projectiles used of trips out that ended there
-    goal = nil,      -- what it hunts a ground that pays for itself until it has (grounds.saved)
     meso_time = 0,   -- the seconds of hunting a meso is worth to it (lib.grounds)
 }
 
