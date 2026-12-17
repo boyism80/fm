@@ -11,7 +11,6 @@ import (
 
 	"github.com/boyism80/fm/bot"
 	"github.com/boyism80/fm/bot/conn"
-	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/protocol/request"
 	"github.com/boyism80/fm/protocol/response"
@@ -38,9 +37,6 @@ type recording struct {
 	growHP  int32
 	growMP  int32
 	fullest map[uint32]uint16
-	// invincible tells a character the server took no HP of when hit (the admin command 무적, services/game
-	// Character.invincible): it answered the hit it reported with no stats.
-	invincible bool
 }
 
 // castBuff is the buff a cast of a skill gave.
@@ -83,15 +79,11 @@ func study(lines []tapeLine, scratch *bot.Bot) (*recording, error) {
 	rec := &recording{buffs: make(map[uint32]castBuff), summons: make(map[uint32]response.SpawnSummon), fullest: make(map[uint32]uint16)}
 	ready := false
 	var cast uint32
-	var struck bool
 	var grownHP, grownMP, levels int32
 	for _, line := range lines {
 		if !line.in {
 			if !ready {
 				continue
-			}
-			if line.opcode == uint16((&request.Damaged{}).Opcode()) {
-				struck = true
 			}
 			if pkt, ok := decodeRequest(line); ok {
 				cast = pkt.SkillID
@@ -106,11 +98,6 @@ func study(lines []tapeLine, scratch *bot.Bot) (*recording, error) {
 				rec.made = append(rec.made, line)
 			}
 			continue
-		}
-		if u, ok := pkt.(*response.UpdateStats); ok && struck {
-			if _, hurt := u.Stats[constant.StatHP]; hurt || len(u.Stats) == 0 {
-				rec.invincible, struck = !hurt, false
-			}
 		}
 		// A buff of its own skill before the ready notice was on when the tape began (services/game StartTape): it is
 		// what the skill gives, and the character starts without it, as a load bot does, to cast it itself.
