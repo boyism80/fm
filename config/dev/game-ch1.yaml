@@ -5,8 +5,8 @@ wz_path: "resources/wz"
 world: "Scania"
 world_id: 0
 rate:
-  exp: 100
-  drop: 10
+  exp: 1
+  drop: 1
   meso: 1
 internal:
   host: "127.0.0.1"

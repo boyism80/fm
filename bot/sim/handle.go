@@ -303,6 +303,8 @@ func (w *World) pickUp(dr *drop, mode constant.RemoveItemType) {
 	} else if !w.give(dr.itemID, dr.count, true) {
 		w.stats(nil, true)
 		return
+	} else {
+		w.looted += int64(w.wz.Items[dr.itemID].SellPrice(dr.count))
 	}
 	delete(w.here.drops, dr.oid)
 	w.send(&response.RemoveItem{Mode: mode, OID: dr.oid, CharacterId: w.me.CharID})

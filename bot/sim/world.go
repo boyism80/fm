@@ -58,8 +58,8 @@ type World struct {
 	petAt types.Vector2[int16]
 	// serials is the last serial the world gave a cash item.
 	serials uint64
-	// looted is the meso the character picked up, usedUp what it used of its supplies at the price it last paid a shop
-	// for each (paid); the items it picks up and its shop trades count in neither. A potion no shop sells costs what the
+	// looted is the meso the character picked up and its items at the price a shop pays for them, usedUp what it used of
+	// its supplies at the price it last paid a shop for each (paid), and both leave out its shop trades. A potion no shop sells costs what the
 	// shops ask for the HP and MP it filled (points).
 	looted, usedUp int64
 	paid           map[uint32]int
@@ -143,7 +143,7 @@ func (w *World) Died() bool {
 	return w.died
 }
 
-// Earned is what the hunt made in meso: the meso the character picked up less what it used up.
+// Earned is what the hunt made in meso: what the character looted less what it used up.
 func (w *World) Earned() int64 {
 	return w.looted - w.usedUp
 }
