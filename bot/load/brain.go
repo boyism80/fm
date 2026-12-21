@@ -176,11 +176,21 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	L.SetGlobal("forecast", L.NewFunction(func(L *lua.LState) int {
 		cost := prices{hp: float64(L.CheckNumber(2)), mp: float64(L.CheckNumber(3)), death: float64(L.CheckNumber(4)),
 			hpDrink: float64(L.CheckNumber(5)), mpDrink: float64(L.CheckNumber(6))}
-		l := a.forecast(uint32(L.CheckInt(1)), cost)
+		l := a.forecast(uint32(L.CheckInt(1)), cost, L.OptInt(7, 0), L.OptInt(8, 0))
 		for _, v := range []float64{l.rate, l.pace, l.targets, l.hpUse, l.mpUse, l.ammo, l.income, l.safe} {
 			L.Push(lua.LNumber(v))
 		}
 		return 8
+	}))
+	L.SetGlobal("exp_until", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(a.expUntil(L.CheckInt(1))))
+		return 1
+	}))
+	L.SetGlobal("boost", L.NewFunction(func(L *lua.LState) int {
+		attack, lasts := a.boost(uint32(L.CheckInt(1)))
+		L.Push(lua.LNumber(attack))
+		L.Push(lua.LNumber(lasts.Seconds()))
+		return 2
 	}))
 	L.SetGlobal("ceiling", L.NewFunction(func(L *lua.LState) int {
 		id := uint32(L.CheckInt(1))
@@ -406,7 +416,7 @@ func itemTable(L *lua.LState, resources *wz.Resources, id uint32) lua.LValue {
 	t.RawSetString("price", lua.LNumber(model.GetPrice()))
 	t.RawSetString("capacity", lua.LNumber(model.GetCapacity()))
 	t.RawSetString("rechargeable", lua.LBool(model.GetTraits()&constant.ItemTraitRechargeable != 0))
-	for _, key := range []string{"hp", "mp", "hp_rate", "mp_rate", "move_to", "unit_price"} {
+	for _, key := range []string{"hp", "mp", "hp_rate", "mp_rate", "move_to", "unit_price", "attack"} {
 		t.RawSetString(key, lua.LNumber(0))
 	}
 	if c, ok := model.(*wz.Consume); ok {
@@ -416,6 +426,7 @@ func itemTable(L *lua.LState, resources *wz.Resources, id uint32) lua.LValue {
 		t.RawSetString("mp_rate", lua.LNumber(c.ActiveEffect.MPRate))
 		t.RawSetString("move_to", lua.LNumber(c.MoveTo))
 		t.RawSetString("unit_price", lua.LNumber(c.UnitPrice))
+		t.RawSetString("attack", lua.LNumber(c.ScrollIncPAD))
 	}
 	return t
 }
@@ -722,6 +733,7 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 		MesoTime:  num("meso_time"),
 		HPUse:     num("hp_use"),
 		DeathTime: num("death_time"),
+		Boost:     int(num("boost")),
 	}
 	if seconds := num("seconds"); seconds > 0 {
 		act.Till = now.Add(time.Duration(seconds * float64(time.Second)))
@@ -786,6 +798,7 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 		set(ammo, "of", float64(k.ammoOf))
 		ammo.RawSetString("recharges", lua.LBool(k.recharges))
 		set(ammo, "stack", float64(a.ammoStack()))
+		set(ammo, "attack", float64(a.ammoAttack()))
 		s.RawSetString("ammo", ammo)
 	}
 	s.RawSetString("soul_arrow", lua.LBool(a.soulArrow()))

@@ -599,7 +599,7 @@ func (e *huntExec) finalAttack(a *BotActor, f *finalSwing) status {
 }
 
 // attackOption is an attack the bot makes from a point: the skill and the mobs it hits, with the exp its hits there are
-// worth and the seconds it costs, its action and its MP at the price the brain puts on MP; hold is the seconds of its
+// worth and the seconds it costs, its action and its MP at its price (mpTime); hold is the seconds of its
 // action alone, which the character stands still for. left is the way it faces, and jump tells a strike made at the top
 // of a jump straight up from the point (strikeFrom).
 type attackOption struct {
@@ -661,7 +661,7 @@ func (o attackOption) saves(lap attackOption) float64 {
 
 // pick chooses the attack of skills the bot can use now that is worth most a second on the mobs it would hit, over the
 // casts of it that kill them all: the exp of their HP over the actions, each no sooner than the client lets the skill
-// go again, and the MP at the brain's price. A player strikes a crowd until it is dead, so what a move that gathers one
+// go again, and the MP at its price (mpTime). A player strikes a crowd until it is dead, so what a move that gathers one
 // is worth is told by those casts, not by the next swing alone (gather, docs/bot-brain.ko.md 17). A crowd attack on one
 // mob is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the order
 // of skills go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
@@ -669,7 +669,7 @@ func (o attackOption) saves(lap attackOption) float64 {
 // known only once the attack goes (swung): weighed with one rolled for each point, the point that rolled the longest
 // swing looked better than where the bot stood, and it walked on instead of striking. Weighing an attack by the kills
 // it brings, as the forecast weighs a crowd, cast Meteor less and earned no more (docs/bot-history.ko.md 2026-12-06).
-// A kill is worth its exp and its drops, at the price the brain puts on meso as on the MP spent: priced without its
+// A kill is worth its exp and its drops, at the price the brain puts on meso: priced without its
 // drops, a Bishop on a ground that loses meso healed for its MP and killed a third as much (2026-12-16). Each second
 // of an attack also costs the HP the ground's blows take meanwhile, at its price.
 func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills []uint32, faces []bool, air bool, hit map[uint32]bool, left purse) attackOption {
@@ -697,7 +697,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 		limit := a.mobCount(skill)
 		delay := a.meanDelay(skill, s)
 		hold := (strikeTime(skill, delay) + a.selfStun(skill)).Seconds()
-		price := e.act.MPTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
+		price := mpTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
 		best := &main
 		if sk := a.wz.Skills[skill]; sk != nil && sk.State() == wz.SkillStateCombo {
 			best = &finisher
@@ -1265,6 +1265,18 @@ func (a *BotActor) ammoStack() int {
 	return most
 }
 
+// ammoAttack is the attack of the best of what the weapon fires that the bot holds, spent or not, 0 while it holds none.
+func (a *BotActor) ammoAttack() int {
+	wt := a.stats().weaponType
+	best := 0
+	for _, item := range a.b.Items[constant.InventoryTypeConsume] {
+		if c, ok := a.wz.Items[item.ItemID].(*wz.Consume); ok && projectileFor(wt, item.ItemID) && !capsule(item.ItemID) {
+			best = max(best, int(c.ScrollIncPAD))
+		}
+	}
+	return best
+}
+
 // rechargeTo is the count a shop's recharge fills a slot of the kind to: the WZ capacity, or more once the bot has
 // seen it hold more.
 func (a *BotActor) rechargeTo(itemID uint32) int {
@@ -1593,7 +1605,7 @@ func (e *huntExec) stay(a *BotActor, s charStats, at types.Point[int16], mobs ar
 // prices are what the bot's losses cost it as it hunts by act: a death the way back, and the exp it takes at what the
 // ground promises a second, as the ledger books it (BotActor.earned).
 func (a *BotActor) prices(act *Action) prices {
-	p := prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}
+	p := prices{hp: act.HPTime, mp: mpTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}
 	if a.free() {
 		p.mp = 0
 	}

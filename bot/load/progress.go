@@ -1,6 +1,7 @@
 package load
 
 import (
+	"maps"
 	"time"
 
 	"github.com/boyism80/fm/maple/constant"
@@ -126,4 +127,61 @@ func (a *BotActor) nextSkill() (uint32, bool) {
 		plan.masters[id] = int(master)
 	}
 	return plan.next()
+}
+
+// expUntil is the exp of mobs the bot has to kill to reach the level, the world giving its rate of it.
+func (a *BotActor) expUntil(level int) float64 {
+	need := -float64(a.b.EXP)
+	for lv := int(a.b.Level); lv < min(level, len(a.wz.ExpTable)); lv++ {
+		need += float64(a.wz.ExpTable[lv])
+	}
+	return max(need, 0) / a.brain.world.rates.Exp
+}
+
+// matured is the character as it will be at the level, in the gear it wears: each level gives it 5 AP and 3 SP, put
+// where the bot will put them, and the HP and MP of its line (growth) and its growth skills.
+func (a *BotActor) matured(level int) *BotActor {
+	later, b := *a, *a.b
+	later.b, later.measured, later.ranked = &b, nil, nil
+	b.Skills = maps.Clone(b.Skills)
+	line := lineOf(int(b.Class))
+	for int(b.Level) < level {
+		b.Level++
+		for range 5 {
+			stat, _ := later.nextStat()
+			switch stat {
+			case constant.StatStr:
+				b.Str++
+			case constant.StatDex:
+				b.Dex++
+			case constant.StatInt:
+				b.Int++
+			case constant.StatLuk:
+				b.Luk++
+			}
+		}
+		for range 3 {
+			skill, ok := later.nextSkill()
+			if !ok {
+				break
+			}
+			b.Skills[skill]++
+		}
+		hp, mp := line.hp, line.mp+int(b.Int)/10
+		for id := range b.Skills {
+			d := later.skill(id)
+			if d == nil {
+				continue
+			}
+			switch traitOf(id).gives {
+			case giftHP:
+				hp += d.X
+			case giftMP:
+				mp += 2 * d.X
+			}
+		}
+		b.MaxHP, b.MaxMP = uint16(min(int(b.MaxHP)+hp, maxHPMP)), uint16(min(int(b.MaxMP)+mp, maxHPMP))
+		later.measured = nil
+	}
+	return &later
 }

@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,6 +27,10 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 	profiles := min(len(cfg.Load.Profiles), len(cfg.Sim.Tapes))
 	if profiles == 0 {
 		return fmt.Errorf("sim: no load profile with a tape")
+	}
+	// The world's NPCs run no scripts, so a shop that sells by words is none here.
+	for town, shops := range brain.world.shops {
+		brain.world.shops[town] = slices.DeleteFunc(shops, func(sh shop) bool { return sh.talk })
 	}
 	seeds := len(cfg.Sim.Seeds)
 	runs := make([]simRun, profiles*seeds)

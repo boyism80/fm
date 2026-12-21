@@ -180,6 +180,7 @@ func loadConsumes(path string) (*[]*Consume, error) {
 				case "incPAD":
 					model.ScrollIncPAD = int16(intField.Value)
 				case "reqLevel":
+					model.RequiredLevel = uint8(intField.Value)
 				case "tradeAvailable":
 				case "incPDD":
 					model.ScrollIncPDD = int16(intField.Value)

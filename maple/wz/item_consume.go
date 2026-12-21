@@ -13,6 +13,7 @@ type Consume struct {
 	*ItemCore
 	ConsumeType    constant.ConsumeType
 	UnitPrice      float64
+	RequiredLevel  uint8
 	ActiveEffect   ActiveEffect
 	BuffDuration   time.Duration
 	BuffValues     map[constant.BuffFlag]int32

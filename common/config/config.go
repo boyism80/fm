@@ -338,6 +338,8 @@ type BotRates struct {
 // the config's, the one ground its bots hunt when it pins one, items by id:count, and skills by id:level. Invincible
 // has the server take no HP of its bots when hit (the admin command 무적), and Carry gives its bots items by id:count on
 // top of what they start with, as the Power Elixirs a player recorded so carries, so a run compares with the recording.
+// Wealth is how much its bots spend on their gear, from 0 to 1: 0 wears only what costs nothing, 0.5 spends what
+// hunting to their level earns, and 1 wears the best of anything the world gives.
 type BotProfile struct {
 	Count      int      `yaml:"count"`
 	Crew       string   `yaml:"crew"`
@@ -351,6 +353,7 @@ type BotProfile struct {
 	Skills     []string `yaml:"skills"`
 	Invincible bool     `yaml:"invincible"`
 	Carry      []string `yaml:"carry"`
+	Wealth     float64  `yaml:"wealth"`
 }
 
 func LoadBot(path string) (*Bot, error) {

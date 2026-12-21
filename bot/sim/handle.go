@@ -264,6 +264,23 @@ func (w *World) useItem(p *request.UseItem) {
 		return
 	}
 	w.useUp(constant.InventoryTypeConsume, int16(p.Slot), 1)
+	// A potion that buffs puts its stats on the character for its time, under the item's id negated, as the server does.
+	if len(model.BuffValues) > 0 && model.BuffDuration > 0 {
+		entries := make([]dto.BuffEntry, 0, len(model.BuffValues))
+		flags := make([]constant.BuffFlag, 0, len(model.BuffValues))
+		for flag, value := range model.BuffValues {
+			entries = append(entries, dto.BuffEntry{Buff: flag, Value: value})
+			flags = append(flags, flag)
+		}
+		w.send(&response.UpdateSelfBuff{BuffID: -int32(p.ItemID), Duration: model.BuffDuration, Buffs: entries})
+		w.casts[p.ItemID]++
+		n := w.casts[p.ItemID]
+		w.At(w.now.Add(model.BuffDuration), func() {
+			if w.casts[p.ItemID] == n {
+				w.send(&response.CancelSelfBuff{Buffs: flags})
+			}
+		})
+	}
 	effect := model.ActiveEffect
 	hp := int32(w.me.HP) + int32(effect.HP) + int32(w.me.MaxHP)*int32(effect.HPRate)/100
 	mp := int32(w.me.MP) + int32(effect.MP) + int32(w.me.MaxMP)*int32(effect.MPRate)/100

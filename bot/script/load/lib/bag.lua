@@ -49,7 +49,9 @@ function bag.band(s, stat, danger)
         end
         danger = danger or s.danger
     end
-    local line = (danger or 0) / math.max(max, 1) + DANGER_ROOM
+    -- A blow that takes more than all it has leaves it at full: over that, no drink would end (a Night Lord 150 drank at
+    -- full HP in town and never left it, docs/bot-history.ko.md 2026-12-20).
+    local line = math.min((danger or 0) / math.max(max, 1) + DANGER_ROOM, 1)
     if line > band.low then
         band.low = line
         band.high = math.max(band.high, math.min(1, line + 0.2))

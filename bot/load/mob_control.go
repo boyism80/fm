@@ -549,18 +549,18 @@ func (r arrival) finds(oid uint32, mob dto.Mob, at types.Point[int16]) types.Poi
 	return mob.Position
 }
 
-// assailant is a provoked mob free to act as a search starts, the attacks it has the MP for, and what its blow takes.
+// assailant is a provoked mob free to act as a search starts, the attacks it has the MP for, and what each takes.
 type assailant struct {
 	pursuer
 	attacks []*wz.MobAttack
-	harm    harm
+	hurts   []hurt
 }
 
 // fire is how often the provoked mobs free to act strike now, for a whole search: one the bot controls as it chases the
 // bot and has the MP for (act), another as its controller's client attacks with it. A mob strikes the character at
 // at, after ms, from where it walked meanwhile toward at along its floor (closing), till the character gets there and
 // stands there, whichever way it faces as it turns to the one it chases. It strikes again each time the motion of an
-// attack that reaches the character ends, of those it picks from at random (act), and takes what its blow does (harms).
+// attack that reaches the character ends, of those it picks from at random (act), and takes what that attack does (hurt).
 func (mc *mobControl) fire() bot.Fire {
 	var assailants []assailant
 	harms := mc.a.stats().harms(mc.a)
@@ -581,10 +581,11 @@ func (mc *mobControl) fire() bot.Fire {
 		} else if !mc.provoked[oid] {
 			continue
 		}
-		t := assailant{pursuer: mc.pursuer(oid, mob), harm: harms(model)}
+		t := assailant{pursuer: mc.pursuer(oid, mob)}
+		harm := harms(model)
 		for i := range model.Attacks {
 			if model.Attacks[i].MpCon <= mp {
-				t.attacks = append(t.attacks, &model.Attacks[i])
+				t.attacks, t.hurts = append(t.attacks, &model.Attacks[i]), append(t.hurts, harm.attacks[i])
 			}
 		}
 		if len(t.attacks) == 0 {
@@ -598,17 +599,18 @@ func (mc *mobControl) fire() bot.Fire {
 		for _, t := range assailants {
 			pos := t.closing(at, walk)
 			picks, motion, lead := 0, 0, 0
-			for _, attack := range t.attacks {
+			hp, mp := 0.0, 0.0
+			for i, attack := range t.attacks {
 				if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
 					picks, motion, lead = picks+1, motion+max(attack.Duration, mobMotion), lead+attack.AttackAfter
+					hp, mp = hp+t.hurts[i].hp, mp+t.hurts[i].mp
 				}
 			}
 			if picks > 0 {
-				rate := float64(picks) / float64(motion)
-				shots.Rate += rate
+				shots.Rate += float64(picks) / float64(motion)
 				shots.Aloft += float64(lead) / float64(motion)
-				shots.HP += rate * t.harm.hp
-				shots.MP += rate * t.harm.mp
+				shots.HP += hp / float64(motion)
+				shots.MP += mp / float64(motion)
 			}
 		}
 		return shots

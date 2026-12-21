@@ -21,18 +21,49 @@ local function trade_key(act)
     return act.kind .. ":" .. (act.npc or 0) .. ":" .. (act.item or 0)
 end
 
+-- The cheapest set of stars or bullets among `items` (id -> price) that the bot would throw, or nil: one as strong as
+-- the best it holds. The client throws from the first slot that holds enough, so a weaker set goes out in place of a
+-- better one behind it: a Night Lord with 2000 Ilbis at hand threw the plain stars it bought beside them
+-- (docs/bot-history.ko.md 2026-12-21).
+local function set_among(s, items)
+    local best = nil
+    for id, price in pairs(items) do
+        if bag.fires(s, id) and price > 0 and item(id).attack >= s.ammo.attack
+            and (best == nil or price < items[best] or price == items[best] and id < best) then
+            best = id
+        end
+    end
+    return best
+end
+
+-- Whether a shop of town sells the bot more of what it fires: else it takes out only what its slots recharge to.
+local function sells_ammo(s, town)
+    if s.ammo == nil then
+        return false
+    elseif not s.ammo.recharges then
+        return true
+    end
+    for _, sh in ipairs(shops(town)) do
+        if set_among(s, sh.items) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
 -- The seconds of hunting at `needs` whose potions and projectiles the use tab holds together, one slot kept for what
--- the bot picks up: the slots they take now and the free ones, over the slots a second of each takes. A Night Lord that
+-- the bot picks up: the slots they take now and the free ones, over the slots a second of each takes. Projectiles the
+-- town sells no more of (sells_ammo) take the slots they have, however long the trip. A Night Lord that
 -- took out the stars of a trip as long as its money lasted filled the tab with 22 stacks, could buy no MP potion and
 -- went back and forth to town (docs/bot-history.ko.md 2026-12-16).
-local function fits(s, needs, map)
+local function fits(s, needs, map, town)
     local free, per = s.free_use - 1, 0
     for _, n in pairs(needs) do
         local capacity = math.max(item(n.pot.id).capacity, 1)
         free = free + math.ceil(bag.count(s, n.pot.id) / capacity)
         per = per + n.rate / n.pot.gain / capacity
     end
-    if s.ammo ~= nil and s.ammo.stack > 0 then
+    if s.ammo ~= nil and s.ammo.stack > 0 and sells_ammo(s, town) then
         free = free + math.ceil(s.projectiles / s.ammo.stack)
         per = per + (memory.use_rate(map, "projectiles") or 0) / s.ammo.stack
     end
@@ -98,7 +129,7 @@ local function shopping(s, town)
     -- each in the potion the ground buys (travel.needs), of which only the potions the hunt drinks count (bag.stock).
     local g = hunt.ground
     local there, needs = travel.there(s, g), travel.needs(s, g, town)
-    local seconds = math.min(bag.lasts(there, needs), bag.FULL, fits(s, needs, g.map))
+    local seconds = math.min(bag.lasts(there, needs), bag.FULL, fits(s, needs, g.map, town))
     short = short or seconds < bag.STOCK
     -- What a shop sells only so many of a day goes first (bag.rations), here or in the town the bot goes to for it next
     -- (travel.ration), and the potion makes up the rest: bought first, the potion took the meso the trip was for.
@@ -136,6 +167,14 @@ local function shopping(s, town)
             end
         end
     end
+    -- The attack potion the ground is hunted with (grounds.lua keep_boost): one for each span of its buff in the trip.
+    local b = g.boost
+    if b ~= nil and sold[b.id] ~= nil then
+        local count = math.ceil(seconds / b.seconds) - bag.count(s, b.id)
+        log(string.format("boost potion %d adds %d attack for %ds at %d meso: buys %d", b.id, b.attack, b.seconds,
+            sold[b.id].price, count))
+        want(b.id, count, sold[b.id].price)
+    end
     return wants, sold, short, surplus, shots
 end
 
@@ -166,7 +205,7 @@ local function plan_errands(s, errand)
     end
     if s.ammo ~= nil and s.ammo.recharges and s.projectiles < shots then
         -- A shop recharges the stars or bullets it lists, and only slots short of full; with no slot to recharge, a
-        -- shop that prices one sells a new set of it. The nearest shop that does what the bot needs is used.
+        -- shop sells a new set as good as the bot's best (set_among). The nearest shop that does what it needs is used.
         local near, near_steps, near_act = nil, nil, nil
         for _, sh in ipairs(shops(town)) do
             local act = { kind = "buy", npc = sh.npc }
@@ -175,11 +214,7 @@ local function plan_errands(s, errand)
                 can = can or sh.items[id] ~= nil
             end
             if next(s.recharges) == nil then
-                for id, price in pairs(sh.items) do
-                    if bag.fires(s, id) and price > 0 and (act.item == nil or price < sh.items[act.item]) then
-                        act.item, act.count = id, 1
-                    end
-                end
+                act.item, act.count = set_among(s, sh.items), 1
                 can = act.item ~= nil
             end
             local _, steps = route(s.map, sh.map)

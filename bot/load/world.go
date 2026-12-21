@@ -1,6 +1,7 @@
 package load
 
 import (
+	"bytes"
 	"cmp"
 	"maps"
 	"math"
@@ -99,6 +100,9 @@ var (
 // fareRow is a row of a taxi script's routes: { map, fare, beginner fare }.
 var fareRow = regexp.MustCompile(`\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}`)
 
+// gearID is an equipment or scroll id a script names.
+var gearID = regexp.MustCompile(`\b(?:1\d{6}|204\d{4})\b`)
+
 // questItem is a row of the startup script: an item that drops only for a character on its quest.
 var questItem = regexp.MustCompile(`register_quest_item\((\d+),\s*(\d+)\)`)
 
@@ -138,9 +142,14 @@ type World struct {
 	gates    map[uint32][]gate
 	// bars are the levels the gates ask, lowest first: a bot passes the gates of the first `opened` of them.
 	bars []int
-	// obtainable is what a player comes by in the world: what its shops sell and its mobs drop.
-	obtainable map[uint32]bool
-	rates      config.BotRates
+	// rewards is what its quests give, the most of each one quest gives. traded is what a player comes by at a cost the
+	// bot may not read: what a shop off its towns sells and its scripts hand over in an exchange. The shops of its
+	// towns sell at prices.
+	rewards map[uint32]int
+	traded  map[uint32]bool
+	// barters is what the scripts of its NPCs, quests and items ask for each item they hand over (readBarters).
+	barters map[uint32][]barter
+	rates   config.BotRates
 
 	mu        sync.Mutex
 	routes    map[routeKey]routeStep
@@ -308,19 +317,58 @@ func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *W
 		quest, _ := strconv.Atoi(row[2])
 		resources.QuestItems[uint32(item)] = uint32(quest)
 	}
-	w.obtainable = make(map[uint32]bool)
+	w.rewards, w.traded = make(map[uint32]int), make(map[uint32]bool)
 	for _, sh := range resources.Shops {
 		for _, it := range sh.Items {
-			w.obtainable[it.ItemID] = true
+			w.traded[it.ItemID] = true
 		}
 	}
-	for _, m := range resources.Maps {
-		for _, sp := range m.MobSpawns {
-			for _, d := range resources.MobDrops[sp.ID] {
-				if resources.DropQuest(d) == 0 {
-					w.obtainable[d.Item] = true
-				}
+	// A quest gives its reward to whoever the server lets start it: in its dates, at a level a character reaches, from
+	// an NPC that stands in a map.
+	now := time.Now()
+	for _, q := range resources.Quests {
+		r := q.Start.Requirements
+		if q.Meta.Blocked || !r.Start.IsZero() && now.Before(r.Start) || !r.End.IsZero() && !now.Before(r.End) || r.LevelMin >= len(resources.ExpTable) {
+			continue
+		}
+		if _, ok := w.npcs[r.NPC]; r.NPC != 0 && !ok {
+			continue
+		}
+		for _, it := range slices.Concat(q.Start.Actions.Item, q.Complete.Actions.Item) {
+			if it.Count > 0 && it.Prop.RandomWeight() == 0 {
+				w.rewards[it.ItemID] = max(w.rewards[it.ItemID], it.Count)
 			}
+		}
+	}
+	// What a script hands over in an exchange: an NPC's that stands in a map, a quest's, and an item's that opens into
+	// others (the incubator), save a script only staff run. The scripts name their items in tables the exchange draws
+	// from, so every equipment and scroll a giving script names counts.
+	givers, _ := filepath.Glob(filepath.Join(scripts, "npc", "*.lua"))
+	for i := len(givers) - 1; i >= 0; i-- {
+		npc, _ := strconv.Atoi(strings.TrimSuffix(filepath.Base(givers[i]), ".lua"))
+		if _, ok := w.npcs[uint32(npc)]; !ok {
+			givers = slices.Delete(givers, i, i+1)
+		}
+	}
+	for _, dir := range []string{"quest", "item"} {
+		files, _ := filepath.Glob(filepath.Join(scripts, dir, "*.lua"))
+		givers = append(givers, files...)
+	}
+	// What a run of the script reads of its exchanges is priced (barters); all it names is traded, what no run reaches
+	// (by a question it cannot answer or a draw of chance) and what is asked of no source the bot prices with it.
+	w.barters = make(map[uint32][]barter)
+	for _, file := range givers {
+		data, err := os.ReadFile(file)
+		if err != nil || !bytes.Contains(data, []byte("exchange(")) || bytes.Contains(data, []byte("me:role()")) {
+			continue
+		}
+		read := readBarters(file)
+		for id, list := range read {
+			w.barters[id] = append(w.barters[id], list...)
+		}
+		for _, id := range gearID.FindAll(data, -1) {
+			n, _ := strconv.Atoi(string(id))
+			w.traded[uint32(n)] = true
 		}
 	}
 	for _, m := range resources.Maps {

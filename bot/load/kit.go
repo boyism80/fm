@@ -13,12 +13,12 @@ import (
 // kitDrinks is how many drinks (bag.drinks) of HP and MP potions a kit starts with, the supply the brain carries out.
 const kitDrinks = 40
 
-// armorCategories are the armor a kit wears, by item category: cap, earrings, top, overall, pants, shoes, gloves and
-// cape. A kit wears an overall in place of top and pants when it is the newer gear.
-var armorCategories = []uint32{100, 103, 104, 105, 106, 107, 108, 110}
+// armorCategories are the armor a kit wears, by item category: cap, face and eye accessories, earrings, top, overall,
+// pants, shoes, gloves, shield, cape, rings, pendant, belt and medal.
+var armorCategories = []uint32{100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114}
 
-// outfit fills what the profile leaves out as a player of its class and level would carry: the newest weapon and armor
-// it can wear, each with the upgrade slots worth of the scroll that adds most for its class, the skills its SP buys,
+// outfit fills what the profile leaves out as a player of its class and level would carry: the weapon and armor its
+// wealth buys, each with its upgrade slots worth of a scroll (gear), the skills its SP buys,
 // the items those skills use, potions, return scrolls and what its weapon shoots. A profile that names items or
 // skills keeps them.
 func (a *BotActor) outfit() {
@@ -39,12 +39,13 @@ func (a *BotActor) outfit() {
 		}
 		counts[id] += n
 	}
-	gear := a.gear()
-	for _, eq := range gear {
-		add(eq.GetID(), 1)
+	costs, budget := a.costs(), a.budget()
+	gear, spent := a.gear(costs, budget)
+	for _, f := range gear {
+		add(f.eq.GetID(), 1)
 	}
-	for _, eq := range gear {
-		add(a.bestScroll(eq), int(eq.GetEnhanceChance()))
+	for _, f := range gear {
+		add(f.scroll.id, int(f.eq.GetEnhanceChance()))
 	}
 	for _, entry := range a.profile.Skills {
 		var id uint32
@@ -85,10 +86,10 @@ func (a *BotActor) outfit() {
 	}
 	// Stars and bullets recharge only up to their capacity, each in a slot of its own: the kit fills slots of them, as
 	// many as the bot carries out to the field.
-	if model := a.wz.Items[weapon.plain]; model != nil && weapon.recharges {
-		full := int(model.GetCapacity())
+	if thrown := a.thrown(weapon, costs, budget-spent); thrown != nil {
+		full := int(thrown.GetCapacity())
 		for range (kitAmmo + full - 1) / full {
-			a.profile.Items = append(a.profile.Items, fmt.Sprintf("%d:%d", weapon.plain, full))
+			a.profile.Items = append(a.profile.Items, fmt.Sprintf("%d:%d", thrown.ID, full))
 		}
 	}
 }
@@ -108,15 +109,15 @@ func (a *BotActor) kitWeight(ab wz.AbilityStats) float64 {
 		float64(ab.PDD)*0.05 + float64(ab.MDD)*0.03 + float64(ab.MaxHP)*0.02 + float64(ab.Speed)*0.2 + float64(ab.Jump)*0.1
 }
 
-// wearable reports whether the kit's character comes by the item in the world and can wear it: its class and gender,
-// its level, and stats it can reach with the points it does not put on its main stat.
+// wearable reports whether the kit's character can wear the item: its class and gender, its level and fame, and stats
+// it can reach with the points it does not put on its main stat.
 func (a *BotActor) wearable(eq wz.Equipment) bool {
-	if !a.brain.world.obtainable[eq.GetID()] || eq.GetTraits()&(constant.ItemTraitCash|constant.ItemTraitQuest|constant.ItemTraitPartyQuest) != 0 {
+	if eq.GetTraits()&(constant.ItemTraitCash|constant.ItemTraitQuest|constant.ItemTraitPartyQuest) != 0 {
 		return false
 	}
 	req := eq.GetRequired()
 	level := int(a.profile.Level)
-	if int(req.Level) > level {
+	if int(req.Level) > level || int32(req.Popularity) > a.b.Population {
 		return false
 	}
 	line := lineOf(int(a.profile.Class))
@@ -134,79 +135,291 @@ func (a *BotActor) wearable(eq wz.Equipment) bool {
 			return false
 		}
 	}
-	return need[line.second] <= 4+level+level/2 && need[line.main]+max(need[line.second], 4+level)+8 <= points
+	return need[line.main]+max(need[line.second], 4)+8 <= points
 }
 
-// newer reports whether equipment p is gear to wear over q: the higher required level, then what it adds for the
-// class.
-func (a *BotActor) newer(p, q wz.Equipment) bool {
-	if p.GetRequired().Level != q.GetRequired().Level {
-		return p.GetRequired().Level > q.GetRequired().Level
+// costs is what the kit's character pays for each item it comes by in the world: nothing for a quest's reward, a
+// shop's price, for a drop the meso its mob gives over the kills that drop it once, the least of its mobs, and for an
+// exchange of a script the meso and the cost of the items it asks, over the count it hands over. An item it asks no
+// more of than a quest gives costs nothing; more of it is paid for as bought. An exchange asks
+// for items that are themselves exchanged, so the exchanges are priced until no cost falls, once for each exchanged
+// item at most: a cost that still falls after that runs round a loop of exchanges that hands over more than it takes.
+// What it comes by only at a cost the bot does not read it buys at full wealth alone.
+func (a *BotActor) costs() map[uint32]float64 {
+	w := a.brain.world
+	costs := make(map[uint32]float64)
+	take := func(id uint32, cost float64) {
+		if old, ok := costs[id]; !ok || cost < old {
+			costs[id] = cost
+		}
 	}
-	if x, y := a.kitWeight(p.GetAbility()), a.kitWeight(q.GetAbility()); x != y {
-		return x > y
+	for id, price := range w.prices {
+		take(id, float64(price))
 	}
-	return p.GetID() < q.GetID()
+	seen := make(map[uint32]bool)
+	for _, m := range a.wz.Maps {
+		for _, sp := range m.MobSpawns {
+			if seen[sp.ID] {
+				continue
+			}
+			seen[sp.ID] = true
+			kill := a.mobDrops(sp.ID)
+			for _, d := range a.wz.MobDrops[sp.ID] {
+				if d.Item == 0 || d.Prob <= 0 || a.wz.DropQuest(d) != 0 {
+					continue
+				}
+				take(d.Item, kill/min(float64(d.Prob)*w.rates.Drop, 1))
+			}
+		}
+	}
+	for pass, fell := 0, true; fell && pass <= len(w.barters); pass++ {
+		fell = false
+		for id, list := range w.barters {
+			for _, b := range list {
+				cost, priced := float64(b.meso), b.count > 0
+				for item, n := range b.items {
+					if n <= w.rewards[item] {
+						continue
+					}
+					c, ok := costs[item]
+					priced = priced && ok
+					cost += c * float64(n)
+				}
+				if old, ok := costs[id]; priced && (!ok || cost/float64(b.count) < old) {
+					costs[id], fell = cost/float64(b.count), true
+				}
+			}
+		}
+	}
+	for id := range w.rewards {
+		take(id, 0)
+	}
+	if a.profile.Wealth >= 1 {
+		for id := range w.traded {
+			take(id, 0)
+		}
+	}
+	return costs
 }
 
-// gear is the newest weapon and armor the kit's character can wear, one item each part.
-func (a *BotActor) gear() []wz.Equipment {
+// budget is the meso the kit's character spends on its gear: wealth 0.5 spends what hunting to its level earns at the
+// server's rates (huntIncome), less wealth less and more more, and wealth 1 has no bound.
+func (a *BotActor) budget() float64 {
+	x := a.profile.Wealth
+	if x >= 1 {
+		return math.Inf(1)
+	}
+	return a.huntIncome() * max(x, 0) / (1 - x)
+}
+
+// huntIncome is the meso a player earns hunting to the kit's level: at each level, the exp it takes times what the
+// mobs of the ten levels below it drop for each point of exp on average.
+func (a *BotActor) huntIncome() float64 {
+	ratios := make(map[int][]float64)
+	seen := make(map[uint32]bool)
+	for _, m := range a.wz.Maps {
+		for _, sp := range m.MobSpawns {
+			mob := a.wz.Monsters[sp.ID]
+			if seen[sp.ID] || mob == nil || mob.Boss || mob.EXP <= 0 || len(a.wz.MobDrops[sp.ID]) == 0 {
+				continue
+			}
+			seen[sp.ID] = true
+			ratios[int(mob.Level)] = append(ratios[int(mob.Level)], a.mobDrops(sp.ID)/float64(mob.EXP))
+		}
+	}
+	earned := 0.0
+	for level := 1; level < int(a.profile.Level) && level < len(a.wz.ExpTable); level++ {
+		sum, n := 0.0, 0
+		for l := level - 10; l <= level; l++ {
+			for _, r := range ratios[l] {
+				sum += r
+				n++
+			}
+		}
+		if n > 0 {
+			earned += float64(a.wz.ExpTable[level]) * sum / float64(n)
+		}
+	}
+	return earned
+}
+
+// fitting is a piece of gear for a part, with the scroll its upgrade slots take, what the two add for the class and
+// what they cost.
+type fitting struct {
+	part   constant.EquipmentPartsType
+	eq     wz.Equipment
+	scroll scrollPick
+	worth  float64
+	cost   float64
+}
+
+// layouts are the ways the parts go together, as the server lets them: an overall in place of top and pants, a shield
+// beside a one-handed weapon only.
+var layouts = []func(f fitting) bool{
+	func(f fitting) bool { return layoutBody(f, true) && layoutHands(f, true) },
+	func(f fitting) bool { return layoutBody(f, true) && layoutHands(f, false) },
+	func(f fitting) bool { return layoutBody(f, false) && layoutHands(f, true) },
+	func(f fitting) bool { return layoutBody(f, false) && layoutHands(f, false) },
+}
+
+func layoutBody(f fitting, overall bool) bool {
+	switch {
+	case f.part == constant.EquipmentPartsPants:
+		return !overall
+	case f.part == constant.EquipmentPartsTop:
+		return (f.eq.GetEquipmentType() == constant.EquipmentTypeLongcoat) == overall
+	}
+	return true
+}
+
+func layoutHands(f fitting, shield bool) bool {
+	switch f.part {
+	case constant.EquipmentPartsShield:
+		return shield
+	case constant.EquipmentPartsWeapon:
+		weapon, ok := f.eq.(*wz.Weapon)
+		return ok && weapon.TwoHanded != shield
+	}
+	return true
+}
+
+// gear is the weapon and armor the kit's character wears, one item each part: the most they add for the class within
+// its budget, of the layouts the one that adds most. It starts from what costs nothing and buys the raise that adds
+// most for its meso while the budget lasts.
+func (a *BotActor) gear(costs map[uint32]float64, budget float64) ([]fitting, float64) {
 	weapons := lineOf(int(a.profile.Class)).weapons
-	best := make(map[uint32]wz.Equipment)
+	scrolls := a.scrolls(costs)
+	var options []fitting
 	for id, model := range a.wz.Items {
 		eq, ok := model.(wz.Equipment)
 		if !ok || !a.wearable(eq) {
 			continue
 		}
-		category := id / 10000
-		key := category
-		switch {
-		case slices.Contains(armorCategories, category):
-		case category >= 130 && category < 150 && slices.Contains(weapons, int(category-100)):
-			key = 130
-		default:
+		cost, ok := costs[id]
+		if !ok {
 			continue
 		}
-		if old, ok := best[key]; !ok || a.newer(eq, old) {
-			best[key] = eq
+		category := id / 10000
+		if !slices.Contains(armorCategories, category) && !(category >= 130 && category < 150 && slices.Contains(weapons, int(category-100))) {
+			continue
+		}
+		base := a.kitWeight(eq.GetAbility())
+		for _, part := range eq.GetParts() {
+			options = append(options, fitting{part: part, eq: eq, worth: base, cost: cost})
+			for _, sc := range scrolls[category%100] {
+				n := float64(eq.GetEnhanceChance())
+				if n > 0 {
+					options = append(options, fitting{part: part, eq: eq, scroll: sc, worth: base + n*sc.worth, cost: cost + n*sc.cost})
+				}
+			}
 		}
 	}
-	if overall, ok := best[105]; ok {
-		top, pants := best[104], best[106]
-		if (top == nil || overall.GetRequired().Level >= top.GetRequired().Level) && (pants == nil || overall.GetRequired().Level >= pants.GetRequired().Level) {
-			delete(best, 104)
-			delete(best, 106)
-		} else {
-			delete(best, 105)
+	best, bestWorth := []fitting(nil), -1.0
+	for _, fits := range layouts {
+		picked, worth := a.buy(slices.DeleteFunc(slices.Clone(options), func(f fitting) bool { return !fits(f) }), budget)
+		if worth > bestWorth {
+			best, bestWorth = picked, worth
 		}
 	}
-	keys := make([]uint32, 0, len(best))
-	for key := range best {
-		keys = append(keys, key)
+	spent := 0.0
+	for _, f := range best {
+		spent += f.cost
 	}
-	slices.Sort(keys)
-	gear := make([]wz.Equipment, 0, len(keys))
-	for _, key := range keys {
-		gear = append(gear, best[key])
-	}
-	return gear
+	return best, spent
 }
 
-// bestScroll is the scroll for the equipment that adds most for the class on average: what a success adds times its
-// odds, of the scrolls a player comes by that never destroy the item.
-func (a *BotActor) bestScroll(eq wz.Equipment) uint32 {
-	if eq.GetEnhanceChance() == 0 {
-		return 0
+// thrown is the star or bullet the kit's character throws, of those that recharge at a shop: the one with the most
+// attack its level allows and the meso left after its gear buys, nil for a weapon that throws none of them. A shop
+// recharges any of them, so it is bought once. The plain one the kit gives as it gives the weapon is the least.
+func (a *BotActor) thrown(weapon *weaponKind, costs map[uint32]float64, left float64) *wz.Consume {
+	best, ok := a.wz.Items[weapon.plain].(*wz.Consume)
+	if !weapon.recharges || !ok {
+		return nil
 	}
-	category := eq.GetID() / 10000 % 100
-	var best uint32
-	var bestWorth float64
+	for id, cost := range costs {
+		c, ok := a.wz.Items[id].(*wz.Consume)
+		if !ok || !weapon.fires(id) || capsule(id) || c.GetTraits()&constant.ItemTraitRechargeable == 0 ||
+			int(c.RequiredLevel) > int(a.profile.Level) || cost > left {
+			continue
+		}
+		if best == nil || c.ScrollIncPAD > best.ScrollIncPAD || c.ScrollIncPAD == best.ScrollIncPAD && costs[id] < costs[best.ID] {
+			best = c
+		}
+	}
+	return best
+}
+
+// buy picks a fitting for each part within the budget, no item in two parts: the best of what costs nothing, then the
+// raise with the most worth for its meso, one at a time, while one fits the budget.
+func (a *BotActor) buy(options []fitting, budget float64) ([]fitting, float64) {
+	chosen := make(map[constant.EquipmentPartsType]fitting)
+	elsewhere := func(f fitting) bool {
+		for part, c := range chosen {
+			if part != f.part && c.eq.GetID() == f.eq.GetID() {
+				return true
+			}
+		}
+		return false
+	}
+	spent := 0.0
+	for {
+		var pick fitting
+		bestRatio, bestGain := 0.0, 0.0
+		for _, f := range options {
+			old, had := chosen[f.part]
+			gain, paid := f.worth, f.cost
+			if had {
+				gain, paid = f.worth-old.worth, f.cost-old.cost
+			}
+			if gain <= 0 || spent+paid > budget || elsewhere(f) {
+				continue
+			}
+			ratio := math.Inf(1)
+			if paid > 0 {
+				ratio = gain / paid
+			}
+			if ratio > bestRatio || ratio == bestRatio && (gain > bestGain || gain == bestGain && f.eq.GetID() < pick.eq.GetID()) {
+				pick, bestRatio, bestGain = f, ratio, gain
+			}
+		}
+		if bestRatio == 0 {
+			break
+		}
+		spent += pick.cost - chosen[pick.part].cost
+		chosen[pick.part] = pick
+	}
+	parts := slices.Sorted(maps.Keys(chosen))
+	gear := make([]fitting, 0, len(chosen))
+	worth := 0.0
+	for _, part := range parts {
+		gear = append(gear, chosen[part])
+		worth += chosen[part].worth
+	}
+	return gear, worth
+}
+
+// scrollPick is a scroll, what it adds for the class on average and what a player pays for it.
+type scrollPick struct {
+	id    uint32
+	worth float64
+	cost  float64
+}
+
+// scrolls are the scrolls for each kind of equipment (its id / 10000 % 100) that add for the class, with what each adds
+// on average (what a success adds times its odds) and what it costs (costs), of the scrolls that never destroy the
+// item.
+func (a *BotActor) scrolls(costs map[uint32]float64) map[uint32][]scrollPick {
+	picks := make(map[uint32][]scrollPick)
 	for id, model := range a.wz.Items {
 		sc, ok := model.(*wz.Consume)
-		if !ok || id/10000 != 204 || id/100%100 != category || !a.brain.world.obtainable[id] || sc.GetTraits()&constant.ItemTraitCash != 0 {
+		if !ok || id/10000 != 204 || sc.GetTraits()&constant.ItemTraitCash != 0 {
 			continue
 		}
 		if sc.ScrollSuccess <= 0 || sc.ScrollCursed > 0 || sc.ScrollRecover > 0 || sc.ScrollRandStat > 0 || sc.ScrollFlag != 0 || sc.ScrollReqRUC > 0 || len(sc.ScrollReqs) > 0 {
+			continue
+		}
+		cost, ok := costs[id]
+		if !ok {
 			continue
 		}
 		gain := wz.AbilityStats{
@@ -215,12 +428,11 @@ func (a *BotActor) bestScroll(eq wz.Equipment) uint32 {
 			ACC: uint16(max(sc.ScrollIncACC, 0)), Avoid: uint16(max(sc.ScrollIncAvoid, 0)), Speed: uint16(max(sc.ScrollIncSpeed, 0)), Jump: uint16(max(sc.ScrollIncJump, 0)),
 			MaxHP: uint16(max(sc.ScrollIncMaxHP, 0)), MaxMP: uint16(max(sc.ScrollIncMaxMP, 0)),
 		}
-		worth := a.kitWeight(gain) * float64(sc.ScrollSuccess) / 100
-		if worth > bestWorth || worth == bestWorth && id < best {
-			best, bestWorth = id, worth
+		if worth := a.kitWeight(gain) * float64(sc.ScrollSuccess) / 100; worth > 0 {
+			picks[id/100%100] = append(picks[id/100%100], scrollPick{id: id, worth: worth, cost: cost})
 		}
 	}
-	return best
+	return picks
 }
 
 // kitPotion is the shop potion of the stat that gives back the most of what is missing at the drink line, the

@@ -42,8 +42,8 @@ type Action struct {
 	Item   uint32
 	Count  int
 	Skill  uint32
-	// MPTime and HPTime are the seconds of hunting one MP and one HP cost the bot, the prices the brain puts on what its
-	// spells spend and what the mobs' blows take.
+	// MPTime and HPTime are the seconds of hunting one MP and one HP cost the bot, the prices the brain puts on the
+	// potions a ground takes. The hunt picks its attacks at its own price of MP (mpTime).
 	MPTime float64
 	HPTime float64
 	// HPGain and MPGain are what a drink of the potions the brain priced HP and MP by gives back.
@@ -57,7 +57,9 @@ type Action struct {
 	HPUse float64
 	// DeathTime is the seconds from a death on the ground back to it.
 	DeathTime float64
-	Until     map[string]float64
+	// Boost is the attack the potion the bot keeps up on the ground adds (BotActor.boost).
+	Boost int
+	Until map[string]float64
 	// Surplus is how many of each potion a sale sells besides the loot.
 	Surplus map[uint32]int
 	Order   int

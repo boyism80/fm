@@ -82,11 +82,11 @@ local function at(s, map)
     return nil
 end
 
--- The grounds a bot that chooses weighs: every ground up to ABOVE its level where its hunt did not fail lately, each with
--- the most it could give (Go's ceiling, at its yield).
-local function free(s)
+-- The grounds a bot that chooses weighs at a level: every ground up to ABOVE it where its hunt did not fail lately, each
+-- with the most it could give (Go's ceiling, at its yield), the most exp first.
+local function free(s, level)
     local list = {}
-    for _, g in ipairs(within(s, 1, s.level + ABOVE)) do
+    for _, g in ipairs(within(s, 1, level + ABOVE)) do
         if not blocked({ kind = "hunt", map = g.map }) then
             list[#list + 1] = g
         end
@@ -96,6 +96,7 @@ local function free(s)
         local yield = yielded(g.map)
         g.most = { exp = exp * yield, meso = meso * yield }
     end
+    table.sort(list, function(p, q) return p.most.exp > q.most.exp end)
     return list
 end
 
@@ -105,7 +106,7 @@ local function per_exp(rate)
 end
 
 -- What a second on ground g earns the bot before its yield, at what its potions cost it there (travel.drinks): the exp
--- (g.exp), the meso it picks up (g.picks) and the meso it spends on potions, stars, bullets and arrows (g.spend), with
+-- (g.exp), the meso it picks up (g.picks) and the meso it spends on potions, stars, bullets and arrows (g.cost), with
 -- the HP and MP it uses and how many mobs a crowd there holds. The potions are drunk at the line the ground's hardest
 -- blow sets, so the nearer that blow comes to all the bot's HP, the less a drink there fills and the more a point costs;
 -- a ground where the bot has no potion for HP or MP that lasts, of its town's or its own, earns nothing. Go plays the
@@ -120,10 +121,11 @@ end
 -- more, at most the lap's rate as if no such death came (safe), one that fills no more, no more than the lap's rate, as
 -- it spares none of those deaths, either less what it costs more a point over what the lap drinks of it. It buys the
 -- best the town sells (g.buys) and drinks the best of all first, one it carries enough of for the hunt there at the
--- rate its trips there spent, or before it knows one, at what the first weighing spends.
-local function forecast_ground(s, g)
+-- rate its trips there spent, or before it knows one, at what the first weighing spends. Told a level above the bot's, it
+-- weighs the ground as the bot will find it at that level, where it knows no spending of its own yet.
+local function forecast_ground(s, g, level)
     local there = travel.there(s, g)
-    g.exp, g.raw, g.picks, g.spend, g.targets, g.hp_use, g.mp_use = 0, 0, 0, 0, 0, 0, 0
+    g.exp, g.raw, g.picks, g.cost, g.targets, g.hp_use, g.mp_use = 0, 0, 0, 0, 0, 0, 0
     local way = travel.supply_way(s, g)
     g.death_time = travel.trip(s, g.town, g.map, g.town) or 0
     -- The first weighing tells how fast the hunt drinks: at the shop's potion that fills most, or where town sells none,
@@ -145,7 +147,7 @@ local function forecast_ground(s, g)
     local function weigh(hp, mp)
         local f = { hp = hp, mp = mp }
         f.rate, f.pace, f.targets, f.hp_use, f.mp_use, f.ammo, f.picks, f.safe =
-            forecast(g.map, hp.time, mp.time, g.death_time, hp.pot.gain, mp.pot.gain)
+            forecast(g.map, hp.time, mp.time, g.death_time, hp.pot.gain, mp.pot.gain, 0, level)
         return f
     end
     local best = weigh(firsts.hp, firsts.mp)
@@ -204,119 +206,204 @@ local function forecast_ground(s, g)
     if best.rate <= 0 then
         return
     end
-    local _, spend, known = yielded(g.map)
     local potions = best.hp_use * hp.per + best.mp_use * mp.per
+    g.hp_per, g.mp_per, g.pace, g.ammo = hp.per, mp.per, best.pace, best.ammo
     g.targets, g.picks, g.hp_use, g.mp_use = best.targets, best.picks, best.hp_use, best.mp_use
     g.raw = best.rate
     g.exp = 1 / (1 / best.rate - potions * memory.meso_time / best.pace)
-    g.spend = known * spend + (1 - known) * (potions + best.ammo)
+    g.cost = potions + best.ammo
 end
 
--- What ground g leaves the bot of exp and of meso a second at its yield, of what is left of it to the bot.
+-- The meso a second the bot spends on ground g: what the forecast says, and what it found there by as much as it knows
+-- of it.
+local function spent(g)
+    local _, spend, known = yielded(g.map)
+    return known * spend + (1 - known) * g.cost
+end
+
+-- The seconds of hunting a meso may be worth to the bot, least first: what it tries in turn for the least it affords
+-- (planned), four to each power of ten.
+local PRICES = {}
+for i = -24, -4 do
+    PRICES[#PRICES + 1] = 10 ^ (i / 4)
+end
+
+-- The prices of a meso the grounds are forecast at: the dearer a meso, the cheaper the potions the bot drinks and the
+-- less it lets itself be hit, at less exp.
+local WEIGHED = { 1e-4, 1e-3 }
+
+-- The bot looks ahead this many levels at a time, to the most a character has.
+local STEP, TOP = 5, 200
+
+-- What a second on a ground that earns exp and meso is worth at the price of a meso: the exp, less the time it takes to
+-- earn back the meso it loses. One it gains adds nothing, as it is no reason to stay on a ground of less exp.
+local function worth(exp, meso, price)
+    return exp / (1 + price * math.max(-meso, 0))
+end
+
+-- What ground g, as last forecast, is worth a second to the bot at its yield, of what is left of it to the bot.
 local function earns(g)
     local yield = yielded(g.map)
-    return g.exp * yield * g.left, (g.picks * yield - g.spend) * g.left
+    return worth(g.exp * yield, g.picks * yield - spent(g), memory.meso_time) * g.left
 end
 
--- The least and the most seconds of hunting a meso can be worth to the bot as it prices a ground (paying).
-local CHEAPEST, DEAREST = 1e-6, 0.1
-
--- The least seconds of hunting a meso may be worth to the bot for ground g to pay for itself, its potions bought and
--- drunk at that price; nil when it pays at none. The dearer a meso, the cheaper the potions the bot drinks there and
--- the less exp it earns, so the least is the price of most exp there. Ground g is left forecast at that price.
-local function paying(s, g)
-    local function pays(t)
-        memory.meso_time = t
-        forecast_ground(s, g)
-        g.left = left(s, g)
-        local _, meso = earns(g)
-        return g.raw > 0 and meso >= 0
+-- What the bot will earn at a level on each ground of list at each price of WEIGHED (map, exp, meso), without those
+-- that give less exp at most (Go's ceiling, at its yield) than one that pays for itself. A level to come
+-- is weighed once: the bot that has the next level still grows into the same one (Go's matured).
+local ahead = {}
+local function outlook(s, list, level)
+    local rows = level > s.level and ahead[level] or nil
+    if rows ~= nil then
+        return rows
     end
-    if pays(0) then
-        return 0
-    end
-    if not pays(DEAREST) then
-        return nil
-    end
-    local lo, hi = CHEAPEST, DEAREST
-    for _ = 1, 12 do
-        local mid = math.sqrt(lo * hi)
-        if pays(mid) then
-            hi = mid
-        else
-            lo = mid
+    rows = {}
+    local paid = 0
+    for _, g in ipairs(list) do
+        if g.most.exp <= paid then
+            break
+        end
+        for _, price in ipairs(WEIGHED) do
+            memory.meso_time = price
+            forecast_ground(s, g, level > s.level and level or nil)
+            local yield = yielded(g.map)
+            local exp, meso = g.exp * yield, g.picks * yield - g.cost
+            if level == s.level then
+                meso = g.picks * yield - spent(g)
+                g.left = left(s, g)
+                exp = exp * g.left
+            end
+            if exp > 0 then
+                rows[#rows + 1] = { g = g, exp = exp, meso = meso }
+                if meso >= 0 then
+                    paid = math.max(paid, exp)
+                end
+            end
         end
     end
-    pays(hi)
-    return hi
+    if level > s.level then
+        ahead[level] = rows
+    end
+    return rows
 end
 
--- The ground the bot hunts, and the seconds of hunting a meso is worth to it there: of the grounds that pay for
--- themselves, the one of most exp, with a meso priced at the least that lets it pay (paying), as a player keeps the
--- meso a hunt earns to buy what takes it to better grounds later. Hunting a ground that loses meso, paid for by
--- hunting one that pays, earned more exp a minute but spent all the meso the bot earned (docs/bot-history.ko.md
--- 2026-12-17). Judged at one price for all, a ground that paid at it no longer paid at the price it set, as its potions
--- were bought dearer, and a Dark Knight hunted at a loss. Each ground is weighed only while the most it could give
--- (Go's ceiling, at its yield) tops the exp of the best found. Where none pays, the bot hunts the ground of most exp,
--- and a meso is worth nothing.
-local function living(s, list)
+-- The row of most worth at the price, and the one of most worth on another ground.
+local function pick(rows, price)
+    local best, rival
+    for _, r in ipairs(rows) do
+        local w = worth(r.exp, r.meso, price)
+        if best == nil or w > worth(best.exp, best.meso, price) then
+            if best ~= nil and best.g ~= r.g then
+                rival = best
+            end
+            best = r
+        elseif r.g ~= best.g and (rival == nil or w > worth(rival.exp, rival.meso, price)) then
+            rival = r
+        end
+    end
+    return best, rival
+end
+
+-- The ground the bot hunts, and the seconds of hunting a meso is worth to it (memory.meso_time). A player knows the
+-- level from which its hunt pays, as a Bishop's does once Genesis is at its most, and bears a loss until then as far as
+-- its meso lasts: the longer the way there, the less it can lose on it. So the bot looks ahead level by level at the
+-- ground it would hunt at a price of a meso, until the level where that ground pays for itself, and adds up what the
+-- exp until then costs it. The least price at which its meso covers that is what a meso is worth to it: it hunts the
+-- ground of most exp it can afford, at a loss near such a level or with much meso, and one that pays for itself where
+-- no such level comes before its meso runs out. Where none pays, the dearest price holds it to the least loss an exp.
+local function planned(s, list)
     local was = memory.meso_time
-    table.sort(list, function(p, q) return p.most.exp > q.most.exp end)
-    local best, price, most, rival, next_most = nil, 0, 0, nil, 0
-    for _, g in ipairs(list) do
-        if g.most.exp <= next_most then
-            break
-        end
-        local t = paying(s, g)
-        local exp = t ~= nil and g.raw * yielded(g.map) * g.left or 0
-        if exp > most then
-            rival, next_most = best, most
-            best, price, most = g, t, exp
-        elseif exp > next_most then
-            rival, next_most = g, exp
-        end
-    end
-    if best ~= nil then
-        memory.meso_time = price
-        forecast_ground(s, best)
-        best.left = left(s, best)
-        best.rival = rival
-        return best, price
-    end
-    memory.meso_time = 0
-    local top, top_exp = nil, 0
-    for _, g in ipairs(list) do
-        if g.most.exp <= top_exp then
-            break
-        end
-        forecast_ground(s, g)
-        g.left = left(s, g)
-        local exp = earns(g)
-        if exp > top_exp then
-            top, top_exp = g, exp
-        end
-    end
-    if top == nil then
+    local now = outlook(s, list, s.level)
+    if #now == 0 then
         memory.meso_time = was
         return nil, 0
     end
-    forecast_ground(s, top)
-    top.left = left(s, top)
-    return top, 0
+    -- What the bot loses until its hunt pays at the price, nil where its meso does not last, and the level it pays from.
+    local function borne(price)
+        local lost, from = 0, s.level
+        while from < TOP do
+            local to = (math.floor(from / STEP) + 1) * STEP
+            local row = pick(from == s.level and now or outlook(s, free(s, from), from), price)
+            if row == nil or row.meso >= 0 then
+                return row ~= nil and lost or nil, from
+            end
+            lost = lost - row.meso * (exp_until(to) - exp_until(from)) / row.exp
+            if lost > bag.outlay(s) then
+                return nil, from
+            end
+            from = to
+        end
+        return lost, TOP
+    end
+    local price, lost, pays = PRICES[#PRICES], nil, nil
+    for _, t in ipairs(PRICES) do
+        lost, pays = borne(t)
+        if lost ~= nil then
+            price = t
+            break
+        end
+    end
+    -- The two best are weighed again at the price itself, as the bot holds the one against the other from here on
+    -- (outdone).
+    memory.meso_time = price
+    local first, second = pick(now, price)
+    local best, rival = first.g, second and second.g or nil
+    forecast_ground(s, best)
+    if rival ~= nil then
+        forecast_ground(s, rival)
+        if earns(rival) > earns(best) then
+            best, rival = rival, best
+        end
+    end
+    best.rival = rival
+    log(string.format("plan: pays from level %d, %.0f meso lost until then of %.0f", pays or 0, lost or 0, bag.outlay(s)))
+    return best, price
 end
 
--- Whether the ground the bot scored next best of those that pay (living) earns more exp by now than ground g, each at
--- the price of a meso that lets it pay, at what each yields after the hunting since: on g it has no way left to go.
+-- Whether the ground the bot scored next best (planned) is worth more by now than ground g, at what each yields after
+-- the hunting since: on g it has no way left to go.
 function grounds_lib.outdone(s, g)
     local rival = g.rival
-    return rival ~= nil and
-        g.raw * yielded(g.map) * (s.map == g.map and 1 or g.left) < rival.raw * yielded(rival.map) * rival.left
+    if rival == nil then
+        return false
+    end
+    return earns(g) / (s.map == g.map and g.left or 1) < earns(rival)
 end
 
--- The ground the bot goes to (living), with how long its trips out there lasted when chosen.
+-- The attack potion the bot keeps up on ground g (g.boost), of those its town sells that add to its hits (Go's boost):
+-- the one that leaves it most exp a second, its meso paid at the price of a meso there as the HP and MP potions are.
+-- None when none earns more than going without. It is weighed once for the ground chosen: each potion is one more forecast.
+local function keep_boost(g)
+    g.boost = nil
+    if g.raw <= 0 then
+        return
+    end
+    local mt = memory.meso_time
+    local top = g.exp
+    for _, sh in ipairs(shops(g.town)) do
+        for id, price in pairs(sh.items) do
+            local attack, seconds = boost(id)
+            if price > 0 and attack > 0 and seconds > 0 then
+                local f = {}
+                f.rate, f.pace, f.targets, f.hp_use, f.mp_use, f.ammo, f.picks =
+                    forecast(g.map, g.hp_time, g.mp_time, g.death_time, g.hp_gain, g.mp_gain, attack)
+                local potions = f.hp_use * g.hp_per + f.mp_use * g.mp_per + price / seconds
+                local exp = f.rate > 0 and 1 / (1 / f.rate - potions * mt / f.pace) or 0
+                if exp > top then
+                    top = exp
+                    g.boost = { id = id, attack = attack, seconds = seconds, price = price }
+                    g.exp, g.raw, g.picks, g.targets, g.hp_use, g.mp_use = exp, f.rate, f.picks, f.targets, f.hp_use,
+                        f.mp_use
+                    g.cost = potions + f.ammo
+                end
+            end
+        end
+    end
+end
+
+-- The ground the bot goes to (planned), with how long its trips out there lasted when chosen.
 function grounds_lib.choose(s)
-    local list = free(s)
-    local best, price = living(s, list)
+    local list = free(s, s.level)
+    local best, price = planned(s, list)
     -- The ground the profile pins (GROUND) is where the bot hunts, whatever it would make of it, and it goes to no other
     -- to earn meso; a meso is worth to it what it is to a bot that chooses. Priced by the pinned ground alone, which
     -- pays no other, a meso was worth nothing, and a Hero 125 in the simulator priced a blow at a tenth of a live bot's
@@ -336,14 +423,16 @@ function grounds_lib.choose(s)
     if best == nil then
         return nil
     end
+    keep_boost(best)
     best.trip = memory.trip_seconds(best.map)
     best.needs = travel.needs(s, best, best.town)
     log(string.format(
-        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d meso %d lasts %.0f meso_time %.5f",
-        best.map, best.level, best.exp, yielded(best.map), best.targets, best.mp_time, best.hp_time, best.spend,
+        "ground %d lv%.1f rate %.0f yield %.2f targets %.1f mp_time %.4f hp_time %.4f spend %.0f income %.0f hunters %d score %.0f next %d wealth %d meso %d lasts %.0f meso_time %.5f boost %d",
+        best.map, best.level, best.exp, yielded(best.map), best.targets, best.mp_time, best.hp_time, spent(best),
         best.picks * yielded(best.map), best.hunters, earns(best),
         best.rival and best.rival.map or 0, bag.wealth(s), s.meso,
-        math.min(bag.lasts(travel.there(s, best), best.needs), travel.HORIZON * 3), price))
+        math.min(bag.lasts(travel.there(s, best), best.needs), travel.HORIZON * 3), price,
+        best.boost and best.boost.id or 0))
     return best
 end
 

@@ -22,7 +22,19 @@ local function mend(s)
     end
 end
 
-local field = { name = "field", reflexes = { mend, skills.keep_up(skills.SUMMONS, "summon") } }
+-- Drink the attack potion the ground is hunted with (g.boost) once its buff is off, while the bot carries one.
+local function boosted(s)
+    local b = hunt.ground.boost
+    if b == nil or (s.buffs[b.id] or 0) > 0 or bag.count(s, b.id) == 0 then
+        return
+    end
+    local act = { kind = "use", item = b.id }
+    if not blocked(act) then
+        return act, "boost"
+    end
+end
+
+local field = { name = "field", reflexes = { mend, boosted, skills.keep_up(skills.SUMMONS, "summon") } }
 
 field.act = function(s)
     local g = hunt.ground
@@ -40,6 +52,7 @@ field.act = function(s)
         meso_time = memory.meso_time,
         hp_use = g.hp_use,
         death_time = g.death_time,
+        boost = g.boost and g.boost.attack or 0,
         ["until"] = bag.limits(s),
     }, "hunt"
 end

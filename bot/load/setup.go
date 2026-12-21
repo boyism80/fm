@@ -1,6 +1,7 @@
 package load
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -59,13 +60,23 @@ func (a *BotActor) setupStep(message string) {
 }
 
 // build gives the character the stats a player of its class would have put its points in, its skills, and
-// wears every equipment item it carries, then sends it to the town it starts in.
+// wears the equipment its profile gives, then sends it to the town it starts in. What else it carries, as the clothes
+// a new character starts in, stays in its bag: worn first, a starter top took the part of the overall the kit chose.
 func (a *BotActor) build() {
 	main, _, hp, mp := a.growth()
 	var gear []uint32
-	for slot, item := range a.b.Items[constant.InventoryTypeEquipment] {
-		if slot > 0 {
-			gear = append(gear, item.ItemID)
+	for _, entry := range a.profile.Items {
+		id, count, _ := strings.Cut(entry, ":")
+		n, _ := strconv.Atoi(id)
+		if _, ok := a.wz.Items[uint32(n)].(wz.Equipment); !ok {
+			continue
+		}
+		copies, err := strconv.Atoi(count)
+		if err != nil {
+			copies = 1
+		}
+		for range copies {
+			gear = append(gear, uint32(n))
 		}
 	}
 	stats := a.statFloors(int(a.profile.Level), gear)
@@ -87,17 +98,29 @@ func (a *BotActor) build() {
 			a.say(fmt.Sprintf("/스킬레벨 %s %s", id, level))
 		}
 	}
-	var worn []wz.Equipment
+	// The gear goes on in wearOrder, as statFloors counts it; an item that fits several parts, as a ring, goes to the
+	// first of them still empty.
+	slots := make(map[uint32][]int16)
 	for slot, item := range a.b.Items[constant.InventoryTypeEquipment] {
-		if slot <= 0 {
+		if slot > 0 {
+			slots[item.ItemID] = append(slots[item.ItemID], slot)
+		}
+	}
+	worn := make(map[constant.EquipmentPartsType]wz.Equipment)
+	for _, id := range a.wearOrder(gear) {
+		if len(slots[id]) == 0 {
 			continue
 		}
-		model, ok := a.wz.Items[item.ItemID].(wz.Equipment)
-		if !ok || len(model.GetParts()) == 0 {
-			continue
+		slot := slots[id][0]
+		slots[id] = slots[id][1:]
+		model := a.wz.Items[id].(wz.Equipment)
+		for _, part := range model.GetParts() {
+			if worn[part] == nil {
+				worn[part] = model
+				_ = a.b.Send(&request.MoveItem{InventoryType: constant.InventoryTypeEquipment, Source: slot, Dest: int16(part), Count: 1})
+				break
+			}
 		}
-		_ = a.b.Send(&request.MoveItem{InventoryType: constant.InventoryTypeEquipment, Source: slot, Dest: int16(model.GetParts()[0]), Count: 1})
-		worn = append(worn, model)
 	}
 	// Each worn item takes the scrolls the bot carries for its kind, up to its upgrade slots; the server rolls each as
 	// it rolls a player's.
@@ -107,14 +130,14 @@ func (a *BotActor) build() {
 			left[slot] = int(item.Count)
 		}
 	}
-	for _, model := range worn {
+	for part, model := range worn {
 		chances := int(model.GetEnhanceChance())
 		for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
 			if left[slot] == 0 || item.ItemID/100%100 != model.GetID()/10000%100 {
 				continue
 			}
 			for ; chances > 0 && left[slot] > 0; chances-- {
-				_ = a.b.Send(&request.EnhanceEquipment{Tick: a.tick32(), ScrollSlot: slot, TargetSlot: int16(model.GetParts()[0])})
+				_ = a.b.Send(&request.EnhanceEquipment{Tick: a.tick32(), ScrollSlot: slot, TargetSlot: int16(part)})
 				left[slot]--
 			}
 		}
@@ -196,24 +219,85 @@ func (a *BotActor) grown() (hp, mp int) {
 	return hp, mp
 }
 
-// statFloors is the least the character keeps each stat at: the second stat of its build at 4 + level, and every
-// stat at what the gear it wears asks for, as the server lets it wear nothing it falls short of. The rest of its
-// points go on the main stat.
+// statFloors is the least the character keeps each stat at, the rest of its points going on its main stat: what the
+// gear it wears asks for, as the server checks each piece against its stats with what it wears already on (worn in
+// wearOrder), and its second stat where a weapon's every hit lands on the most evasive mob of the ten levels below it
+// (aimFloor).
 func (a *BotActor) statFloors(level int, gear []uint32) map[string]int {
-	_, second, _, _ := a.growth()
+	main, second, _, _ := a.growth()
 	floors := map[string]int{"힘": 4, "덱스": 4, "인트": 4, "럭": 4}
-	floors[second] = 4 + level
-	for _, id := range gear {
-		model, ok := a.wz.Items[id].(wz.Equipment)
-		if !ok {
-			continue
-		}
-		req := model.GetRequired()
+	worn := make(map[string]int)
+	for _, id := range a.wearOrder(gear) {
+		model := a.wz.Items[id].(wz.Equipment)
+		req, ab := model.GetRequired(), model.GetAbility()
 		for name, value := range map[string]uint16{"힘": req.Str, "덱스": req.Dex, "인트": req.Int, "럭": req.Luk} {
-			floors[name] = max(floors[name], int(value))
+			floors[name] = max(floors[name], int(value)-worn[name])
 		}
+		worn["힘"], worn["덱스"], worn["인트"], worn["럭"], worn["명중"] = worn["힘"]+int(ab.Str), worn["덱스"]+int(ab.Dex), worn["인트"]+int(ab.Int), worn["럭"]+int(ab.Luk), worn["명중"]+int(ab.ACC)
+	}
+	line := lineOf(int(a.profile.Class))
+	if weaponOf(line.weapons[0]).casts {
+		return floors
+	}
+	need := a.aimFloor(level)
+	points := 25 + 5*(level-1)
+	stat := func(name string) float64 {
+		if name == main {
+			others := 0
+			for n, v := range floors {
+				if n != main {
+					others += v
+				}
+			}
+			return float64(points - others + worn[name])
+		}
+		return float64(floors[name] + worn[name])
+	}
+	acc := line.accDex*stat("덱스") + line.accLuk*stat("럭") + float64(worn["명중"])
+	per := map[string]float64{"덱스": line.accDex, "럭": line.accLuk}[second]
+	if acc < need && per > 0 {
+		floors[second] += int(math.Ceil((need - acc) / per))
 	}
 	return floors
+}
+
+// aimFloor is the accuracy whose every roll reaches the avoid of the most evasive mob a player of the level hunts:
+// of the grounds the brain hunts, the mobs up to twenty levels below the strongest not above it (physicalAim: the
+// roll is 0.7 to 1.3 of accuracy*100/255 against a mob not above).
+func (a *BotActor) aimFloor(level int) float64 {
+	var mobs []*wz.Mob
+	top := 0
+	for _, g := range a.brain.world.grounds {
+		for id := range g.mobs {
+			if mob := a.wz.Monsters[id]; mob != nil && !mob.Boss && int(mob.Level) <= level {
+				mobs = append(mobs, mob)
+				top = max(top, int(mob.Level))
+			}
+		}
+	}
+	most := 0
+	for _, mob := range mobs {
+		if int(mob.Level) >= top-20 {
+			most = max(most, int(mob.EVA))
+		}
+	}
+	return math.Ceil(float64(most) * 255 / 70)
+}
+
+// wearOrder is the gear in the order the character puts it on: what asks least of the stats first, so what each
+// piece adds counts toward the next.
+func (a *BotActor) wearOrder(gear []uint32) []uint32 {
+	asks := func(id uint32) int {
+		model, ok := a.wz.Items[id].(wz.Equipment)
+		if !ok {
+			return -1
+		}
+		req := model.GetRequired()
+		return int(req.Str) + int(req.Dex) + int(req.Int) + int(req.Luk)
+	}
+	order := slices.DeleteFunc(slices.Clone(gear), func(id uint32) bool { return asks(id) < 0 })
+	slices.SortStableFunc(order, func(x, y uint32) int { return cmp.Or(cmp.Compare(asks(x), asks(y)), cmp.Compare(x, y)) })
+	return order
 }
 
 func (a *BotActor) say(text string) {

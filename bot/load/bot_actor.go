@@ -46,6 +46,8 @@ type BotActor struct {
 	moves int
 	// measured are the stats since the last packet (stats).
 	measured *charStats
+	// later is the character at the level above its own the brain last forecast a ground for (matured).
+	later *BotActor
 	// ranked are the attacks of rankedOn since then (attacks).
 	ranked   []uint32
 	rankedOn uint32
@@ -288,11 +290,15 @@ func (a *BotActor) receive(msg *packetReceived) {
 	a.earned(pkt, level, exp)
 	switch p := pkt.(type) {
 	case *response.UpdateSelfBuff:
-		if p.BuffID > 0 {
+		switch {
+		case p.BuffID > 0:
 			a.buffed(uint32(p.BuffID), p.Buffs, a.now.Add(p.Duration))
 			if a.b.Skills[uint32(p.BuffID)] == 0 {
 				a.metrics.add(&a.metrics.MateBuffs, 1)
 			}
+		case p.BuffID < 0:
+			// A potion's buff comes under its item id negated; the bot keeps it under the item id.
+			a.buffed(uint32(-p.BuffID), p.Buffs, a.now.Add(p.Duration))
 		}
 	case *response.UpdateSelfRidding:
 		a.buffed(uint32(p.BuffID), p.Buffs, time.Time{})

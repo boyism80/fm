@@ -148,8 +148,8 @@ func (a *BotActor) mends(skill uint32) float64 {
 }
 
 // heals is the bot's best party heal: the HP a cast restores to each in its area, and the seconds the cast takes
-// with its MP priced at mpTime; 0, 0 for a bot with none.
-func (a *BotActor) heals(mpTime float64) (amount, seconds float64) {
+// with its MP priced (mpTime); 0, 0 for a bot with none.
+func (a *BotActor) heals() (amount, seconds float64) {
 	for id := range a.b.Skills {
 		hp := a.healAmount(id)
 		if hp <= 0 {
@@ -200,10 +200,10 @@ func (a *BotActor) zone(act *Action) zone {
 		laps = make([][]lapped, len(splits))
 		for k, pieces := range splits {
 			for _, z := range pieces {
-				laps[k] = append(laps[k], a.lap(id, prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}, z, hunters))
+				laps[k] = append(laps[k], a.lap(id, prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}, act.Boost, z, hunters))
 			}
 		}
-		amount, seconds := a.heals(act.MPTime)
+		amount, seconds := a.heals()
 		c.mu.Lock()
 		if m.laps == nil {
 			m.laps = make(map[uint32][][]lapped)

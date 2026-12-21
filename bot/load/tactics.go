@@ -321,13 +321,14 @@ const (
 // tells how fast it pays them.
 type prices struct{ hp, mp, death, dispel, hpDrink, mpDrink float64 }
 
-// exposure is what standing somewhere for a while costs the bot in blows: how many land on it, how many of those push
-// it to the left, the HP and MP each takes on average and the mean square of that HP, the most the hardest takes
+// exposure is what standing somewhere for a while costs the bot in blows: how many strike it, how many of those push
+// it to the left, the chance that one lands, the HP and MP each takes on average, those that miss too, and the mean square of that HP, the most the hardest takes
 // (top), the chance that the blows kill it and of that the chance that one does at all the bot's HP (sure), which no
 // potion helps (recovery.deaths), the flight each throws it into and the way back where it throws the bot off that
 // floor (Bot.Fall), lost where one comes down on no floor; and how many times a mob takes the bot's buffs off.
 type exposure struct {
 	blows, left  float64
+	lands        float64
 	dispels      float64
 	hp, mp, hp2  float64
 	top          float64
@@ -420,7 +421,7 @@ const mobSkillDispel = 127
 // floor where onFloor. A chasing mob comes at the bot, a walking one along at's floor and a flying one across and up or
 // down at its speed: once its attack reaches at it attacks and again each time the attack's motion ends
 // (mobControl.act), and once it touches the bot it touches it again each time the bot's invincibility ends. Each blow
-// takes the HP and MP of the mob's hardest, Magic Guard's share from MP, or the bot's life. A mob that chases the bot,
+// takes what that way of striking does (hurt), Magic Guard's share from MP, or the bot's life. A mob that chases the bot,
 // whose controller it is, casts its Dispel on it each cooldown while the bot stands in the skill's area: the server
 // grants the skill whenever the controller asks and it is off cooldown (MobSkills.Choice), a chasing mob asks on its
 // moves (mobControl.asks), and the skill reaches the controller alone (the game's skill_characters).
@@ -432,7 +433,18 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *
 		}
 	}
 	window := invincibleAfterHit.Seconds()
-	blows := 0.0
+	blows, sum := 0.0, 0.0
+	var mix hurt
+	// strikes adds the blows one way the mob strikes lands by itself. The mob strikes by the one that comes most, as each
+	// leaves the bot invincible to the others, and they share its blows as often as each comes.
+	strikes := func(n float64, by hurt) {
+		if n <= 0 {
+			return
+		}
+		blows, sum = max(blows, n), sum+n
+		mix.lands, mix.hp, mix.mp = mix.lands+n*by.lands, mix.hp+n*by.hp, mix.mp+n*by.mp
+		mix.hp2, mix.kills = mix.hp2+n*by.hp2, mix.kills+n*by.kills
+	}
 	across := math.Abs(float64(at.X) - float64(pos.X))
 	// arrive is when the mob comes within reach across of at, height up or down still to close.
 	arrive := func(reach, height float64) float64 {
@@ -452,7 +464,7 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *
 	for i := range model.Attacks {
 		attack := &model.Attacks[i]
 		if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
-			blows = max(blows, stand/math.Max(float64(attack.Duration)/1000, window))
+			strikes(stand/math.Max(float64(attack.Duration)/1000, window), h.attacks[i])
 			continue
 		}
 		// A flying mob closes in up or down as well, to the height its attack reaches across from.
@@ -461,12 +473,12 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *
 			dy, height = 0, math.Abs(float64(at.Y)-float64(pos.Y))
 		}
 		if reach, ok := reachAcross(attack, dy); ok {
-			blows = max(blows, (stand-arrive(reach, height))/math.Max(float64(attack.Duration)/1000, window))
+			strikes((stand-arrive(reach, height))/math.Max(float64(attack.Duration)/1000, window), h.attacks[i])
 		}
 	}
 	if model.BodyAttack != 0 {
 		height := math.Max(math.Max(float64(pos.Y)-float64(at.Y)-touchBelow, float64(at.Y)-float64(pos.Y)-touchAbove), 0)
-		blows = max(blows, (stand-arrive(touchX, height))/window)
+		strikes((stand-arrive(touchX, height))/window, h.touch)
 	}
 	if blows <= 0 {
 		return
@@ -482,14 +494,16 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *
 	case pos.X == at.X:
 		x.left += blows / 2
 	}
-	x.hp, x.mp = x.hp+blows*(1-h.kills)*h.hp, x.mp+blows*(1-h.kills)*h.mp
-	x.hp2 += blows * (1 - h.kills) * (h.hp*h.hp + h.spread)
+	kills := mix.kills / sum
+	x.lands += blows * mix.lands / sum
+	x.hp, x.mp = x.hp+blows*(1-kills)*mix.hp/sum, x.mp+blows*(1-kills)*mix.mp/sum
+	x.hp2 += blows * (1 - kills) * mix.hp2 / sum
 	x.top = max(x.top, h.top)
-	x.deaths += blows * h.kills
+	x.deaths += blows * kills
 }
 
 // end takes the blows the mobs met land at most: none within the bot's invincibility of the one before
-// (invincibleAfterHit), and none after the one that kills it, one at all its HP (charStats.lethal) or one that finds
+// (invincibleAfterHit), and none after the one that kills it, one at all its HP (hurt.kills) or one that finds
 // it under as its drinks fall behind the blows before (recovery.deaths). Where any lands, fall tells the way back from
 // where a hit pushing to either side throws the bot, and each costs the bot as the blows pushing to that side share
 // them.
@@ -500,10 +514,14 @@ func (x *exposure) end(stand float64, fall bot.Fall, r recovery) {
 	met := x.blows
 	share := x.left / met
 	x.blows = min(met, stand/invincibleAfterHit.Seconds())
-	x.hp, x.mp, x.hp2 = x.hp/met, x.mp/met, x.hp2/met
+	x.lands, x.hp, x.mp, x.hp2 = x.lands/met, x.hp/met, x.mp/met, x.hp2/met
 	lethal := x.deaths / met
 	x.sure = 1 - math.Exp(-lethal*x.blows)
-	x.deaths = 1 - math.Exp(-(lethal+(1-lethal)*r.deaths(x.hp, x.mp, x.hp2, x.top, stand/x.blows))*x.blows)
+	under := 0.0
+	if x.lands > 0 {
+		under = x.lands * r.deaths(x.hp/x.lands, x.mp/x.lands, x.hp2/x.lands, x.top, stand/(x.blows*x.lands))
+	}
+	x.deaths = 1 - math.Exp(-(lethal+(1-lethal)*under)*x.blows)
 	for _, side := range []struct {
 		left  bool
 		share float64
@@ -518,10 +536,10 @@ func (x *exposure) end(stand float64, fall bot.Fall, r recovery) {
 	}
 }
 
-// over is what the blows cost: the HP and MP of each, the flight it throws the bot into, and the way back after each
+// over is what the blows cost: the HP and MP of each, the flight one that lands throws the bot into, and the way back after each
 // that throws the bot off its floor, and the death one may bring; and the buffs each Dispel takes off.
 func (x exposure) over(p prices) float64 {
-	return x.blows*(x.hp*p.hp+x.mp*p.mp+x.flight.Seconds()+x.back.Seconds()) + x.deaths*p.death + x.dispels*p.dispel
+	return x.blows*(x.hp*p.hp+x.mp*p.mp+x.lands*(x.flight.Seconds()+x.back.Seconds())) + x.deaths*p.death + x.dispels*p.dispel
 }
 
 // rebuff is what a Dispel costs the bot at mpPrice seconds a point of MP: the cast of each buff it takes off, its

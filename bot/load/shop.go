@@ -185,6 +185,9 @@ func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
 			return false
 		}
 	}
+	if attack, _ := a.boost(itemID); attack > 0 {
+		return false
+	}
 	return !a.stats().weapon.fires(itemID) && a.pet.fills(itemID) == 0
 }
 

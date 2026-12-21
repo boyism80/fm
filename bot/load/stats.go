@@ -362,6 +362,14 @@ func (a *BotActor) mpCost(skill uint32) int {
 	return cost
 }
 
+// mpTime is the seconds of hunting one MP is worth to the bot as it picks an attack. A spell goes only where it saves
+// that much more time over a cheaper one, whatever the ground pays: picked at what the ground made a meso worth, MP was
+// free on one thought to pay, and a Bishop cast Genesis for 3700 MP at mobs Shining Ray kills in one hit for 50. Over
+// eight grounds in the simulator 0.0005 took a fifth off what its hunting lost and kept the exp, and 0.0009 took a fifth
+// off the exp where the mobs take two casts; as a share of the bot's pool it held warriors back from their attacks
+// (docs/bot-history.ko.md 2026-12-20).
+const mpTime = 0.0005
+
 // free is whether Infinity is on: neither a skill nor Magic Guard's share of a blow takes MP then.
 func (a *BotActor) free() bool {
 	infinity, _ := a.b.Buff(constant.BuffFlagInfinity)
@@ -517,25 +525,31 @@ func (a *BotActor) guarded(d float64) (hp, mp float64) {
 	return d - mp, mp
 }
 
-// harm is what a blow of a mob that lands does to the character: the HP and MP it takes on average (hardestHit), the
-// variance of that HP over the rolls and the most HP at the highest (top), and the chance that it kills it at all its
-// HP (lethal); with the mob's Dispel, nil for one that has none.
+// hurt is what one way a mob strikes does to the character, its touch or one of its attacks, over the strikes that miss
+// too: the chance that it lands, the HP and MP it takes on average and the mean square of that HP, and the chance that
+// it kills the character at all its HP, which no potion helps.
+type hurt struct{ lands, hp, mp, hp2, kills float64 }
+
+// harm is what a mob does to the character: its touch, each of its attacks in their order, the most HP its hardest blow
+// takes (top), and its Dispel, nil for one that has none.
 type harm struct {
-	hp, mp, spread, top, kills float64
-	dispel                     *wz.MobSkillLevelData
+	touch   hurt
+	attacks []hurt
+	top     float64
+	dispel  *wz.MobSkillLevelData
 }
 
-// harms tells the harm of a mob's blow, the same each time while the character's stats are s.
+// harms tells the harm of a mob, the same each time while the character's stats are s.
 func (s charStats) harms(a *BotActor) func(mob *wz.Mob) harm {
 	known := make(map[*wz.Mob]harm)
 	return func(mob *wz.Mob) harm {
 		h, ok := known[mob]
 		if !ok {
-			h.hp, h.mp = s.hardestHit(a, mob, mean)
+			h.touch = s.hurts(a, mob, nil)
+			for i := range mob.Attacks {
+				h.attacks = append(h.attacks, s.hurts(a, mob, &mob.Attacks[i]))
+			}
 			h.top, _ = s.hardestHit(a, mob, most)
-			least, _ := s.hardestHit(a, mob, func(lo, _ float64) float64 { return lo })
-			h.spread = (h.top - least) * (h.top - least) / 12
-			h.kills = s.lethal(a, mob)
 			for _, slot := range mob.Skills {
 				if slot.SkillID == mobSkillDispel {
 					h.dispel = a.wz.MobSkills[slot.SkillID][slot.Level]
@@ -547,41 +561,31 @@ func (s charStats) harms(a *BotActor) func(mob *wz.Mob) harm {
 	}
 }
 
-// lethal is the chance that a blow of the mob kills the character at all its HP, which no potion helps: of its touch
-// and its attacks the likeliest to, each by the chance that it lands and the share of its damage that takes that much.
-func (s charStats) lethal(a *BotActor, mob *wz.Mob) float64 {
-	full := float64(a.b.MaxHP)
-	kills := func(lands float64, damage func(roll func(lo, hi float64) float64) float64) float64 {
-		hardest, _ := a.guarded(damage(most))
-		if hardest < full {
-			return 0
-		}
-		least, _ := a.guarded(damage(func(lo, _ float64) float64 { return lo }))
-		if least >= full {
-			return lands
-		}
-		return lands * (hardest - full) / (hardest - least)
+// hurts is what the mob's attack, its touch for nil, does to the character as mobHit rolls it.
+func (s charStats) hurts(a *BotActor, mob *wz.Mob, attack *wz.MobAttack) hurt {
+	pad := mob.PADamage
+	if attack != nil && attack.PADamage > 0 {
+		pad = attack.PADamage
 	}
-	strikes := func(pad int) float64 {
-		return kills(1-s.physicalMiss(mob)/100, func(roll func(lo, hi float64) float64) float64 {
-			return s.physicalDamage(a, mob, pad, roll)
-		})
+	lands := 1 - s.physicalMiss(mob)/100
+	damage := func(roll func(lo, hi float64) float64) (hp, mp float64) {
+		return a.guarded(s.physicalDamage(a, mob, pad, roll))
 	}
-	chance := 0.0
-	if mob.BodyAttack != 0 {
-		chance = strikes(mob.PADamage)
+	if attack != nil && attack.Magic {
+		lands = 1 - s.magicMiss(mob)
+		damage = func(roll func(lo, hi float64) float64) (hp, mp float64) { return a.guarded(s.magicDamage(mob, roll)) }
 	}
-	for _, at := range mob.Attacks {
-		switch {
-		case at.Magic:
-			chance = math.Max(chance, kills(1-s.magicMiss(mob), func(roll func(lo, hi float64) float64) float64 {
-				return s.magicDamage(mob, roll)
-			}))
-		case at.PADamage > 0:
-			chance = math.Max(chance, strikes(at.PADamage))
-		}
+	hp, mp := damage(mean)
+	hardest, _ := damage(most)
+	least, _ := damage(func(lo, _ float64) float64 { return lo })
+	h := hurt{lands: lands, hp: lands * hp, mp: lands * mp, hp2: lands * (hp*hp + (hardest-least)*(hardest-least)/12)}
+	switch full := float64(a.b.MaxHP); {
+	case least >= full:
+		h.kills = lands
+	case hardest > full:
+		h.kills = lands * (hardest - full) / (hardest - least)
 	}
-	return chance
+	return h
 }
 
 // danger is the most HP and MP the hardest blow takes of the mobs in the bot's map and of those of the ground it chose
@@ -1009,19 +1013,52 @@ func (s charStats) worth(a *BotActor, mob foe, skill uint32, i, n int, hp float6
 		lo, hi := s.physicalAim(mob.Mob)
 		return landing(lo, hi, mob.Mob) * (hp - 1) / 2
 	}
-	land, dmg := s.blow(a, mob, skill, i, n)
+	land, dmg := s.blow(a, mob, skill, i, n, mean)
 	if dmg >= hp {
 		dmg = whole
 	}
 	return land * dmg
 }
 
-// blow is the chance a swing of an attack lands on a mob, the i-th of the n it hits, and the damage it does then on
-// average: its hits, each scaled for the target's place, and what the Shadow Partner repeats. Heal never misses and
+// strikes is how many swings of an attack kill a whole mob on average, the i-th of the n each hits; 0 for an attack that
+// takes nothing of it. It is the sum over the swings before of the chance that they left the mob alive: the first by
+// what its least and most do, as a blow whose least is the mob's HP kills in one, and more by how their sum spreads.
+func (s charStats) strikes(a *BotActor, mob foe, skill uint32, i, n int) float64 {
+	hp := math.Max(float64(mob.MaxHP), 1)
+	dmg := s.worth(a, mob, skill, i, n, math.Inf(1))
+	if dmg <= 0 {
+		return 0
+	}
+	if t := traitOf(skill); t.ambush || t.sparing {
+		return math.Max(hp/dmg+0.5, 1)
+	}
+	land, middle := s.blow(a, mob, skill, i, n, mean)
+	_, top := s.blow(a, mob, skill, i, n, most)
+	hits := 1
+	if data := a.skill(skill); data != nil {
+		hits = max(data.Hits(), 1)
+	}
+	half := math.Max((top-middle)/math.Sqrt(float64(hits)), 1e-6)
+	spread := land*(half*half/3+middle*middle) - dmg*dmg
+	if hp/dmg > 8 {
+		return hp/dmg + (1+spread/(dmg*dmg))/2
+	}
+	sum := 2 - land*min(max((middle+half-hp)/(2*half), 0), 1)
+	for k := 2.0; k < 100; k++ {
+		alive := 0.5 * math.Erfc((k*dmg-hp)/math.Sqrt(2*k*math.Max(spread, 1e-9)))
+		if sum += alive; k*dmg > hp && alive < 1e-3 {
+			break
+		}
+	}
+	return sum
+}
+
+// blow is the chance a swing of an attack lands on a mob, the i-th of the n it hits, and the damage it does then at
+// what roll draws of each random factor: its hits, each scaled for the target's place, and what the Shadow Partner repeats. Heal never misses and
 // splits its damage over the n mobs.
-func (s charStats) blow(a *BotActor, mob foe, skill uint32, i, n int) (float64, float64) {
+func (s charStats) blow(a *BotActor, mob foe, skill uint32, i, n int, roll func(lo, hi float64) float64) (float64, float64) {
 	if skill == healSkill {
-		return 1, s.heal(a, mob, n, mean)
+		return 1, s.heal(a, mob, n, roll)
 	}
 	data := a.skill(skill)
 	hits := 1
@@ -1033,9 +1070,9 @@ func (s charStats) blow(a *BotActor, mob foe, skill uint32, i, n int) (float64, 
 	magic := a.magicSkill(skill) && data != nil
 	if magic {
 		lo, hi = s.magicAim(mob.Mob)
-		dmg = s.magic(a, mob, skill, mean)
+		dmg = s.magic(a, mob, skill, roll)
 	} else {
-		dmg = s.physical(a, mob, skill, mean)
+		dmg = s.physical(a, mob, skill, roll)
 	}
 	return landing(lo, hi, mob.Mob), dmg * a.targetFactor(skill, i) * float64(hits) * (1 + s.shadow(skill, magic)/100)
 }
@@ -1142,4 +1179,45 @@ func (a *BotActor) charge(mob *wz.Mob) float64 {
 		return float64(data.Damage) / 100 * elementFactor(mob, element, float64(data.Z)/100)
 	}
 	return 1
+}
+
+// attackFlag is the buff that raises the attack the bot's weapon hits with: magic attack for one spells are cast with.
+func (a *BotActor) attackFlag() constant.BuffFlag {
+	if a.stats().weapon.casts {
+		return constant.BuffFlagMagicAtk
+	}
+	return constant.BuffFlagWeaponAtk
+}
+
+// boost is the attack potion item adds to the bot's hits and for how long: none where it raises another attack, or
+// where a lasting skill the bot learned sets the same stat, which the bot keeps up (skills.BUFFS) and a potion would
+// only take the place of, as the server keeps one value a stat.
+func (a *BotActor) boost(item uint32) (int, time.Duration) {
+	c, ok := a.wz.Items[item].(*wz.Consume)
+	if !ok || c.BuffDuration <= 0 {
+		return 0, 0
+	}
+	flag := a.attackFlag()
+	value := c.BuffValues[flag]
+	if value <= 0 {
+		return 0, 0
+	}
+	for id := range a.b.Skills {
+		if d := a.skill(id); d != nil && d.Time > 0 && d.StatBuffs()[flag] != 0 {
+			return 0, 0
+		}
+	}
+	return int(value), c.BuffDuration
+}
+
+// drunk is the attack a potion the bot drank adds now, the server's value of the stat while a potion's buff is on.
+func (a *BotActor) drunk() int {
+	flag := a.attackFlag()
+	for id := range a.buffs {
+		if c, ok := a.wz.Items[id].(*wz.Consume); ok && c.BuffValues[flag] != 0 {
+			v, _ := a.b.Buff(flag)
+			return int(v)
+		}
+	}
+	return 0
 }
