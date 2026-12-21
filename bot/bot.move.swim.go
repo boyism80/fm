@@ -141,11 +141,13 @@ func (w *walker) stroke(x, y float64) bool {
 // swimPath is the shortest path by A* over water cells from (x0, y0) to (x1, y1), as the centers of its cells after
 // the first, ending at (x1, y1). A step between cells may not cross a floor from above, nor a wall or a ceiling from
 // its blocking side, nor leave the map's bounds, where the client holds the character (VecCtrl_ClampToMBR 0x7F9011):
-// a way round the end of a floor out there is no way the character swims.
+// a way round the end of a floor out there is no way the character swims. A floor runs past those bounds, and the
+// first stroke off it takes the character back within them, so the path starts there.
 func (g *routeMap) swimPath(x0, y0, x1, y1 float64) ([][2]float64, bool) {
 	if g.tree == nil {
 		return nil, false
 	}
+	x0, y0 = min(max(x0, float64(g.mbr.Left)), float64(g.mbr.Right)), max(y0, float64(g.mbr.Top))
 	bounds := g.tree.Bounds
 	left, top := float64(bounds.Left)-swimCell, float64(bounds.Top)-swimCell*10
 	cols := int((float64(bounds.Right)+swimCell-left)/swimCell) + 1

@@ -1308,10 +1308,11 @@ func (e *huntExec) nearest(a *BotActor, me types.Point[int16]) (uint32, types.Po
 	return best, pos, found
 }
 
-// outOfReach reports whether the mob stands on another floor than the bot's that the bot lately failed to reach.
-func (a *BotActor) outOfReach(me, mob types.Point[int16]) bool {
+// outOfReach reports whether a point, a mob's or one to strike from, stands on another floor than the bot's that the
+// bot lately failed to reach (approach).
+func (a *BotActor) outOfReach(me, at types.Point[int16]) bool {
 	m := a.wz.Maps[a.b.Map]
-	floor := lanes.find(m, mob)
+	floor := lanes.find(m, at)
 	return floor != nil && floor != lanes.find(m, me) && a.blocked(floorKey(m.ID, floor))
 }
 
@@ -1388,7 +1389,7 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64) 
 					lo, hi := max(float64(fh.X1), float64(from.Left)), min(float64(fh.X2), float64(from.Right))
 					for x := math.Ceil(lo/spotStep) * spotStep; x <= hi; x += spotStep {
 						at := types.Point[int16]{X: int16(x), Y: fh.SurfaceY(int16(x))}
-						if at.Y < from.Top || at.Y > from.Bottom || seen[at] || !e.inZone(a, at) || absDiff(at.Y, me.Y) <= sameFloor && absDiff(at.X, me.X) < 6 {
+						if at.Y < from.Top || at.Y > from.Bottom || seen[at] || !e.inZone(a, at) || absDiff(at.Y, me.Y) <= sameFloor && absDiff(at.X, me.X) < 6 || a.outOfReach(me, at) {
 							continue
 						}
 						seen[at] = true
