@@ -98,16 +98,11 @@ func (ch *Character) damageStats() (damageStats, damageModifiers) {
 
 	for _, id := range ch.skills.masteries(s.Weapon) {
 		if p := ch.skills.LevelData(id); p != nil {
-			b.Mastery = max(b.Mastery, float64(p.Mastery))
 			s.PAD += float64(p.X)
 			s.ACC += float64(p.X)
 		}
 	}
-	if s.Weapon == constant.WeaponTypeSpear || s.Weapon == constant.WeaponTypePoleArm {
-		if p := ch.skills.LevelData(constant.SkillBeholder); p != nil {
-			b.Mastery += float64(p.Mastery)
-		}
-	}
+	b.Mastery = float64(ch.skills.mastery(s.Weapon))
 
 	b.CriticalPercent = 100
 	if critical := ch.skills.criticalLevelData(s.Weapon); critical != nil {

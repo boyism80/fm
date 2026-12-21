@@ -29,8 +29,9 @@ func (a *RangedAttack) Serialize(writer *stream.StreamWriter) error {
 
 	writer.WriteBoolean(false)
 	writer.WriteU8(a.Unk)
-	writer.WriteU8(a.WeaponAttack)
 	writer.WriteU8(a.Display)
+	// The mastery, which the client reads for a melee or energy attack alone (response.Attack).
+	writer.WriteU8(0)
 	writer.WriteU32(a.CashBullet)
 	for _, oned := range a.Damages {
 		if oned.DamagePairs != nil {
@@ -66,8 +67,8 @@ func (a *RangedAttack) Deserialize(reader *stream.StreamReader) {
 
 	reader.ReadBool()
 	a.Unk = reader.ReadU8()
-	a.WeaponAttack = reader.ReadU8()
 	a.Display = reader.ReadU8()
+	reader.ReadU8()
 	a.CashBullet = reader.ReadU32()
 	for len(a.Damages) < int(a.Targets) && reader.Remaining() >= 5 {
 		target := dto.AttackPair{OID: reader.ReadU32()}

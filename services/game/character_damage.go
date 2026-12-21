@@ -83,13 +83,13 @@ func (ch *Character) Attack(actx actor.Context, kind AttackKind, payload dto.Att
 	skillLevel := uint8(ch.skills.Level(info.Skill))
 	switch kind {
 	case AttackClose:
-		ch.listener.OnAttack(ch, payload, skillLevel)
+		ch.listener.OnAttack(ch, payload, skillLevel, ch.swingMastery())
 	case AttackRanged:
 		ch.listener.OnRangedAttack(ch, payload, skillLevel, bullet)
 	case AttackMagic:
 		ch.listener.OnMagicAttack(ch, payload, skillLevel)
 	case AttackEnergy:
-		ch.listener.OnEnergyAttack(ch, payload)
+		ch.listener.OnEnergyAttack(ch, payload, ch.swingMastery())
 	}
 	// The others play the attack only on the mobs still in the field (UserRemote_OnAttack 0x7CF1BD), so it goes out
 	// before the hits kill any of them.
@@ -104,6 +104,24 @@ func (ch *Character) Attack(actx actor.Context, kind AttackKind, payload dto.Att
 		ch.skills.CallHook(actx, skill, "on_activated")
 	}
 	return nil
+}
+
+// swingMastery is the mastery the client gives a swing of the weapon the character holds: none to a weapon that shoots
+// (Skill_WeaponMastery 0x6392AF).
+func (ch *Character) swingMastery() uint8 {
+	item := ch.inventory.equipped[constant.EquipmentPartsWeapon]
+	if item == nil {
+		return 0
+	}
+	weapon, ok := item.GetModel().(*wz.Weapon)
+	if !ok {
+		return 0
+	}
+	switch weapon.WeaponType {
+	case constant.WeaponTypeBow, constant.WeaponTypeCrossbow, constant.WeaponTypeClaw, constant.WeaponTypeGun:
+		return 0
+	}
+	return uint8(ch.skills.mastery(weapon.WeaponType))
 }
 
 // markCriticals flags the hits the others see as critical, from the RNG stream the client was seeded with, as the

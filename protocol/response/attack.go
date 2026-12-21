@@ -10,6 +10,8 @@ type Attack struct {
 	dto.AttackInfo
 	CharacterId uint32
 	SkillLevel  uint8
+	// Mastery is the level of the weapon's afterimage the others draw the swing with (UserRemote_OnAttack 0x7CEFFE).
+	Mastery uint8
 }
 
 func (a *Attack) Opcode() uint16 {
@@ -29,8 +31,8 @@ func (a *Attack) Serialize(writer *stream.StreamWriter) error {
 
 	writer.WriteBoolean(false)
 	writer.WriteU8(a.Unk)
-	writer.WriteU8(a.WeaponAttack)
 	writer.WriteU8(a.Display)
+	writer.WriteU8(a.Mastery)
 	writer.WriteU32(0)
 	for _, oned := range a.Damages {
 		if oned.DamagePairs != nil {
@@ -68,8 +70,8 @@ func (a *Attack) Deserialize(reader *stream.StreamReader) {
 
 	reader.ReadBool()
 	a.Unk = reader.ReadU8()
-	a.WeaponAttack = reader.ReadU8()
 	a.Display = reader.ReadU8()
+	a.Mastery = reader.ReadU8()
 	reader.ReadU32()
 	// Serialize skips targets without damage pairs, so Targets can count more than were written.
 	for len(a.Damages) < int(a.Targets) && reader.Remaining() >= 5 {

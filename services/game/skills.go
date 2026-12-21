@@ -238,6 +238,22 @@ func (sc *Skills) masteries(weapon constant.WeaponType) []constant.SkillID {
 	return nil
 }
 
+// mastery is the mastery the passives of the weapon give, with what Beholder adds to a spear's or polearm's.
+func (sc *Skills) mastery(weapon constant.WeaponType) int {
+	mastery := 0
+	for _, id := range sc.masteries(weapon) {
+		if p := sc.LevelData(id); p != nil {
+			mastery = max(mastery, int(p.Mastery))
+		}
+	}
+	if weapon == constant.WeaponTypeSpear || weapon == constant.WeaponTypePoleArm {
+		if p := sc.LevelData(constant.SkillBeholder); p != nil {
+			mastery += int(p.Mastery)
+		}
+	}
+	return mastery
+}
+
 func (sc *Skills) criticalLevelData(weapon constant.WeaponType) *wz.SkillLevelData {
 	switch weapon {
 	case constant.WeaponTypeBow, constant.WeaponTypeCrossbow:

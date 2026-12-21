@@ -65,7 +65,7 @@ func (l *CharacterListenerImpl) OnMobMoved(ch *game.Character, mob *game.Mob, is
 	}
 }
 
-func (l *CharacterListenerImpl) OnAttack(ch *game.Character, attackPayload dto.AttackPayload, skillLevel uint8) {
+func (l *CharacterListenerImpl) OnAttack(ch *game.Character, attackPayload dto.AttackPayload, skillLevel uint8, mastery uint8) {
 	if ch.GetMap() == nil {
 		return
 	}
@@ -73,10 +73,11 @@ func (l *CharacterListenerImpl) OnAttack(ch *game.Character, attackPayload dto.A
 		AttackInfo:  attackPayload.ToAttackInfo(),
 		CharacterId: ch.GetID(),
 		SkillLevel:  skillLevel,
+		Mastery:     mastery,
 	}, nil)
 }
 
-func (l *CharacterListenerImpl) OnEnergyAttack(ch *game.Character, attackPayload dto.AttackPayload) {
+func (l *CharacterListenerImpl) OnEnergyAttack(ch *game.Character, attackPayload dto.AttackPayload, mastery uint8) {
 	if ch.GetMap() == nil {
 		return
 	}
@@ -84,6 +85,7 @@ func (l *CharacterListenerImpl) OnEnergyAttack(ch *game.Character, attackPayload
 		Attack: response.Attack{
 			AttackInfo:  attackPayload.ToAttackInfo(),
 			CharacterId: ch.GetID(),
+			Mastery:     mastery,
 		},
 	}, nil)
 }

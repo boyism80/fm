@@ -38,8 +38,9 @@ type AttackHeader struct {
 	// WeaponAttack is the attack kind of the weapon the character holds, its WZ info attack (1 for a dagger to 9 for a
 	// gun), as the client sends it.
 	WeaponAttack uint8
-	Display      uint8
-	LastTick     uint32
+	// Display is the attack speed (UserLocal_TryNormalAttack 0x7A9040).
+	Display  uint8
+	LastTick uint32
 }
 
 type AttackPayload interface {
