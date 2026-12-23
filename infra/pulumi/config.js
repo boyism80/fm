@@ -7,7 +7,7 @@ const yaml = require("js-yaml");
 // The node all but the bots run on, as it holds the data.
 const NODE = "ubuntu-1";
 // Players and the computers of this network connect to this node of the cluster, at the node port of a server's port.
-const ADDRESS = "192.168.0.180";
+const ADDRESS = new pulumi.Config().require("host");
 
 // nodePort is the port the nodes have for a port of the repository's configs: 30484 for login's 8484.
 function nodePort(port) {
