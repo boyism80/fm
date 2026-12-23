@@ -347,7 +347,7 @@ func (e *moveExec) receive(a *BotActor, pkt any) {}
 // its stride for what comes next to go on from; one that comes to nothing rests (rest).
 func (e *moveExec) cut(a *BotActor) {
 	// A character in the air flies on as it jumped, striking on its way: there is nothing to break off.
-	if a.b.Playing() && a.b.Foothold == 0 {
+	if a.b.Aloft() {
 		return
 	}
 	e.packets = e.packets[:e.next]
@@ -393,7 +393,7 @@ func (e *moveExec) holds(a *BotActor) bool {
 // the walk has in the air flies on as it jumped, keeping its speed and catching the rope it holds up for, so the walk
 // goes on until it stands or holds a rope; one a hit threw off is the flight's, which plays on by itself.
 func (e *moveExec) stop(a *BotActor) {
-	if a.b.Playing() && a.b.Foothold != 0 {
+	if a.b.Playing() && !a.b.Aloft() {
 		e.cut(a)
 		return
 	}

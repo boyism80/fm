@@ -46,7 +46,7 @@ func (a *BotActor) earned(pkt any, level uint8, exp int32) {
 			a.ledger.hunted(a.b.Map, 0, gained)
 		}
 		// A death takes exp, and the hunting to earn it again, off the ground it came on.
-		if rate := a.ledger.promise[a.b.Map]; gained < 0 && rate > 0 {
+		if rate := a.ledger.promise[a.b.Map].exp; gained < 0 && rate > 0 {
 			a.lose(a.b.Map, loss{exp: float64(-gained) / rate})
 		}
 		if a.b.Level > level {
@@ -56,7 +56,7 @@ func (a *BotActor) earned(pkt any, level uint8, exp int32) {
 	case *response.DieMob:
 		if at, ok := a.progress.struck[p.OID]; ok && a.now.Sub(at) < killCredit {
 			a.metrics.add(&a.metrics.Kills, 1)
-			a.ledger.kills++
+			a.ledger.killed(a.b.Map)
 		}
 		delete(a.progress.struck, p.OID)
 	case *response.Warp:
@@ -116,9 +116,11 @@ func (a *BotActor) nextStat() (constant.Stat, bool) {
 
 // nextSkill is the skill the plan puts the next point in, from the skills the character has.
 func (a *BotActor) nextSkill() (uint32, bool) {
+	class := constant.ClassType(a.b.Class)
 	plan := skillPlan{
-		wz: a.wz, class: constant.ClassType(a.b.Class), level: int(a.b.Level), until: len(a.wz.ExpTable), weapons: []int{a.stats().weaponType},
-		levels: make(map[uint32]int), masters: make(map[uint32]int), casts: a.brain.casts,
+		wz: a.wz, class: class, level: int(a.b.Level), until: len(a.wz.ExpTable), weapons: []int{a.stats().weaponType},
+		levels: make(map[uint32]int), masters: make(map[uint32]int), casts: a.brain.casts, times: a.pointTimes(class, int(a.b.Level)),
+		symbol: a.crew.symbol(), order: a.order(),
 	}
 	for id, level := range a.b.Skills {
 		plan.levels[id] = int(level)
@@ -127,6 +129,20 @@ func (a *BotActor) nextSkill() (uint32, bool) {
 		plan.masters[id] = int(master)
 	}
 	return plan.next()
+}
+
+// pointTimes is what a point of HP and of MP costs the bot of class at the level: what its last hunt paid once it
+// hunted, before that what the bots of its class paid (lore), and where none did a bar's worth of potions for as much
+// as the class has (huntRefill).
+func (a *BotActor) pointTimes(class constant.ClassType, level int) pointTimes {
+	if a.pointPaid != nil {
+		return *a.pointPaid
+	}
+	if t, ok := a.brain.world.lore.pointTimes(class, level); ok {
+		return t
+	}
+	line := lineOf(int(class))
+	return pointTimes{hp: huntRefill / float64(line.hp*level), mp: huntRefill / float64(line.mp*level)}
 }
 
 // expUntil is the exp of mobs the bot has to kill to reach the level, the world giving its rate of it.

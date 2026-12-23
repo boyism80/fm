@@ -32,6 +32,10 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 	for town, shops := range brain.world.shops {
 		brain.world.shops[town] = slices.DeleteFunc(shops, func(sh shop) bool { return sh.talk })
 	}
+	lessons, err := sim.ReadLessons(cfg.Sim.BuffTapes, func() (*bot.Bot, error) { return bot.New(cfg, "lessons", 1) })
+	if err != nil {
+		return err
+	}
 	seeds := len(cfg.Sim.Seeds)
 	runs := make([]simRun, profiles*seeds)
 	errs := make([]error, profiles*seeds)
@@ -43,7 +47,7 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			runs[i], errs[i] = simulate(cfg, resources, brain, i/seeds, cfg.Sim.Seeds[i%seeds])
+			runs[i], errs[i] = simulate(cfg, resources, brain, lessons, i/seeds, cfg.Sim.Seeds[i%seeds])
 		}()
 	}
 	wg.Wait()
@@ -105,26 +109,15 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 	return nil
 }
 
-// simulate plays one run: the world makes the recorded character, and the bot then plays at the world's clock, its
-// ticks and the world's packets taken in time order on this goroutine, until the run's time is up or it dies.
 // simRun is what one simulated run did: its metrics, and the meso its hunt earned (sim.World.Earned).
 type simRun struct {
 	metrics *Metrics
 	earned  int64
 }
 
-func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, seed uint64) (simRun, error) {
+// simulate plays one run until its time is up or the bot dies.
+func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, lessons *sim.Lessons, p int, seed uint64) (simRun, error) {
 	runID := fmt.Sprintf("sim%d-%d", p, seed)
-	b, err := bot.New(cfg, runID, 1)
-	if err != nil {
-		return simRun{}, err
-	}
-	me, _ := bot.New(cfg, runID, 1)
-	scratch, _ := bot.New(cfg, runID, 1)
-	w := sim.New(resources, cfg.Load.Rates, me, seed, simStart, time.Duration(cfg.Sim.LatencyMs)*time.Millisecond)
-	b.Attach(w.Link(), w.Now)
-
-	metrics := NewMetrics()
 	activityLog, err := newRunLog(cfg.ReportDir, runID, "activity")
 	if err != nil {
 		log.Printf("sim: activity log: %v", err)
@@ -136,14 +129,41 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	defer activityLog.close()
 	defer combatLog.close()
 
-	a := NewBotActor(b, resources, cfg.Load.Profiles[p], 0, nil, brain, metrics, activityLog, combatLog, newRoster("", ""), nil)
+	started := time.Now()
+	s, err := newSimPlay(cfg, resources, brain, lessons, cfg.Load.Profiles[p], cfg.Sim.Tapes[p], runID, seed, activityLog, combatLog)
+	if err != nil {
+		return simRun{}, err
+	}
+	s.play(time.Duration(cfg.Sim.DurationSec)*time.Second, func() bool { return true })
+	unanswered, uncast := s.world.Unanswered()
+	log.Printf("sim %s: %s of play in %s, died %v: %s", runID, s.world.Now().Sub(simStart), time.Since(started).Round(time.Millisecond), s.world.Died(), s.bot.metrics)
+	log.Printf("sim %s: unanswered %v, uncast skills %v", runID, unanswered, uncast)
+	return simRun{metrics: s.bot.metrics, earned: s.world.Earned()}, nil
+}
+
+// simPlay is a bot in a world of its own: the world makes the character recorded on a tape, and the bot then plays at
+// the world's clock, its ticks and the world's packets taken in time order on the goroutine that plays it.
+type simPlay struct {
+	world *sim.World
+	bot   *BotActor
+}
+
+func newSimPlay(cfg *config.Bot, resources *wz.Resources, brain *Brain, lessons *sim.Lessons, profile config.BotProfile, tape, runID string, seed uint64, activityLog, combatLog *runLog) (*simPlay, error) {
+	b, err := bot.New(cfg, runID, 1)
+	if err != nil {
+		return nil, err
+	}
+	me, _ := bot.New(cfg, runID, 1)
+	scratch, _ := bot.New(cfg, runID, 1)
+	w := sim.New(resources, cfg.Load.Rates, me, seed, simStart, time.Duration(cfg.Sim.LatencyMs)*time.Millisecond)
+	b.Attach(w.Link(), w.Now)
+	a := NewBotActor(b, resources, profile, 0, nil, brain, NewMetrics(), activityLog, combatLog, newRoster("", ""), nil)
 	a.rng = rand.New(rand.NewPCG(seed, uint64(b.Index)))
 	w.Listen(func(opcode uint16, body []byte) {
 		a.receive(&packetReceived{gen: b.Gen, opcode: opcode, body: body})
 	})
-	started := time.Now()
-	if err := w.Load(cfg.Sim.Tapes[p], scratch); err != nil {
-		return simRun{}, err
+	if err := w.Load(tape, scratch); err != nil {
+		return nil, err
 	}
 	// The recording made the character; what the profile has it carry on top comes as the bot is made live (prepare),
 	// and what it would buy in the cash shop, which the world has none of, comes with it.
@@ -159,12 +179,13 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 			log.Printf("sim %s: no room for %d", runID, sale.ItemID)
 		}
 	}
-	for _, tape := range cfg.Sim.BuffTapes {
-		other, _ := bot.New(cfg, runID, 1)
-		if err := w.Learn(tape, other); err != nil {
-			return simRun{}, err
-		}
-	}
+	w.Learn(lessons)
+	return &simPlay{world: w, bot: a}, nil
+}
+
+// play has the bot play for so long, until it dies or each, asked every second, says no.
+func (s *simPlay) play(long time.Duration, each func() bool) {
+	w, a := s.world, s.bot
 	var tick func()
 	tick = func() {
 		a.tick()
@@ -173,15 +194,42 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, p int, see
 	w.At(w.Now().Add(tickInterval), tick)
 	w.Every(lootInterval, a.pickUp)
 
-	end := simStart.Add(time.Duration(cfg.Sim.DurationSec) * time.Second)
+	end := w.Now().Add(long)
 	for at := w.Now(); at.Before(end) && !w.Died(); {
 		if at = at.Add(time.Second); at.After(end) {
 			at = end
 		}
 		w.Run(at)
+		if !each() {
+			return
+		}
 	}
-	unanswered, uncast := w.Unanswered()
-	log.Printf("sim %s: %s of play in %s, died %v: %s", runID, w.Now().Sub(simStart), time.Since(started).Round(time.Millisecond), w.Died(), metrics)
-	log.Printf("sim %s: unanswered %v, uncast skills %v", runID, unanswered, uncast)
-	return simRun{metrics: metrics, earned: w.Earned()}, nil
+}
+
+// respec has the character learn the skills its profile gives instead of those it was recorded with, and gives it the HP
+// and MP their growth skills would have grown it.
+func (s *simPlay) respec() {
+	a := s.bot
+	b := a.b
+	levels := make(map[uint32]int)
+	skills := a.profile.Skills
+	a.profile.Skills = nil
+	line := classLine(int(a.profile.Class))
+	for id, level := range b.Skills {
+		if slices.Contains(line, int(id/10000)) {
+			levels[id] = 0
+			a.profile.Skills = append(a.profile.Skills, fmt.Sprintf("%d:%d", id, level))
+		}
+	}
+	hadHP, hadMP := a.grown()
+	a.profile.Skills = skills
+	hp, mp := a.grown()
+	for _, entry := range skills {
+		var id uint32
+		var level int
+		if _, err := fmt.Sscanf(entry, "%d:%d", &id, &level); err == nil {
+			levels[id] = level
+		}
+	}
+	s.world.Teach(levels, min(int(b.MaxHP)+hp-hadHP, maxHPMP), min(int(b.MaxMP)+mp-hadMP, maxHPMP))
 }

@@ -122,10 +122,15 @@ func (r *roster) post(report cluster.LoadReport) {
 	}
 }
 
-// claim takes ground as the map the bot hunts on: the roster shows it to the other bots, and the bot keeps above the
-// hardest blow of its mobs from then on (danger).
-func (a *BotActor) claim(ground uint32) {
-	a.ground = ground
+// claim takes ground as the map the bot hunts on, at the exp a second with nothing priced (pace) and the meso of
+// potions a second its forecast of the ground promised: the roster shows it to the other bots, the bot keeps above the hardest blow of its mobs from then
+// on (danger), and its hunting there is held against that promise (ledger.promises). Only the forecast it chose the
+// ground by promises: every forecast promising, one of the ways to stock up the bot weighed came to nothing, promised
+// a Dark Knight 150 nothing, and its exp on the ground came to 31 times its forecast (docs/bot-history.ko.md
+// 2026-12-21).
+func (a *BotActor) claim(ground uint32, pace, potions float64) {
+	a.ground, a.potions = ground, potions
+	a.ledger.promises(ground, promise{exp: pace * a.brain.world.rates.Exp, potions: potions})
 	a.roster.claim(a.b.Name, a.b.Channel(), ground)
 	a.strikers = nil
 	if g, ok := a.brain.world.groundOn(ground); ok {

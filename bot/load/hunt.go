@@ -59,10 +59,17 @@ type huntExec struct {
 	// at least that (aim).
 	pace float64
 	lap  attackOption
+	// drops is the meso the drops of a kill of each mob bring the bot (mobDrops), the same while it hunts.
+	drops map[uint32]float64
 }
 
 func newHuntExec(a *BotActor, act *Action) *huntExec {
-	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now}
+	e := &huntExec{act: act, mapID: a.b.Map, lastKill: a.now, drops: make(map[uint32]float64)}
+	paid := pointTimes{hp: act.HPTime, mp: act.MPTime, meso: act.MesoTime}
+	if a.pointPaid != nil {
+		paid.spare = a.pointPaid.spare
+	}
+	a.pointPaid = &paid
 	if a.crew != nil {
 		e.zone = a.zone(act)
 	}
@@ -123,7 +130,7 @@ func (e *huntExec) tick(a *BotActor) status {
 	// A walk off the floor goes on as the route goes, to the floor or rope it was making for: a halt in the air drops
 	// the character short of the rope it then jumps for again, and one on a rope leaves it hanging there under the
 	// mobs' fire, which throws it off.
-	if walking && a.b.Foothold <= 0 {
+	if walking && (a.b.Aloft() || a.b.OnRope()) {
 		return status{kind: running}
 	}
 
@@ -303,8 +310,11 @@ func (e *huntExec) walkTo(a *BotActor, p types.Point[int16]) {
 		if to := lanes.find(m, p); to != nil && to == lanes.find(m, e.walkGoal) && to != lanes.find(m, me) {
 			return
 		}
-		// A character in the air or on a rope ends that first; one on a floor turns or goes on from its stride.
-		if a.b.Foothold <= 0 {
+		// A character in the air or on a rope ends that first; one on a floor turns or goes on from its stride. A jump
+		// the walk took off on is the walk's to the end: a walk put in its place took over from the takeoff, found no
+		// route from the top of the jump, and left a Bishop hanging there for the rest of the run
+		// (docs/bot-history.ko.md 2026-12-21).
+		if a.b.Aloft() || a.b.OnRope() {
 			e.walk.stop(a)
 			return
 		}
@@ -599,7 +609,7 @@ func (e *huntExec) finalAttack(a *BotActor, f *finalSwing) status {
 }
 
 // attackOption is an attack the bot makes from a point: the skill and the mobs it hits, with the exp its hits there are
-// worth and the seconds it costs, its action and its MP at its price (mpTime); hold is the seconds of its
+// worth and the seconds it costs, its action and its MP at its price (Action.MPTime); hold is the seconds of its
 // action alone, which the character stands still for. left is the way it faces, and jump tells a strike made at the top
 // of a jump straight up from the point (strikeFrom).
 type attackOption struct {
@@ -617,6 +627,8 @@ type attackOption struct {
 	casts int
 	cycle float64
 	again float64
+	// then is the seconds the attack that finishes what a sparing one left takes (after).
+	then float64
 	// wounds are what the strike does to each mob it hits.
 	wounds map[uint32]wound
 }
@@ -630,7 +642,18 @@ type wound struct {
 // span is the seconds the casts that kill what the option hits take: one after another, each no sooner than the
 // client lets the skill go again.
 func (o attackOption) span() float64 {
-	return o.took + float64(o.casts-1)*max(o.took, o.again)
+	return o.took + float64(o.casts-1)*max(o.took, o.again) + o.then
+}
+
+// after is the sparing strike o with lap going on after it until what they hit is dead: o kills nothing however often it
+// goes, so it is worth what it takes of the mobs lap does not hit and the casts it saves lap.
+func (o attackOption) after(lap attackOption) attackOption {
+	o.cycle, o.then = o.besides(lap), 0
+	if lap.took > 0 {
+		o.cycle += lap.cycle
+		o.then = lap.span() - o.saves(lap)
+	}
+	return o
 }
 
 // besides is the exp of what the strike takes of the mobs lap, the strike a plan makes over and over where it goes,
@@ -660,8 +683,11 @@ func (o attackOption) saves(lap attackOption) float64 {
 }
 
 // pick chooses the attack of skills the bot can use now that is worth most a second on the mobs it would hit, over the
-// casts of it that kill them all: the exp of their HP over the actions, each no sooner than the client lets the skill
-// go again, and the MP at its price (mpTime). A player strikes a crowd until it is dead, so what a move that gathers one
+// casts of it that kill them all: the exp of their kills over the actions, each no sooner than the client lets the
+// skill go again, and the MP at its price (Action.MPTime). A wounded mob's kill brings all its exp for the HP it has left:
+// held to the share of its exp its HP left keeps, a Red Wyvern a Brandish left at a tenth of its HP was worth less than
+// two whole ones a floor below, and a Hero left the top floor of 240040400 with mobs on it 12 times of 15
+// (docs/bot-history.ko.md 2026-12-21). A player strikes a crowd until it is dead, so what a move that gathers one
 // is worth is told by those casts, not by the next swing alone (gather, docs/bot-brain.ko.md 17). A crowd attack on one
 // mob is worth what one hit of it is, so a strike on one mob wins there. On a tie the way the bot faces and the order
 // of skills go first. A finisher spends the combo orbs the other attacks gain from, so it goes only when the orbs are
@@ -680,16 +706,22 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 	}
 	s := a.stats()
 	// The exp of a kill, its drops counted at the hunt's exp a second (huntRate).
-	kills := make(map[uint32]float64)
+	kills, expUp := make(map[uint32]float64), a.expUp()
 	killExp := func(model *wz.Mob) float64 {
 		exp, ok := kills[model.ID]
 		if !ok {
-			exp = float64(model.EXP) + a.mobDrops(model.ID)*e.act.MesoTime*a.huntRate()
+			drops, known := e.drops[model.ID]
+			if !known {
+				drops = a.mobDrops(model.ID)
+				e.drops[model.ID] = drops
+			}
+			exp = float64(model.EXP)*expUp + drops*e.act.MesoTime*a.huntRate()
 			kills[model.ID] = exp
 		}
 		return exp
 	}
 	var main, finisher attackOption
+	var sparing []attackOption
 	for _, skill := range skills {
 		if !a.swings(skill, left, air) {
 			continue
@@ -697,7 +729,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 		limit := a.mobCount(skill)
 		delay := a.meanDelay(skill, s)
 		hold := (strikeTime(skill, delay) + a.selfStun(skill)).Seconds()
-		price := mpTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
+		price := e.act.MPTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
 		best := &main
 		if sk := a.wz.Skills[skill]; sk != nil && sk.State() == wz.SkillStateCombo {
 			best = &finisher
@@ -721,11 +753,14 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 					mark := float64(a.b.MobBuffs[oid][constant.MobBuffShowdown])
 					w += f.share * dealt * exp * (100 + mark) / 100
 					dmg := s.worth(a, a.foe(oid), skill, i, len(hits), math.Inf(1))
+					// A mob the attack takes nothing of, or leaves 1 HP, is not killed by its casts.
+					if traitOf(skill).sparing && !model.Boss {
+						dmg = 0
+					}
 					prev := wounds[oid]
 					wounds[oid] = wound{exp: prev.exp + f.share*dealt*exp*(100+mark)/100, dealt: prev.dealt + f.share*dealt, cast: max(prev.cast, dmg), hp: hp}
-					// A mob the attack takes nothing of is not killed by its casts.
 					if dmg > 0 {
-						cycle += f.share * hp * exp * (100 + mark) / 100
+						cycle += f.share * killExp(model) * (100 + mark) / 100
 						casts = max(casts, int(math.Ceil(hp/dmg)))
 					}
 					if x, prop := a.mark(skill); x > mark {
@@ -734,9 +769,19 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 				}
 			}
 			o := attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold, casts: casts, cycle: cycle, again: a.again(skill).Seconds(), wounds: wounds}
+			if traitOf(skill).sparing && cycle == 0 {
+				sparing = append(sparing, o)
+				continue
+			}
 			if best.took == 0 || (o.cycle+o.once)/o.span() > (best.cycle+best.once)/best.span() {
 				*best = o
 			}
+		}
+	}
+	lap := main
+	for _, o := range sparing {
+		if o = o.after(lap); main.took == 0 || o.cycle/o.span() > (main.cycle+main.once)/main.span() {
+			main = o
 		}
 	}
 	best := main
@@ -1605,12 +1650,12 @@ func (e *huntExec) stay(a *BotActor, s charStats, at types.Point[int16], mobs ar
 // prices are what the bot's losses cost it as it hunts by act: a death the way back, and the exp it takes at what the
 // ground promises a second, as the ledger books it (BotActor.earned).
 func (a *BotActor) prices(act *Action) prices {
-	p := prices{hp: act.HPTime, mp: mpTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}
+	p := prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}
 	if a.free() {
 		p.mp = 0
 	}
 	p.dispel = a.rebuff(p.mp)
-	if rate := a.ledger.promise[a.b.Map]; rate > 0 {
+	if rate := a.ledger.promise[a.b.Map].exp; rate > 0 {
 		p.death += a.deathExp() / rate
 	}
 	return p

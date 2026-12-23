@@ -145,7 +145,7 @@ func (a *BotActor) summonAttack(s *summon) {
 	var pairs []dto.AttackPair
 	for _, oid := range targets {
 		model := a.wz.Monsters[a.b.Mobs[oid].MobId]
-		damage := uint32(a.summoned(model, s.skill, data, a.roll))
+		damage := uint32(a.summoned(model, s.skill, data, a.dice()))
 		if a.immune(oid, data.MAD > 0) {
 			damage = 1
 		}

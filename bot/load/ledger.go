@@ -24,7 +24,7 @@ type ledger struct {
 	last, since time.Time
 	spent       map[string]time.Duration
 	exp, kills  int64
-	promise     map[uint32]float64
+	promise     map[uint32]promise
 	yields      map[uint32]yield
 	// lost is what the deaths on each ground cost (lose), and died the ground of the death whose way back is still under
 	// way, 0 for none.
@@ -33,13 +33,19 @@ type ledger struct {
 	takings, supplies int64
 }
 
+// promise is the exp a second a forecast of a ground holds out to the bot, and the meso of potions it says the hunt there
+// drinks a second.
+type promise struct{ exp, potions float64 }
+
 // yield is the exp the bot earned hunting a ground against the exp the forecasts there promised for the same time,
-// what its hunting there picked up and the supplies it used up there (kept), and how many of the drops its kills left
-// there it picked up (fell, took).
+// what its hunting there picked up and the supplies it used up there (kept), against the potions
+// they promised (priced), and how many of the drops its kills left there it picked up (fell, took); its kills there, and
+// the seconds of hunting its strikes there cost (paid).
 type yield struct {
 	earned, promised, seconds float64
-	income, spend             float64
+	income, spend, priced     float64
 	dropped, picked           float64
+	kills, struck             float64
 }
 
 // loss is what deaths cost: the exp they took, in the seconds the forecast of their ground earns it in, and the seconds
@@ -54,13 +60,13 @@ const (
 	pickedDrops = 100
 )
 
-// promises records the exp a second the forecast of ground id promises the bot hunting there, against which the time
-// it then hunts there is held.
-func (l *ledger) promises(id uint32, rate float64) {
+// promises records what the forecast of ground id promises the bot hunting there, against which the time it then hunts
+// there is held.
+func (l *ledger) promises(id uint32, p promise) {
 	if l.promise == nil {
-		l.promise = make(map[uint32]float64)
+		l.promise = make(map[uint32]promise)
 	}
-	l.promise[id] = rate
+	l.promise[id] = p
 }
 
 // yielded is what hunting ground id earned against what its forecasts promised for the same time, how many seconds
@@ -76,7 +82,7 @@ func (l *ledger) yielded(id uint32) (ratio, seconds, income, spend float64) {
 // huntRate is the exp a second, at the brain's price of exp, that the bot's hunting on its map earned over the time
 // the ledger books there, or what the forecast of the ground promised before a minute of it.
 func (a *BotActor) huntRate() float64 {
-	rate := a.ledger.promise[a.b.Map]
+	rate := a.ledger.promise[a.b.Map].exp
 	if y := a.ledger.yields[a.b.Map]; y.seconds >= ledgerSpan.Seconds() {
 		rate = y.earned / y.seconds
 	}
@@ -151,10 +157,17 @@ func (l *ledger) took(id uint32) {
 	}
 }
 
-// hunted books time the bot spent on ground id other than away from the hunt, and the exp it earned there.
+// drank is the supplies hunting ground id used up against the potions its forecasts promised for the same time.
+func (l *ledger) drank(id uint32) tally {
+	y := l.yields[id]
+	return tally{found: y.spend, told: y.priced, seconds: y.seconds}
+}
+
+// hunted books time the bot spent on ground id other than away from the hunt, and the exp it earned there, while a
+// forecast promises it some: what it earns where none does is held against nothing.
 func (l *ledger) hunted(id uint32, took time.Duration, exp int64) {
-	rate, ok := l.promise[id]
-	if !ok {
+	p := l.promise[id]
+	if p.exp <= 0 {
 		return
 	}
 	if l.yields == nil {
@@ -162,7 +175,8 @@ func (l *ledger) hunted(id uint32, took time.Duration, exp int64) {
 	}
 	y := l.yields[id]
 	y.seconds += took.Seconds()
-	y.promised += rate * took.Seconds()
+	y.promised += p.exp * took.Seconds()
+	y.priced += p.potions * took.Seconds()
 	y.earned += float64(exp)
 	l.yields[id] = y
 }
@@ -177,6 +191,32 @@ func (l *ledger) kept(id uint32, takings, supplies int64) {
 	y.income += float64(takings + max(supplies, 0))
 	y.spend += float64(max(-supplies, 0))
 	l.yields[id] = y
+}
+
+// killed books a kill of the bot on ground id, and paid what a strike it made there cost in seconds of hunting.
+func (l *ledger) killed(id uint32) {
+	l.kills++
+	if y, ok := l.yields[id]; ok {
+		y.kills++
+		l.yields[id] = y
+	}
+}
+
+func (l *ledger) paid(id uint32, seconds float64) {
+	if y, ok := l.yields[id]; ok {
+		y.struck += seconds
+		l.yields[id] = y
+	}
+}
+
+// spare is what a kill on ground id leaves the bot for its strikes, in the seconds of hunting a meso is worth to it:
+// what it picked up there less what it drank for all but the strikes. False where it has killed none.
+func (l *ledger) spare(id uint32, meso float64) (float64, bool) {
+	y := l.yields[id]
+	if y.kills == 0 {
+		return 0, false
+	}
+	return max((y.income-y.spend)*meso+y.struck, 0) / y.kills, true
 }
 
 // bookDrop books a drop of the bot's own that it keeps as a kill leaves it and as the bot picks it up, before the drop
@@ -257,6 +297,12 @@ func (a *BotActor) account() {
 	for _, k := range pastimes {
 		parts = append(parts, fmt.Sprintf("%s=%.1f", k, l.spent[k].Seconds()))
 	}
+	if a.pointPaid != nil {
+		if spare, ok := l.spare(a.b.Map, a.pointPaid.meso); ok {
+			a.pointPaid.spare = spare
+		}
+	}
+	a.tellLore()
 	_, _, income, spend := l.yielded(a.b.Map)
 	a.combatLog.write(fmt.Sprintf("%s %s ledger %.0fs %s exp=%d kills=%d rate=%.0f worth=%d map=%d income=%.0f spend=%.0f",
 		a.now.Format("15:04:05.000"), a.b.Name, span.Seconds(), strings.Join(parts, " "), l.exp, l.kills,

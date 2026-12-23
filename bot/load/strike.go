@@ -87,14 +87,14 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 		for j := range damages {
 			switch {
 			case skill == healSkill:
-				damages[j].Damage = uint32(s.heal(a, mob, len(targets), a.roll))
+				damages[j].Damage = uint32(s.heal(a, mob, len(targets), a.dice()))
 			case a.roll(lo, hi) < avoid(mob.Mob):
 			case a.immune(oid, magic):
 				damages[j].Damage = 1
 			case magic:
-				damages[j].Damage = uint32(s.magic(a, mob, skill, a.roll) * charged)
+				damages[j].Damage = uint32(s.magic(a, mob, skill, a.dice()) * charged)
 			default:
-				damages[j].Damage = uint32(s.physical(a, mob, skill, a.roll) * charged)
+				damages[j].Damage = uint32(s.physical(a, mob, skill, a.dice()) * charged)
 			}
 		}
 		stop := a.scale(skill, i, damages)
@@ -289,6 +289,9 @@ func (a *BotActor) strikeSent(st *strike) {
 	}
 
 	a.metrics.attacked(st.skill, len(st.targets), st.dealt, st.most)
+	if t := a.pointPaid; t != nil {
+		a.ledger.paid(a.b.Map, float64(a.mpCost(st.skill))*t.mp+float64(a.hpCost(st.skill))*t.hp)
+	}
 	share := 0.0
 	if st.most > 0 {
 		share = st.dealt / st.most * 100
@@ -314,15 +317,14 @@ func (a *BotActor) kills(skill uint32, mob foe) bool {
 	if data != nil {
 		hits = data.Hits()
 	}
-	lowest := func(lo, hi float64) float64 { return lo }
 	var damage float64
 	switch {
 	case skill == healSkill, traitOf(skill).sparing && !mob.Boss, traitOf(skill).ambush:
 		return false
 	case a.magicSkill(skill):
-		damage = s.magic(a, mob, skill, lowest)
+		damage = s.magic(a, mob, skill, least)
 	default:
-		damage = s.physical(a, mob, skill, lowest)
+		damage = s.physical(a, mob, skill, least)
 	}
 	return damage*float64(hits)*a.targetFactor(skill, 0) >= float64(mob.MaxHP)
 }

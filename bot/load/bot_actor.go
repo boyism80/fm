@@ -48,6 +48,9 @@ type BotActor struct {
 	measured *charStats
 	// later is the character at the level above its own the brain last forecast a ground for (matured).
 	later *BotActor
+	// pointPaid is what a point of HP and of MP cost the bot on its last hunt (Action.HPTime, Action.MPTime), nil
+	// before its first.
+	pointPaid *pointTimes
 	// ranked are the attacks of rankedOn since then (attacks).
 	ranked   []uint32
 	rankedOn uint32
@@ -124,6 +127,8 @@ type BotActor struct {
 	roster      *roster
 	// ground is the map the brain chose to hunt on, as the roster shows it to the other bots.
 	ground uint32
+	// potions is the meso of potions a second the forecast it chose that ground by says the hunt there drinks.
+	potions float64
 	// strikers are the mobs of that ground.
 	strikers []uint32
 	listed   time.Time

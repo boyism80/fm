@@ -76,6 +76,15 @@ func (a *BotActor) publish() {
 	}
 }
 
+// symbol is the share of a Holy Symbol's x the kills of the crew's bots bring: all of it with a mate on the map, a third
+// for a bot alone (services/game Buffs.HolySymbolExpRate).
+func (c *crew) symbol() float64 {
+	if c == nil || c.size < 2 {
+		return 1.0 / 3
+	}
+	return 1
+}
+
 // mates are the names of the bots of the bot's party, its own among them.
 func (a *BotActor) mates() map[string]bool {
 	names := map[string]bool{a.b.Name: true}
@@ -148,14 +157,14 @@ func (a *BotActor) mends(skill uint32) float64 {
 }
 
 // heals is the bot's best party heal: the HP a cast restores to each in its area, and the seconds the cast takes
-// with its MP priced (mpTime); 0, 0 for a bot with none.
-func (a *BotActor) heals() (amount, seconds float64) {
+// with its MP at mp a point; 0, 0 for a bot with none.
+func (a *BotActor) heals(mp float64) (amount, seconds float64) {
 	for id := range a.b.Skills {
 		hp := a.healAmount(id)
 		if hp <= 0 {
 			continue
 		}
-		took := strikeTime(id, a.meanDelay(id, a.stats())).Seconds() + float64(a.skill(id).MP)*mpTime
+		took := strikeTime(id, a.meanDelay(id, a.stats())).Seconds() + float64(a.skill(id).MP)*mp
 		if amount == 0 || hp/took > amount/seconds {
 			amount, seconds = hp, took
 		}
@@ -203,7 +212,7 @@ func (a *BotActor) zone(act *Action) zone {
 				laps[k] = append(laps[k], a.lap(id, prices{hp: act.HPTime, mp: act.MPTime, death: act.DeathTime, hpDrink: act.HPGain, mpDrink: act.MPGain}, act.Boost, z, hunters))
 			}
 		}
-		amount, seconds := a.heals()
+		amount, seconds := a.heals(act.MPTime)
 		c.mu.Lock()
 		if m.laps == nil {
 			m.laps = make(map[uint32][][]lapped)
@@ -215,7 +224,13 @@ func (a *BotActor) zone(act *Action) zone {
 
 	k, pick := c.split(id, ceilings)
 	a.note(fmt.Sprintf("hunts piece %d of %d on %d (crew %v)", pick[a.member]+1, k+1, id, pick))
-	a.ledger.promises(id, laps[k][pick[a.member]].pace*a.brain.world.rates.Exp)
+	// Every lap is played at the same prices, so a piece costs of the ground's potions what it drinks of the whole map's.
+	whole, piece := laps[0][0], laps[k][pick[a.member]]
+	potions := a.potions
+	if drinks := whole.hpUse*act.HPTime + whole.mpUse*act.MPTime; drinks > 0 {
+		potions *= (piece.hpUse*act.HPTime + piece.mpUse*act.MPTime) / drinks
+	}
+	a.ledger.promises(id, promise{exp: piece.pace * a.brain.world.rates.Exp, potions: potions})
 	return splits[k][pick[a.member]]
 }
 

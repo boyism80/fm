@@ -20,8 +20,18 @@ local travel = {
 -- a portal in the 8-minute comparison (docs/bot-history.ko.md 2026-12-03).
 travel.HORIZON = 1200
 
--- Ships a player knows: the line whose timetable they keep, who sells the ticket (and which line of its list), who
--- lets the bot board, the tickets below and from level 30, and where the ship lands.
+-- The towns Spinel sells her world tour in.
+local TOUR_STANDS = { 100000000, 101000000, 102000000, 103000000, 104000000, 200000000, 211000000, 220000000, 240000000, 250000000, 260000000 }
+
+-- Where a passage back lands a character the server keeps no place for: Henesys.
+local HOME = 100000000
+
+-- Ways between lands a player knows. A ship has the line whose timetable they keep, who sells the ticket (and which line
+-- of its list), who lets the bot board, the tickets below and from level 30, and where the ship lands. The others leave
+-- when the bot asks: whom it asks (boarder) and which line of its list (option), or the portal behind a door it enters;
+-- the maps the way starts from (stands); the fare; and for one that is not there at once, the seconds it takes from the
+-- asking, with the maps it waits and rides in. One that keeps the place the bot left (keeps) has a way back there
+-- (back).
 travel.FERRIES = {
     { line = "Boats", seller = 1032007, boarder = 1032008, tickets = { 4031044, 4031045 }, min_level = 15, waiting = 101000301, deck = 200090010, cabin = 200090011, dest = 200000100 },
     { line = "Boats", seller = 2012000, seller_option = 1, usher = 2012006, usher_option = 1, boarder = 2012001, tickets = { 4031046, 4031047 }, min_level = 0, waiting = 200000112, deck = 200090000, cabin = 200090001, dest = 101000300 },
@@ -31,6 +41,22 @@ travel.FERRIES = {
     { line = "Flight", seller = 2082000, boarder = 2082001, tickets = { 4031044, 4031045 }, min_level = 0, waiting = 240000111, deck = 200090210, dest = 200000100 },
     { line = "Geenie", seller = 2012000, seller_option = 4, usher = 2012006, usher_option = 5, boarder = 2012025, tickets = { 4031575, 4031576 }, min_level = 0, waiting = 200000152, deck = 200090400, dest = 260000100 },
     { line = "Geenie", seller = 2102002, boarder = 2102000, tickets = { 4031044, 4031045 }, min_level = 0, waiting = 260000110, deck = 200090410, dest = 200000100 },
+    { line = "Crane", boarder = 2090005, option = 1, stands = { 200000141 }, fare = 6000, seconds = 60, deck = 200090300, min_level = 0, dest = 250000100 },
+    { line = "Crane", boarder = 2090005, option = 1, stands = { 250000100 }, fare = 6000, seconds = 60, deck = 200090310, min_level = 0, dest = 200000100 },
+    { line = "Herb Town", boarder = 2090005, option = 2, stands = { 250000100 }, fare = 1500, min_level = 0, dest = 251000000 },
+    { line = "Herb Town", boarder = 2090005, stands = { 251000000 }, fare = 1500, min_level = 0, dest = 250000100 },
+    { line = "Dolphin", boarder = 2060009, option = 2, stands = { 230000000 }, fare = 10000, min_level = 0, dest = 251000100 },
+    { line = "Dolphin", boarder = 2093004, option = 1, stands = { 251000100 }, fare = 10000, min_level = 0, dest = 230000000 },
+    { line = "Elevator", portal = "in00", door = "elevator", stands = { 222020200 }, fare = 0, seconds = 110, waiting = 222020210, deck = 222020211, min_level = 0, dest = 222020100 },
+    { line = "Elevator", portal = "in00", door = "elevator", stands = { 222020100 }, fare = 0, seconds = 110, waiting = 222020110, deck = 222020111, min_level = 0, dest = 222020200 },
+    { line = "Florina", boarder = 1002002, option = 1, stands = { 104000000 }, fare = 1500, keeps = true, min_level = 0, dest = 110000000 },
+    { line = "Florina", boarder = 2010005, option = 1, stands = { 200000000 }, fare = 1500, keeps = true, min_level = 0, dest = 110000000 },
+    { line = "Florina", boarder = 2040048, option = 1, stands = { 220000000 }, fare = 1500, keeps = true, min_level = 0, dest = 110000000 },
+    { line = "Florina", boarder = 1081001, stands = { 110000000 }, fare = 0, back = true, min_level = 0, dest = HOME },
+    { line = "World Tour", boarder = 9000020, option = 1, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 500000000 },
+    { line = "World Tour", boarder = 9000020, option = 2, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 740000000 },
+    { line = "World Tour", boarder = 9000020, option = 6, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 701000000 },
+    { line = "World Tour", boarder = 9000020, option = 1, stands = { 500000000, 740000000, 701000000 }, fare = 0, back = true, min_level = 0, dest = HOME },
 }
 
 -- How long the way from ground g to its town and back takes (by a return scroll the bot carries, or over land).
@@ -185,9 +211,17 @@ local function cab_to(s, from, to, dest_town)
     return cab, go
 end
 
--- Where the walk to a ship ends: its boarding clerk, or the usher who takes the bot to the clerk's platform.
-function travel.ferry_gate(f)
-    return npc_map(f.usher or f.boarder)
+-- Where the walk from map `from` to a ship ends: its boarding clerk, or the usher who takes the bot to the clerk's
+-- platform; of the maps another way starts from, the one of the shortest walk. Nil when no walk leads there.
+function travel.ferry_gate(f, from)
+    local best, fewest = nil, nil
+    for _, map in ipairs(f.stands or { npc_map(f.usher or f.boarder) }) do
+        local portal, steps = route(from, map)
+        if portal ~= nil and (best == nil or steps < fewest) then
+            best, fewest = map, steps
+        end
+    end
+    return best
 end
 
 -- How long the way over land from map `from` to map `to` takes: by walking, or by a taxi, through the walk to the
@@ -233,56 +267,89 @@ function travel.trip(s, from, to, dest_town, spent)
     return best, how
 end
 
--- The ships the bot takes one after another from map `from` to the land of map `to`, when the walk does not reach
--- it: one ship, or one to a land whose ship goes on there (Victoria Island to Ludibrium changes at Orbis). Nil when
--- none does.
-function travel.voyages(s, from, to)
-    local function sails(f, at)
-        return s.level >= f.min_level and route(at, travel.ferry_gate(f)) ~= nil
+-- When way f, asked `clock` seconds from now, lands: a ship by its timetable. A fare costs the seconds of hunting its
+-- price is worth to the bot. A door stands open for part of the round of its lift, there and back: the wait for it
+-- is half that round. A run that crosses by the map command waits for none.
+local function lands_at(f, clock)
+    if FERRY_WARP then
+        return clock
     end
-    for _, f in ipairs(travel.FERRIES) do
-        if sails(f, from) and route(f.dest, to) ~= nil then
-            return { f }
+    if f.fare == nil then
+        local _, lands = sailing(f.line, clock)
+        return lands
+    end
+    return clock + TAXI_TALK + (f.seconds or 0) * (f.door and 2 or 1) + f.fare * memory.meso_time
+end
+
+-- The voyages `on` with f after them, which the bot sets out to from the last dock, or from map `from` before the first:
+-- the seconds until it lands (lands), and the return scroll the way to the first gate reads (scroll). Nil when no walk
+-- leads to its gate.
+local function sail(s, on, f, from)
+    local at = #on > 0 and on[#on].dest or from
+    local gate = travel.ferry_gate(f, at)
+    if gate == nil then
+        return nil
+    end
+    local walk, way = travel.trip(s, at, gate, town_of(gate), on.scroll)
+    if walk == nil then
+        return nil
+    end
+    local voyages = { unpack(on) }
+    voyages[#voyages + 1] = f
+    voyages.scroll = #on == 0 and way and way.scroll or on.scroll
+    voyages.lands = lands_at(f, (on.lands or 0) + walk)
+    return voyages
+end
+
+-- The lands over the sea from map `from`, each as the ships the bot takes there one after another (Victoria Island to
+-- Ludibrium changes at Orbis), by those that land it there the soonest; the soonest land comes first. One the walk from
+-- a land before leads to is none, and a way back leads only where the voyages before it left from.
+function travel.lands(s, from)
+    local list, open = {}, {}
+    local function reached(dest)
+        local by_walk = route(from, dest) ~= nil
+        for _, on in ipairs(list) do
+            by_walk = by_walk or route(on[#on].dest, dest) ~= nil
         end
+        return by_walk
     end
-    for _, f in ipairs(travel.FERRIES) do
-        if sails(f, from) then
-            for _, g in ipairs(travel.FERRIES) do
-                if g.line ~= f.line and sails(g, f.dest) and route(g.dest, to) ~= nil then
-                    return { f, g }
-                end
+    local on = {}
+    while on ~= nil do
+        for _, f in ipairs(travel.FERRIES) do
+            local goes = s.level >= f.min_level and s.meso >= (f.fare or 0)
+            for _, g in ipairs(on) do
+                goes = goes and not (f.back and g.line == f.line)
             end
+            local voyages = goes and not reached(f.dest) and sail(s, on, f, from)
+            if voyages then
+                open[#open + 1] = voyages
+            end
+        end
+        table.sort(open, function(p, q) return p.lands < q.lands end)
+        repeat
+            on = table.remove(open, 1)
+        until on == nil or not reached(on[#on].dest)
+        list[#list + 1] = on
+    end
+    return list
+end
+
+-- The ships the bot takes one after another from map `from` to the land of map `to`, when the walk does not reach
+-- it. Nil when none does.
+function travel.voyages(s, from, to)
+    for _, voyages in ipairs(travel.lands(s, from)) do
+        if route(voyages[#voyages].dest, to) ~= nil then
+            return voyages
         end
     end
     return nil
 end
 
--- How long the voyages take the bot from where it is to map `to` of town `dest_town`: each walk to a gate, the wait
--- for its ship and the sailing (none in a run that crosses by the map command), and the way from the last dock. Nil
--- when a walk does not lead there.
+-- How long the voyages take the bot from where it is to map `to` of town `dest_town`, with the way from the last dock.
+-- Nil when no walk leads there.
 function travel.voyage_seconds(s, voyages, to, dest_town)
-    local at, clock, scroll = s.map, 0, nil
-    for i, f in ipairs(voyages) do
-        local gate = travel.ferry_gate(f)
-        local walk, way = travel.trip(s, at, gate, town_of(gate), scroll)
-        if walk == nil then
-            return nil
-        end
-        if i == 1 then
-            scroll = way and way.scroll
-        end
-        clock = clock + walk
-        if not FERRY_WARP then
-            local _, lands = sailing(f.line, clock)
-            clock = lands
-        end
-        at = f.dest
-    end
-    local from_dock = travel.trip(s, at, to, dest_town, scroll)
-    if from_dock == nil then
-        return nil
-    end
-    return clock + from_dock
+    local from_dock = travel.trip(s, voyages[#voyages].dest, to, dest_town, voyages.scroll)
+    return from_dock and voyages.lands + from_dock
 end
 
 -- How long the way from where the bot is to map `to` of town `dest_town` takes: over land or by a scroll
@@ -353,12 +420,32 @@ local function voyage(s, to, why)
         return nil
     end
     -- A run that does not wait out ships walks to the gate and crosses by the map command there.
-    if FERRY_WARP then
-        local gate = travel.ferry_gate(f)
-        if s.map ~= gate then
-            return travel.step(s, gate, why .. ".gate", town_of(gate))
+    local gate = travel.ferry_gate(f, s.map)
+    if (FERRY_WARP or f.fare ~= nil) and s.map ~= gate then
+        return travel.step(s, gate, why .. ".gate", town_of(gate))
+    end
+    if f.keeps then
+        for _, g in ipairs(travel.FERRIES) do
+            if g.back and g.line == f.line then
+                g.dest = s.map
+            end
         end
+    end
+    if FERRY_WARP then
         return { kind = "warp", map = f.dest }, why .. ".warp"
+    end
+    if f.fare ~= nil then
+        local ask = { kind = "talk", npc = f.boarder, count = f.option }
+        if f.portal ~= nil then
+            ask = { kind = "portal", map = s.map, portal = f.portal }
+        end
+        if blocked(ask) or f.door ~= nil and not door_open(f.door) then
+            return { kind = "hold" }, why .. ".wait"
+        end
+        if f.deck ~= nil then
+            travel.aboard = { ferry = f, station = s.map, since = s.now, lands = s.now + TAXI_TALK + f.seconds }
+        end
+        return ask, why .. ".board"
     end
     local ticket = s.level < 30 and f.tickets[1] or f.tickets[2]
     local talk, via

@@ -184,15 +184,14 @@ func (p *pet) reach(skills constant.PetSkill) int16 {
 	return petSweep
 }
 
-// sweeps tells which drops the pet sweeps up while its owner stands at me: those on the owner's floor within its reach
-// across (DropPool_FindPetSweepDir 0x4D2013), none when no pet that sweeps is out. Drops on another floor stay where
-// they are until the owner goes there.
-func (p *pet) sweeps(me types.Point[int16]) func(at types.Point[int16]) bool {
+// sweeps tells which drops of map m the pet sweeps up while its owner stands at me: those on the owner's floor within
+// its reach across (DropPool_FindPetSweepDir 0x4D2013), none when no pet that sweeps is out. Drops on another floor
+// stay where they are until the owner goes there.
+func (p *pet) sweeps(m *wz.Map, me types.Point[int16]) func(at types.Point[int16]) bool {
 	it, ok := p.item()
 	if !ok || it.PetSkills&constant.PetSkillDropSweep == 0 {
 		return func(types.Point[int16]) bool { return false }
 	}
-	m := p.a.wz.Maps[p.a.b.Map]
 	floor, reach := lanes.find(m, me), p.reach(it.PetSkills)
 	return func(at types.Point[int16]) bool {
 		return floor != nil && abs16(at.X-me.X) < reach && lanes.find(m, at) == floor

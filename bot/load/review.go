@@ -87,7 +87,7 @@ func (e *huntExec) clear(a *BotActor, s charStats, me types.Point[int16], first,
 			break
 		}
 		seconds += a.attackTime(skill, a.meanDelay(skill, s), len(targets)).Seconds() +
-			mpTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
+			e.act.MPTime*float64(a.mpCost(skill)) + e.act.HPTime*float64(a.hpCost(skill))
 		for i, oid := range targets {
 			hp[oid] = left(oid) - damages[i]
 			if hp[oid] <= 0 {

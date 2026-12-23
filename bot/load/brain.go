@@ -120,8 +120,9 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	L.SetGlobal("TRAVEL_WARP", lua.LBool(br.travelWarp))
 	L.SetGlobal("USE_GAP", lua.LNumber(useGap.Seconds()))
 	L.SetGlobal("GROUND", lua.LNumber(a.profile.Ground))
+	L.SetGlobal("MESO_TIME", lua.LNumber(a.profile.MesoTime))
 	L.SetGlobal("claim", L.NewFunction(func(L *lua.LState) int {
-		a.claim(uint32(L.CheckInt(1)))
+		a.claim(uint32(L.CheckInt(1)), float64(L.OptNumber(2, 0)), float64(L.OptNumber(3, 0)))
 		return 0
 	}))
 	L.SetGlobal("grounds", L.NewFunction(func(L *lua.LState) int {
@@ -200,12 +201,12 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		return 2
 	}))
 	L.SetGlobal("yielded", L.NewFunction(func(L *lua.LState) int {
-		id := uint32(L.CheckInt(1))
-		_, seconds, _, spend := a.ledger.yielded(id)
-		L.Push(lua.LNumber(a.yield(id)))
-		L.Push(lua.LNumber(spend))
-		L.Push(lua.LNumber(seconds / (seconds + knownSeconds)))
-		return 3
+		L.Push(lua.LNumber(a.yield(uint32(L.CheckInt(1)))))
+		return 1
+	}))
+	L.SetGlobal("potion_yield", L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LNumber(a.potionYield(uint32(L.CheckInt(1)))))
+		return 1
 	}))
 	L.SetGlobal("walk_time", L.NewFunction(func(L *lua.LState) int {
 		from, to := uint32(L.CheckInt(1)), uint32(L.CheckInt(2))
@@ -327,6 +328,15 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	}))
 	L.SetGlobal("npc_map", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LNumber(w.npcs[uint32(L.CheckInt(1))]))
+		return 1
+	}))
+	// Whether the door named so on the bot's map stands open: a reactor the server plays shut by a state past the first.
+	L.SetGlobal("door_open", L.NewFunction(func(L *lua.LState) int {
+		open := false
+		for _, r := range a.b.Reactors {
+			open = open || r.Name == L.CheckString(1) && r.State == 0
+		}
+		L.Push(lua.LBool(open))
 		return 1
 	}))
 	L.SetGlobal("town_of", L.NewFunction(func(L *lua.LState) int {

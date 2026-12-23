@@ -265,6 +265,13 @@ func (bd *body) collide(oid uint32, me types.Point[int16], damage int) {
 	if me.X < mob.Position.X {
 		dir = 1
 	}
+	// Power Guard turns its share of a touch back on the mob, and the server takes that much less HP
+	// (UserLocal_SetDamaged 0x7AE52D, the game's reflect_via_power_guard).
+	var reflect uint8
+	if damage > 0 {
+		guard, _ := a.b.Buff(constant.BuffFlagPowerguard)
+		reflect = uint8(max(guard, 0))
+	}
 	_ = a.b.Send(&request.Damaged{
 		UpdateTick: uint32(a.now.UnixMilli()),
 		Type:       constant.IncomingHitCollide,
@@ -272,6 +279,7 @@ func (bd *body) collide(oid uint32, me types.Point[int16], damage int) {
 		MobID:      mob.MobId,
 		OID:        oid,
 		Direction:  dir,
+		Reflect:    reflect,
 	})
 	a.metrics.add(&a.metrics.Hits, 1)
 }

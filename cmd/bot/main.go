@@ -137,7 +137,12 @@ func runLoad(cfg *config.Bot, master, token string) int {
 	if resources == nil {
 		return 2
 	}
-	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates))
+	world := load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates)
+	if err := world.ReadLore(cfg.Load.Lore); err != nil {
+		log.Printf("load: lore: %v", err)
+		return 2
+	}
+	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, world)
 	if err != nil {
 		log.Printf("load: brain: %v", err)
 		return 2
@@ -148,7 +153,11 @@ func runLoad(cfg *config.Bot, master, token string) int {
 	system.GetRoot().Spawn(actor.PropsFromProducer(func() actor.Actor {
 		return load.NewRunner(cfg, resources, brain, master, token, done)
 	}))
-	return <-done
+	code := <-done
+	if err := world.SaveLore(); err != nil {
+		log.Printf("load: lore: %v", err)
+	}
+	return code
 }
 
 func runSim(cfg *config.Bot) int {
@@ -156,13 +165,22 @@ func runSim(cfg *config.Bot) int {
 	if resources == nil {
 		return 2
 	}
-	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates))
+	world := load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates)
+	if err := world.ReadLore(cfg.Load.Lore); err != nil {
+		log.Printf("sim: lore: %v", err)
+		return 2
+	}
+	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, world)
 	if err != nil {
 		log.Printf("sim: brain: %v", err)
 		return 2
 	}
 	if err := load.RunSim(cfg, resources, brain); err != nil {
 		log.Printf("sim: %v", err)
+		return 2
+	}
+	if err := world.SaveLore(); err != nil {
+		log.Printf("sim: lore: %v", err)
 		return 2
 	}
 	return 0

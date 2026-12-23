@@ -362,14 +362,6 @@ func (a *BotActor) mpCost(skill uint32) int {
 	return cost
 }
 
-// mpTime is the seconds of hunting one MP is worth to the bot as it picks an attack. A spell goes only where it saves
-// that much more time over a cheaper one, whatever the ground pays: picked at what the ground made a meso worth, MP was
-// free on one thought to pay, and a Bishop cast Genesis for 3700 MP at mobs Shining Ray kills in one hit for 50. Over
-// eight grounds in the simulator 0.0005 took a fifth off what its hunting lost and kept the exp, and 0.0009 took a fifth
-// off the exp where the mobs take two casts; as a share of the bot's pool it held warriors back from their attacks
-// (docs/bot-history.ko.md 2026-12-20).
-const mpTime = 0.0005
-
 // free is whether Infinity is on: neither a skill nor Magic Guard's share of a blow takes MP then.
 func (a *BotActor) free() bool {
 	infinity, _ := a.b.Buff(constant.BuffFlagInfinity)
@@ -384,6 +376,17 @@ func (a *BotActor) mpShare() float64 {
 	}
 	uptime, _ := kept(d, 0)
 	return 1 - uptime
+}
+
+// expUp is how many times its exp a kill brings the bot over a hunt, with the Holy Symbol it keeps up. Its drops grow no
+// more with it: a forecast that left it out took the exp it brought for more kills, and so for more meso.
+func (a *BotActor) expUp() float64 {
+	d, _ := a.given(giftExp)
+	if d == nil || d.Time <= 0 {
+		return 1
+	}
+	uptime, _ := kept(d, 0)
+	return 1 + float64(d.X)/100*uptime*a.crew.symbol()
 }
 
 // mpWant is the MP a skill wants with no buff on: its mpCon, times the amplifier's x for an amplified spell.
@@ -431,6 +434,16 @@ func (a *BotActor) roll(lo, hi float64) float64 {
 	return lo + (hi-lo)*a.rng.Float64()
 }
 
+// dice are the rolls of a hit the bot makes.
+func (a *BotActor) dice() roller {
+	return roller{between: a.roll, chance: func(p float64) float64 {
+		if a.rng.Float64() < p {
+			return 1
+		}
+		return 0
+	}}
+}
+
 // mobHit is the damage the client reports when a mob touches the character or one of its attacks lands, 0 on a
 // dodge: a magic attack takes CalcMobMagicDamage (0x658B98), a touch or a weapon attack CalcMobPhysicalDamage
 // (0x6587B5) with the attack's own PAD when it has one.
@@ -461,7 +474,7 @@ func (s charStats) physicalHit(a *BotActor, mob *wz.Mob, pad int) int {
 	if s.physicalMiss(mob) > a.rng.Float64()*100 {
 		return 0
 	}
-	return int(s.physicalDamage(a, mob, pad, a.roll))
+	return int(s.physicalDamage(a, mob, pad, a.dice()))
 }
 
 // physicalMiss is the chance in percent that a mob's physical hit misses the character (CalcMobPhysicalMiss
@@ -476,9 +489,9 @@ func (s charStats) physicalMiss(mob *wz.Mob) float64 {
 }
 
 // physicalDamage is the damage of a physical hit that lands: the mob's PAD rolled and cut by the character's defense.
-func (s charStats) physicalDamage(a *BotActor, mob *wz.Mob, pad int, roll func(lo, hi float64) float64) float64 {
+func (s charStats) physicalDamage(a *BotActor, mob *wz.Mob, pad int, roll roller) float64 {
 	p := float64(min(max(pad, 0), 1999))
-	raw := roll(0.8*p, 0.85*p) * p * 0.01
+	raw := roll.between(0.8*p, 0.85*p) * p * 0.01
 	pdd := float64(min(max(s.pdd, 0), 1999))
 	std := 0.0
 	if s.line.standard < len(a.wz.StandardPDD) {
@@ -500,10 +513,11 @@ func (s charStats) physicalDamage(a *BotActor, mob *wz.Mob, pad int, roll func(l
 }
 
 // hardestHit is the HP and the MP the character loses to the mob's strongest blow that lands, at roll: its touch or
-// any of its attacks, a magic one by its MAD. Magic Guard, which the bot keeps up, takes its share from MP instead
-// (absorb_magic_guard in the game's skill script), so a guarding bot must keep that much MP as well.
-func (s charStats) hardestHit(a *BotActor, mob *wz.Mob, roll func(lo, hi float64) float64) (hp, mp float64) {
-	d := s.physicalDamage(a, mob, mob.PADamage, roll)
+// any of its attacks, a magic one by its MAD, a touch less what Power Guard turns back. Magic Guard, which the bot
+// keeps up, takes its share from MP instead (absorb_magic_guard in the game's skill script), so a guarding bot must
+// keep that much MP as well.
+func (s charStats) hardestHit(a *BotActor, mob *wz.Mob, roll roller) (hp, mp float64) {
+	d := math.Floor(s.physicalDamage(a, mob, mob.PADamage, roll) * a.touchKept())
 	for _, at := range mob.Attacks {
 		switch {
 		case at.Magic:
@@ -513,6 +527,18 @@ func (s charStats) hardestHit(a *BotActor, mob *wz.Mob, roll func(lo, hi float64
 		}
 	}
 	return a.guarded(d)
+}
+
+// touchKept is the share of a touch the character's HP still takes under its Power Guard: the server takes the
+// guard's whole share off, uncapped, so a share of 100% or more (the Page's level 30 has x 2400) leaves none
+// (reflect_via_power_guard).
+func (a *BotActor) touchKept() float64 {
+	for _, id := range []constant.SkillID{constant.SkillPowerGuard, constant.SkillPowerGuard1201007} {
+		if data := a.skill(uint32(id)); data != nil {
+			return max(1-float64(data.X)/100, 0)
+		}
+	}
+	return 1
 }
 
 // guarded is what a blow of d damage takes of the character's HP, and of its MP where it has Magic Guard.
@@ -568,22 +594,27 @@ func (s charStats) hurts(a *BotActor, mob *wz.Mob, attack *wz.MobAttack) hurt {
 		pad = attack.PADamage
 	}
 	lands := 1 - s.physicalMiss(mob)/100
-	damage := func(roll func(lo, hi float64) float64) (hp, mp float64) {
-		return a.guarded(s.physicalDamage(a, mob, pad, roll))
+	// Power Guard, which the bot keeps up, takes its share off a touch (body.collide).
+	kept := 1.0
+	if attack == nil {
+		kept = a.touchKept()
+	}
+	damage := func(roll roller) (hp, mp float64) {
+		return a.guarded(math.Floor(s.physicalDamage(a, mob, pad, roll) * kept))
 	}
 	if attack != nil && attack.Magic {
 		lands = 1 - s.magicMiss(mob)
-		damage = func(roll func(lo, hi float64) float64) (hp, mp float64) { return a.guarded(s.magicDamage(mob, roll)) }
+		damage = func(roll roller) (hp, mp float64) { return a.guarded(s.magicDamage(mob, roll)) }
 	}
 	hp, mp := damage(mean)
 	hardest, _ := damage(most)
-	least, _ := damage(func(lo, _ float64) float64 { return lo })
-	h := hurt{lands: lands, hp: lands * hp, mp: lands * mp, hp2: lands * (hp*hp + (hardest-least)*(hardest-least)/12)}
+	lightest, _ := damage(least)
+	h := hurt{lands: lands, hp: lands * hp, mp: lands * mp, hp2: lands * (hp*hp + (hardest-lightest)*(hardest-lightest)/12)}
 	switch full := float64(a.b.MaxHP); {
-	case least >= full:
+	case lightest >= full:
 		h.kills = lands
 	case hardest > full:
-		h.kills = lands * (hardest - full) / (hardest - least)
+		h.kills = lands * (hardest - full) / (hardest - lightest)
 	}
 	return h
 }
@@ -638,13 +669,13 @@ func (s charStats) magicHit(a *BotActor, mob *wz.Mob) int {
 	if e > 0 && a.roll(0.1*e, e) >= float64(min(max(mob.ACC, 0), 999)) {
 		return 0
 	}
-	return int(s.magicDamage(mob, a.roll))
+	return int(s.magicDamage(mob, a.dice()))
 }
 
 // magicDamage is the mob's MAD cut by the character's magic defense and stats (CalcMobMagicDamage).
-func (s charStats) magicDamage(mob *wz.Mob, roll func(lo, hi float64) float64) float64 {
+func (s charStats) magicDamage(mob *wz.Mob, roll roller) float64 {
 	m := float64(min(max(mob.MADamage, 0), 1999))
-	raw := roll(0.75*m, 0.8*m) * m * 0.01
+	raw := roll.between(0.75*m, 0.8*m) * m * 0.01
 	mdd := float64(min(max(s.mdd, 0), 1999))
 	dmg := raw - (float64(s.luk)*0.2+float64(s.str)/7+float64(s.dex)/6+mdd)*s.line.ward
 	return math.Max(dmg, 1)
@@ -681,14 +712,29 @@ func landing(lo, hi float64, mob *wz.Mob) float64 {
 	return min(max((hi-avoid(mob))/(hi-lo), 0), 1)
 }
 
-// mean stands for a roll when the brain weighs what an attack does on average.
-func mean(lo, hi float64) float64 {
-	return (lo + hi) / 2
+// roller is how a hit takes its random parts: between is a draw from lo to hi, and chance what an event of chance p
+// (0 to 1) counts for. A hit rolls them (BotActor.dice), and the brain weighs one by its mean, its most or its least.
+type roller struct {
+	between func(lo, hi float64) float64
+	chance  func(p float64) float64
 }
 
-// most stands for a roll when the brain weighs the most an attack does.
-func most(_, hi float64) float64 {
-	return hi
+// mean stands for the rolls when the brain weighs what an attack does on average: an event counts by its chance.
+var mean = roller{
+	between: func(lo, hi float64) float64 { return (lo + hi) / 2 },
+	chance:  func(p float64) float64 { return p },
+}
+
+// most stands for the rolls when the brain weighs the most an attack does.
+var most = roller{
+	between: func(_, hi float64) float64 { return hi },
+	chance:  func(p float64) float64 { return min(math.Ceil(p), 1) },
+}
+
+// least stands for the rolls when the brain weighs the least an attack does.
+var least = roller{
+	between: func(lo, _ float64) float64 { return lo },
+	chance:  func(p float64) float64 { return max(math.Floor(p), 0) },
 }
 
 // actionNames is the client's action table by index (Action_InitNames 0x483DF3). Some swings are in it more than
@@ -767,7 +813,7 @@ func (f foe) kept(magic bool) float64 {
 
 // physical is one landed hit of a weapon attack (docs/analysis/client-damage §5), with roll drawing each random
 // factor.
-func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi float64) float64) float64 {
+func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll roller) float64 {
 	// The client figures a sparing attack's hit as 1 before anything else (0x6548E4); the game's script sets the
 	// damage it does.
 	if traitOf(skill).sparing {
@@ -777,7 +823,7 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 	gap := max(int(mob.Level)-s.level, 0)
 	w := float64(min(max(s.pad, 0), 5000))
 	q := (5*float64(s.mastery) + 10) * 0.009
-	main := func(stat int) float64 { return roll(q*float64(stat), float64(stat)) }
+	main := func(stat int) float64 { return roll.between(q*float64(stat), float64(stat)) }
 	// A ranged weapon hits as a shot only when the client fires it: a skill it swings on its melee path does so by its
 	// own action.
 	action := ""
@@ -802,7 +848,7 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 	}
 	base := a.formula(s, skill, shot, action, a.swinging(skill, s, roll)).figure(s, w, main)
 	if traitOf(skill).lucky {
-		base = 5 * roll(0.5*float64(s.luk), float64(s.luk)) * w / 100
+		base = 5 * roll.between(0.5*float64(s.luk), float64(s.luk)) * w / 100
 	}
 	if half {
 		base /= 2
@@ -813,7 +859,7 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 	// The skill's own element, then the weapon's charge, go on before the mob's defense comes off (0x6548E4).
 	base *= a.element(mob.Mob, skill, 1)
 	base *= a.charge(mob.Mob)
-	base -= roll(0.5, 0.6) * mob.pdd()
+	base -= roll.between(0.5, 0.6) * mob.pdd()
 	captured := base
 	if percent := a.percent(skill, data); percent > 0 {
 		base = base * percent / 100
@@ -828,10 +874,8 @@ func (s charStats) physical(a *BotActor, mob foe, skill uint32, roll func(lo, hi
 		base *= float64(int(min(a.hidden(), data.Time).Seconds())/3 + 1)
 	}
 	// A crit adds its percent past 100 of the hit as it stood before the skill's damage (the server's
-	// attack.physical). A roll crits on its chance, the lowest never, and a mean weighs a hit a crit when most do.
-	if roll(0, 100) >= 100-s.critChance {
-		base += captured * (s.critPercent - 100) / 100
-	}
+	// attack.physical).
+	base += roll.chance(min(max(s.critChance, 0), 100)/100) * captured * (s.critPercent - 100) / 100
 	if berserk := a.berserk(); berserk != nil && int(a.b.HP)*100/max(int(a.b.MaxHP), 1) <= berserk.X {
 		base = base * float64(100+berserk.Damage) / 100
 	}
@@ -869,9 +913,9 @@ func (a *BotActor) formula(s charStats, skill uint32, shot bool, action string, 
 // swinging reports whether the client counts the attack's action a swing (0x65567D): the share of its actions that
 // are swingO1 to swingPF, of which the client plays one at random (attackActions), or for a Rush three times in five
 // (0x65513E), each drawn by roll; a mean counts it a swing where most are.
-func (a *BotActor) swinging(skill uint32, s charStats, roll func(lo, hi float64) float64) bool {
+func (a *BotActor) swinging(skill uint32, s charStats, roll roller) bool {
 	if traitOf(skill).shove == shoveRush {
-		return roll(0, 5) < 3
+		return roll.between(0, 5) < 3
 	}
 	actions := a.attackActions(skill, s)
 	swings := 0
@@ -880,7 +924,7 @@ func (a *BotActor) swinging(skill uint32, s charStats, roll func(lo, hi float64)
 			swings++
 		}
 	}
-	return roll(0, float64(len(actions))) < float64(swings)
+	return roll.between(0, float64(len(actions))) < float64(swings)
 }
 
 // percent is the damage percent of the skill with data, or of the skill that raises it, 0 for one that has none.
@@ -932,48 +976,48 @@ func (a *BotActor) scale(skill uint32, i int, damages []dto.DamagePair) bool {
 // summoned is one hit of a summon. One that is no spell does 2.5 times a roll of 70 to 100 percent of the owner's
 // main stat, plus its second, at the summon's attack, cut by the level gap and the mob's defense as a weapon hit is
 // (the server's attack.summon, as the client figures it).
-func (a *BotActor) summoned(mob *wz.Mob, skill uint32, data *wz.SkillLevelData, roll func(lo, hi float64) float64) float64 {
+func (a *BotActor) summoned(mob *wz.Mob, skill uint32, data *wz.SkillLevelData, roll roller) float64 {
 	s := a.stats()
 	if data.MAD > 0 {
 		// A magic summon takes its owner's MAD up to 1999 and the spell base at the summon's mastery, at its mad
 		// percent, with no spell constant; the mob's magic defense comes off as from a spell.
 		m := float64(min(max(s.mad, 0), 1999))
-		d := math.Pow(0.058*m, 2) + 0.5*float64(s.intl) + 3.3*roll((5*float64(data.Mastery)+10)*0.009*m, m)
+		d := math.Pow(0.058*m, 2) + 0.5*float64(s.intl) + 3.3*roll.between((5*float64(data.Mastery)+10)*0.009*m, m)
 		d *= float64(data.MAD) / 100
 		if sk := a.wz.Skills[skill]; sk != nil {
 			d *= elementFactor(mob, sk.ElemAttr, 1)
 		}
-		d -= roll(0.5, 0.6) * float64(min(max(mob.MDDamage, 0), 1999))
+		d -= roll.between(0.5, 0.6) * float64(min(max(mob.MDDamage, 0), 1999))
 		return math.Max(d, 1)
 	}
 	p, second := s.stat(s.line.calls[0]), s.stat(s.line.calls[1])
-	d := (2.5*roll(0.7*float64(p), float64(p)) + float64(second)) * float64(data.PAD) / 100
+	d := (2.5*roll.between(0.7*float64(p), float64(p)) + float64(second)) * float64(data.PAD) / 100
 	if sk := a.wz.Skills[skill]; sk != nil {
 		d *= elementFactor(mob, sk.ElemAttr, 1)
 	}
 	if gap := max(int(mob.Level)-s.level, 0); gap > 0 {
 		d = d * float64(100-gap) / 100
 	}
-	d -= roll(0.5, 0.6) * float64(min(max(mob.PDDamage, 0), 1999))
+	d -= roll.between(0.5, 0.6) * float64(min(max(mob.PDDamage, 0), 1999))
 	return math.Max(d, 1)
 }
 
 // magic is one landed hit of an attack spell (docs/analysis/client-damage §6.1), with roll drawing each random factor.
-func (s charStats) magic(a *BotActor, mob foe, skill uint32, roll func(lo, hi float64) float64) float64 {
+func (s charStats) magic(a *BotActor, mob foe, skill uint32, roll roller) float64 {
 	data := a.skill(skill)
 	m := float64(min(max(s.mad, 0), 96830))
 	q := (5*float64(data.Mastery) + 10) * 0.009
-	x := roll(q*m, m)
+	x := roll.between(q*m, m)
 	b := math.Pow(0.058*m, 2) + 0.5*float64(s.intl) + 3.3*x
 	return a.spelled(mob, skill, b*float64(data.MAD)*a.amplified()*magicConstant*magicConstant, roll)
 }
 
 // spelled is what a spell's hit d comes to on the mob (docs/analysis/client-damage §6.2): the skill's element at the
 // strength Element Reset leaves it, less the mob's magic defense, then what Magic Defense Up keeps.
-func (a *BotActor) spelled(mob foe, skill uint32, d float64, roll func(lo, hi float64) float64) float64 {
+func (a *BotActor) spelled(mob foe, skill uint32, d float64, roll roller) float64 {
 	reset, _ := a.b.Buff(constant.BuffFlagElementReset)
 	d *= a.element(mob.Mob, skill, 1-float64(reset)*clientPercent)
-	d -= roll(0.5, 0.6) * mob.mdd()
+	d -= roll.between(0.5, 0.6) * mob.mdd()
 	return math.Max(d*mob.kept(true)/100, 1)
 }
 
@@ -998,7 +1042,7 @@ func (a *BotActor) hpLeft(oid uint32, mob *wz.Mob) float64 {
 // worth is the damage one swing of an attack does on average to a mob with hp left, the i-th of the n it hits, as
 // far as that HP goes: the chance it lands times what it does then (blow). The exp comes with the kill, so a swing
 // that kills is worth the mob's whole HP, and a wounded mob is finished before a whole one is started. A sparing
-// attack takes all but 1 HP of a mob that is no boss and leaves the kill to the next swing, so it is credited half.
+// attack takes all but 1 HP of a mob that is no boss and leaves the kill to another attack.
 func (s charStats) worth(a *BotActor, mob foe, skill uint32, i, n int, hp float64) float64 {
 	data := a.skill(skill)
 	whole := math.Max(float64(mob.MaxHP), 1)
@@ -1011,7 +1055,7 @@ func (s charStats) worth(a *BotActor, mob foe, skill uint32, i, n int, hp float6
 	}
 	if traitOf(skill).sparing && !mob.Boss {
 		lo, hi := s.physicalAim(mob.Mob)
-		return landing(lo, hi, mob.Mob) * (hp - 1) / 2
+		return landing(lo, hi, mob.Mob) * (hp - 1)
 	}
 	land, dmg := s.blow(a, mob, skill, i, n, mean)
 	if dmg >= hp {
@@ -1056,7 +1100,7 @@ func (s charStats) strikes(a *BotActor, mob foe, skill uint32, i, n int) float64
 // blow is the chance a swing of an attack lands on a mob, the i-th of the n it hits, and the damage it does then at
 // what roll draws of each random factor: its hits, each scaled for the target's place, and what the Shadow Partner repeats. Heal never misses and
 // splits its damage over the n mobs.
-func (s charStats) blow(a *BotActor, mob foe, skill uint32, i, n int, roll func(lo, hi float64) float64) (float64, float64) {
+func (s charStats) blow(a *BotActor, mob foe, skill uint32, i, n int, roll roller) (float64, float64) {
 	if skill == healSkill {
 		return 1, s.heal(a, mob, n, roll)
 	}
@@ -1092,10 +1136,10 @@ func (s charStats) shadow(skill uint32, magic bool) float64 {
 
 // heal is the damage Heal does to an undead mob, split over the n targets it hit (docs/analysis/client-damage §6.3),
 // with roll drawing each random factor.
-func (s charStats) heal(a *BotActor, mob foe, n int, roll func(lo, hi float64) float64) float64 {
+func (s charStats) heal(a *BotActor, mob foe, n int, roll roller) float64 {
 	data := a.skill(healSkill)
 	m := float64(min(max(s.mad, 0), 96830))
-	j := roll(0.2*float64(s.intl), 0.8*float64(s.intl))
+	j := roll.between(0.2*float64(s.intl), 0.8*float64(s.intl))
 	d := (1.5*j + float64(s.luk)) * (1 + 0.3*float64(n)) * float64(data.HP) / 100 * m * 0.005 / float64(n)
 	return a.spelled(mob, healSkill, d*a.amplified()*magicConstant, roll)
 }

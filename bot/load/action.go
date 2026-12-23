@@ -43,7 +43,7 @@ type Action struct {
 	Count  int
 	Skill  uint32
 	// MPTime and HPTime are the seconds of hunting one MP and one HP cost the bot, the prices the brain puts on the
-	// potions a ground takes. The hunt picks its attacks at its own price of MP (mpTime).
+	// potions a ground takes. The hunt picks its attacks at them.
 	MPTime float64
 	HPTime float64
 	// HPGain and MPGain are what a drink of the potions the brain priced HP and MP by gives back.

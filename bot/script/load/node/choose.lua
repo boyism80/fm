@@ -15,14 +15,14 @@ choose.act = function(s)
         if hunt.ground == nil then
             return { kind = "hold" }, "party.unknown_ground"
         end
-        claim(hunt.ground.map)
+        claim(hunt.ground.map, hunt.ground.pace, hunt.ground.potions)
         return nil
     end
     hunt.ground = grounds.choose(s)
     if hunt.ground == nil then
         return { kind = "hold" }, "no_ground"
     end
-    claim(hunt.ground.map)
+    claim(hunt.ground.map, hunt.ground.pace, hunt.ground.potions)
     if s.party ~= nil then
         lead_to(hunt.ground.map)
     end

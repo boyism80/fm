@@ -462,6 +462,18 @@ func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 	return best, bestGain
 }
 
+// order is the order of SP the profile gives.
+func (a *BotActor) order() []skillStep {
+	var steps []skillStep
+	for _, entry := range a.profile.Order {
+		var step skillStep
+		if _, err := fmt.Sscanf(entry, "%d:%d", &step.id, &step.level); err == nil {
+			steps = append(steps, step)
+		}
+	}
+	return steps
+}
+
 // learn spends the SP the profile's class has at its level as a player puts it, a point at a time as each level and
 // advancement gives it, on what the skill plan picks for the levels to come, as a bot that levels does (nextSkill): a
 // plan made only for the profile's level put a Corsair's fourth-job SP in Maple Warrior and none in Rapid Fire, which
@@ -470,7 +482,10 @@ func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 func (a *BotActor) learn() []string {
 	own := lineOf(int(a.profile.Class))
 	line, first := classLine(int(a.profile.Class)), own.first
-	plan := skillPlan{wz: a.wz, until: len(a.wz.ExpTable), weapons: own.weapons, levels: make(map[uint32]int), casts: a.brain.casts}
+	plan := skillPlan{
+		wz: a.wz, until: len(a.wz.ExpTable), weapons: own.weapons, levels: make(map[uint32]int), casts: a.brain.casts,
+		times: a.pointTimes(constant.ClassType(a.profile.Class), int(a.profile.Level)), symbol: a.crew.symbol(), order: a.order(),
+	}
 	sp, tier := 0, -1
 	spend := func() {
 		for ; sp > 0; sp-- {

@@ -21,10 +21,10 @@ local function trade_key(act)
     return act.kind .. ":" .. (act.npc or 0) .. ":" .. (act.item or 0)
 end
 
--- The cheapest set of stars or bullets among `items` (id -> price) that the bot would throw, or nil: one as strong as
--- the best it holds. The client throws from the first slot that holds enough, so a weaker set goes out in place of a
--- better one behind it: a Night Lord with 2000 Ilbis at hand threw the plain stars it bought beside them
--- (docs/bot-history.ko.md 2026-12-21).
+-- The cheapest set of stars, bullets or arrows among `items` (id -> price) that the bot would fire, or nil: one as
+-- strong as the best it holds. The client fires from the first slot that holds enough, so a weaker set goes out in
+-- place of a better one behind it: a Night Lord with 2000 Ilbis at hand threw the plain stars it bought beside them
+-- (docs/bot-history.ko.md 2026-12-21). Arrows went by whichever the shop listed first.
 local function set_among(s, items)
     local best = nil
     for id, price in pairs(items) do
@@ -160,11 +160,13 @@ local function shopping(s, town)
     local surplus = bag.surplus(there, needs, seconds)
     local shots = memory.shots(g.map, seconds)
     if s.ammo ~= nil and not s.ammo.recharges and s.projectiles < shots then
+        local prices = {}
         for id, entry in pairs(sold) do
-            if bag.fires(s, id) then
-                want(id, shots - s.projectiles, entry.price)
-                break
-            end
+            prices[id] = entry.price
+        end
+        local id = set_among(s, prices)
+        if id ~= nil then
+            want(id, shots - s.projectiles, prices[id])
         end
     end
     -- The attack potion the ground is hunted with (grounds.lua keep_boost): one for each span of its buff in the trip.

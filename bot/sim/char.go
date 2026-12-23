@@ -165,7 +165,7 @@ func (w *World) useUp(kind constant.InventoryType, slot int16, count uint16) boo
 	}
 	model := w.wz.Items[held.ItemID]
 	if c, ok := model.(*wz.Consume); ok && c.GetTraits()&constant.ItemTraitRechargeable != 0 {
-		w.usedUp += int64(c.RechargePrice(count))
+		w.haul.UsedUp += int64(c.RechargePrice(count))
 		return true
 	}
 	price, ok := w.paid[held.ItemID]
@@ -185,7 +185,7 @@ func (w *World) useUp(kind constant.InventoryType, slot int16, count uint16) boo
 	if price == 0 && model != nil {
 		price = model.SellPrice(1)
 	}
-	w.usedUp += int64(price) * int64(count)
+	w.haul.UsedUp += int64(price) * int64(count)
 	return true
 }
 

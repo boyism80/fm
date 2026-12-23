@@ -203,7 +203,8 @@ func (w *World) showdown(skill uint32, damaged []*mob, data *wz.SkillLevelData) 
 }
 
 // damaged takes the damage the bot reports, the bot's own client working out how much a hit does, as the server's
-// on_damaged hook does (services/game script/character/hook.lua): Divine Body takes none of it; Magic Guard takes its
+// on_damaged hook does (services/game script/character/hook.lua): Divine Body takes none of it; Power Guard, on a touch
+// the bot reports it turned back, takes its whole share, uncapped (reflect_via_power_guard); Magic Guard takes its
 // share and the attack's MP burn from MP, and all of the MP it has when that is less; a deadly attack leaves 1 HP and
 // 1 MP; else the attack burns its MP and the rest comes off HP. A character recorded invincible takes its hits as
 // well: load bots hunt with no invincibility (docs/bot-history.ko.md 2026-12-17). Every hit is answered with the HP,
@@ -213,6 +214,10 @@ func (w *World) damaged(p *request.Damaged) {
 	if _, divine := w.me.Buff(constant.BuffFlagDivineBody); p.Damage <= 0 || hp == 0 || divine {
 		w.stats(map[constant.Stat]int32{constant.StatHP: hp}, true)
 		return
+	}
+	damage := p.Damage
+	if pg, _ := w.me.Buff(constant.BuffFlagPowerguard); p.Type == constant.IncomingHitCollide && pg > 0 && p.Reflect > 0 {
+		damage -= min(damage*pg/100, damage)
 	}
 	var deadly bool
 	var burn int32
@@ -232,17 +237,17 @@ func (w *World) damaged(p *request.Damaged) {
 		}
 		hp = min(hp, 1)
 	case guard > 0:
-		mpLoss := p.Damage*guard/100 + burn
-		hpLoss := p.Damage - mpLoss
+		mpLoss := damage*guard/100 + burn
+		hpLoss := damage - mpLoss
 		switch {
 		case infinity:
 			mpLoss = 0
 		case mpLoss > mp:
-			mpLoss, hpLoss = mp, p.Damage-mp+burn
+			mpLoss, hpLoss = mp, damage-mp+burn
 		}
 		hp, mp = hp-max(hpLoss, 0), mp-mpLoss
 	default:
-		hp, mp = hp-p.Damage, mp-burn
+		hp, mp = hp-damage, mp-burn
 	}
 	hp, mp = max(hp, 0), max(mp, 0)
 	w.stats(map[constant.Stat]int32{constant.StatHP: hp, constant.StatMP: mp}, false)
@@ -315,14 +320,15 @@ func (w *World) loot(p *request.ItemLoot) {
 func (w *World) pickUp(dr *drop, mode constant.RemoveItemType) {
 	if dr.itemID == 0 {
 		w.meso(dr.meso)
-		w.looted += int64(dr.meso)
+		w.haul.Looted += int64(dr.meso)
 		w.send(&response.ShowMesoGain{Count: dr.meso, Mode: constant.ShowMesoGainTypeStatus})
 	} else if !w.give(dr.itemID, dr.count, true) {
 		w.stats(nil, true)
 		return
 	} else {
-		w.looted += int64(w.wz.Items[dr.itemID].SellPrice(dr.count))
+		w.haul.Looted += int64(w.wz.Items[dr.itemID].SellPrice(dr.count))
 	}
+	w.haul.Taken++
 	delete(w.here.drops, dr.oid)
 	w.send(&response.RemoveItem{Mode: mode, OID: dr.oid, CharacterId: w.me.CharID})
 	w.stats(nil, true)

@@ -19,6 +19,8 @@ load:
   spawn_per_second: 1
   duration_sec: 300
   brain_dir: "script/load"
+  # what bots of each class found hunting each ground, kept across runs
+  lore: "out/lore.json"
   profiles:
     - count: 1
       class: 110

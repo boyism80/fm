@@ -240,6 +240,7 @@ func (f *field) kill(m *mob) {
 		exp /= 2
 	}
 	f.w.gainExp(exp * uint64(f.w.rates.Exp))
+	f.w.haul.Kills[m.model.ID]++
 	f.dropReward(m)
 	delete(f.mobs, m.oid)
 	f.w.send(&response.DieMob{OID: m.oid, AnimationType: constant.MobDieAnimationTypeFadeOut})
@@ -285,6 +286,7 @@ func (f *field) dropReward(m *mob) {
 		}
 		drops = append(drops, rolled{itemID: row.Item, count: row.CountAt(f.w.rng.Float64())})
 	}
+	f.w.haul.Dropped += len(drops)
 	spacing := int16(25)
 	if m.model.ExplosiveReward {
 		spacing = 40

@@ -150,6 +150,8 @@ type World struct {
 	// barters is what the scripts of its NPCs, quests and items ask for each item they hand over (readBarters).
 	barters map[uint32][]barter
 	rates   config.BotRates
+	// lore is what bots found hunting each ground before this run, by class.
+	lore *lore
 
 	mu        sync.Mutex
 	routes    map[routeKey]routeStep
@@ -221,6 +223,7 @@ type routeStep struct {
 
 func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *World {
 	w := &World{wz: resources, rates: rates, shops: make(map[uint32][]shop), prices: make(map[uint32]int), points: resources.PointPrices(), sales: make(map[uint32]*wz.Commodity), teachers: make(map[constant.PetSkill]uint32), taxis: make(map[uint32]taxi), lines: make(map[string]timetable), npcs: make(map[uint32]uint32), towns: make(map[uint32]uint32), gates: make(map[uint32][]gate), routes: make(map[routeKey]routeStep), reach: make(map[reachKey]map[uint32]bool), crossings: make(map[crossing]func() walk)}
+	w.lore, _ = readLore("")
 	for _, m := range resources.Maps {
 		for _, sp := range m.NpcSpawns {
 			if at, ok := w.npcs[sp.ID]; !ok || m.ID < at {
@@ -378,6 +381,22 @@ func NewWorld(resources *wz.Resources, scripts string, rates config.BotRates) *W
 	}
 	slices.SortFunc(w.grounds, func(p, q ground) int { return int(p.level*100) - int(q.level*100) })
 	return w
+}
+
+// ReadLore reads what bots found hunting each ground in the runs before (lore) from path, where this run adds what its
+// bots find (SaveLore); none where path is empty or holds nothing yet.
+func (w *World) ReadLore(path string) error {
+	l, err := readLore(path)
+	if err != nil {
+		return err
+	}
+	w.lore = l
+	return nil
+}
+
+// SaveLore writes the lore with what this run's bots found added to it.
+func (w *World) SaveLore() error {
+	return w.lore.save()
 }
 
 // collectGates finds the gates: the NPCs whose script moves the player to one map, asking nothing but a yes and,

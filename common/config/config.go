@@ -320,6 +320,9 @@ type BotLoad struct {
 	// knows of the server it plays on: they weigh what a ground's kills give and drop.
 	Rates    BotRates     `yaml:"rates"`
 	Profiles []BotProfile `yaml:"profiles"`
+	// Lore is the file that keeps what bots of each class found hunting each ground: a run reads it as it starts and
+	// adds what its bots find as it ends. None is kept where it is empty.
+	Lore string `yaml:"lore"`
 	// Record writes every packet each bot sends and receives, with its time, to <report_dir>/<bot name>.tape.
 	Record bool `yaml:"record"`
 }
@@ -339,7 +342,9 @@ type BotRates struct {
 // has the server take no HP of its bots when hit (the admin command 무적), and Carry gives its bots items by id:count on
 // top of what they start with, as the Power Elixirs a player recorded so carries, so a run compares with the recording.
 // Wealth is how much its bots spend on their gear, from 0 to 1: 0 wears only what costs nothing, 0.5 spends what
-// hunting to their level earns, and 1 wears the best of anything the world gives.
+// hunting to their level earns, and 1 wears the best of anything the world gives. Order is the order its bots put SP in,
+// as skill:level steps, each raised as soon as the class can; what it leaves over goes where the bot plans it. MesoTime
+// is the seconds of hunting a meso is worth on the ground it pins, when not what the bot would find it to be.
 type BotProfile struct {
 	Count      int      `yaml:"count"`
 	Crew       string   `yaml:"crew"`
@@ -354,6 +359,8 @@ type BotProfile struct {
 	Invincible bool     `yaml:"invincible"`
 	Carry      []string `yaml:"carry"`
 	Wealth     float64  `yaml:"wealth"`
+	Order      []string `yaml:"order"`
+	MesoTime   float64  `yaml:"meso_time"`
 }
 
 func LoadBot(path string) (*Bot, error) {

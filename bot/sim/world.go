@@ -5,7 +5,9 @@ package sim
 import (
 	"container/heap"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/boyism80/fm/bot"
@@ -58,12 +60,12 @@ type World struct {
 	petAt types.Vector2[int16]
 	// serials is the last serial the world gave a cash item.
 	serials uint64
-	// looted is the meso the character picked up and its items at the price a shop pays for them, usedUp what it used of
-	// its supplies at the price it last paid a shop for each (paid), and both leave out its shop trades. A potion no shop sells costs what the
+	// haul is what the hunt brought so far: Looted is the meso the character picked up and its items at the price a shop
+	// pays for them, UsedUp what it used of its supplies at the price it last paid a shop for each (paid), and both leave out its shop trades. A potion no shop sells costs what the
 	// shops ask for the HP and MP it filled (points).
-	looted, usedUp int64
-	paid           map[uint32]int
-	points         wz.PointPrices
+	haul   Haul
+	paid   map[uint32]int
+	points wz.PointPrices
 
 	// unanswered counts the packets the bot sent that the world has no answer for, and uncast the buff skills the bot cast
 	// that the recorded run never did.
@@ -76,32 +78,59 @@ type World struct {
 func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint64, start time.Time, latency time.Duration) *World {
 	return &World{wz: resources, rates: rates, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), now: start,
 		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), summons: make(map[uint32]*response.SpawnSummon), castAt: make(map[uint32]time.Time), cooled: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
-		paid: make(map[uint32]int), points: resources.PointPrices(), unanswered: make(map[string]int), uncast: make(map[uint32]int)}
+		haul: Haul{Kills: make(map[uint32]int)}, paid: make(map[uint32]int), points: resources.PointPrices(), unanswered: make(map[string]int), uncast: make(map[uint32]int)}
 }
 
-// Learn takes from the recorded run at tape the buff and summon each skill gave that the world's own recording never
-// shows: what a skill gives belongs to the skill, and buffOf sets it to the character's level. scratch is a bot the
-// world follows that recording on.
-func (w *World) Learn(tape string, scratch *bot.Bot) error {
-	lines, err := readTape(tape)
-	if err != nil {
-		return err
+// Lessons are the buff and the summon each skill gave in recorded runs, the first of them where several show it. They
+// are read once for all the worlds that learn them.
+type Lessons struct {
+	buffs   map[uint32]castBuff
+	summons map[uint32]response.SpawnSummon
+}
+
+// ReadLessons reads what the recorded runs at tapes show. scratch makes a bot to follow a recording on.
+func ReadLessons(tapes []string, scratch func() (*bot.Bot, error)) (*Lessons, error) {
+	l := &Lessons{buffs: make(map[uint32]castBuff), summons: make(map[uint32]response.SpawnSummon)}
+	for _, tape := range tapes {
+		lines, err := readTape(tape)
+		if err != nil {
+			return nil, err
+		}
+		b, err := scratch()
+		if err != nil {
+			return nil, err
+		}
+		rec, err := study(lines, b)
+		if err != nil {
+			return nil, fmt.Errorf("tape %s: %w", tape, err)
+		}
+		for skill, buff := range rec.buffs {
+			if _, ok := l.buffs[skill]; !ok {
+				l.buffs[skill] = buff
+			}
+		}
+		for skill, summon := range rec.summons {
+			if _, ok := l.summons[skill]; !ok {
+				l.summons[skill] = summon
+			}
+		}
 	}
-	rec, err := study(lines, scratch)
-	if err != nil {
-		return fmt.Errorf("tape %s: %w", tape, err)
-	}
-	for skill, buff := range rec.buffs {
+	return l, nil
+}
+
+// Learn takes from the lessons the buff and summon each skill gave that the world's own recording never shows: what a
+// skill gives belongs to the skill, and buffOf sets it to the character's level.
+func (w *World) Learn(l *Lessons) {
+	for skill, buff := range l.buffs {
 		if _, ok := w.rec.buffs[skill]; !ok {
 			w.rec.buffs[skill] = buff
 		}
 	}
-	for skill, summon := range rec.summons {
+	for skill, summon := range l.summons {
 		if _, ok := w.rec.summons[skill]; !ok {
 			w.rec.summons[skill] = summon
 		}
 	}
-	return nil
 }
 
 // Load makes the character of the recorded run at tape: the bot (through Listen) and the world take the packets the
@@ -138,6 +167,21 @@ func (w *World) Load(tape string, scratch *bot.Bot) error {
 	return nil
 }
 
+// Teach puts the character's skills at levels, those of the fourth advancement with every mastery book read, and its
+// most HP and MP at maxHP and maxMP, both filled.
+func (w *World) Teach(levels map[uint32]int, maxHP, maxMP int) {
+	for _, id := range slices.Sorted(maps.Keys(levels)) {
+		master := int32(0)
+		if sk := w.wz.Skills[id]; sk != nil && sk.FourthClass {
+			master = int32(sk.MaxLevel)
+		}
+		w.send(&response.UpdateSkills{SkillID: id, Level: int32(levels[id]), MasterLevel: master})
+	}
+	w.stats(map[constant.Stat]int32{
+		constant.StatMaxHP: int32(maxHP), constant.StatMaxMP: int32(maxMP), constant.StatHP: int32(maxHP), constant.StatMP: int32(maxMP),
+	}, false)
+}
+
 // Died reports whether the character died; the world has no revival.
 func (w *World) Died() bool {
 	return w.died
@@ -145,7 +189,22 @@ func (w *World) Died() bool {
 
 // Earned is what the hunt made in meso: what the character looted less what it used up.
 func (w *World) Earned() int64 {
-	return w.looted - w.usedUp
+	return w.haul.Looted - w.haul.UsedUp
+}
+
+// Haul is what a hunt brought: the meso looted and used up (World.haul), how many drops fell and how many of them the
+// character took, and the mobs it killed.
+type Haul struct {
+	Looted, UsedUp int64
+	Dropped, Taken int
+	Kills          map[uint32]int
+}
+
+// Haul is what the hunt brought so far.
+func (w *World) Haul() Haul {
+	h := w.haul
+	h.Kills = maps.Clone(h.Kills)
+	return h
 }
 
 // Unanswered is what the bot sent that the world has no answer for: packets by type, and skills the recorded run never

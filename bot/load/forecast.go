@@ -30,6 +30,17 @@ type crowd struct {
 	full  float64
 	alive float64
 	meso  float64
+	// comes is how the mobs of the map come at the bot at each of its stands, worked out the first time a lap needs it:
+	// it is the same for every attack and every lap that stands the bot there.
+	comes []*arrivals
+}
+
+// arrivals is how the mobs of a map come at the bot where it stands (harm.approach): each crowd's chasing it from where
+// they stand, or from each spot they may be at, and the roamers.
+type arrivals struct {
+	chase []*approach
+	stay  [][]approach
+	roam  []approach
 }
 
 // dropWorth is the meso a drop row brings the bot a kill on average: its chance by the server's drop rate, at most a
@@ -223,7 +234,7 @@ func (a *BotActor) ceiling(id uint32, z zone, hunters int) (exp, meso float64) {
 		meso += comes * c.meso
 	}
 	each := back.interval * float64(hunters)
-	return exp / each, meso / each * a.ledger.share(id)
+	return exp * a.expUp() / each, meso / each * a.ledger.share(id)
 }
 
 // knownSeconds is how many seconds of hunting a ground what the bot knew of it before weigh as much as: what it
@@ -231,76 +242,128 @@ func (a *BotActor) ceiling(id uint32, z zone, hunters int) (exp, meso float64) {
 const knownSeconds = 60
 
 // yield is how much of its forecasts ground id yields the bot: what hunting there earned for the time it took, less
-// what its deaths there cost (losses), so a ground that takes what it gives yields nothing; held to what its mobs
-// yielded on the other grounds (mobsYielded) as if that had been found in knownSeconds there.
+// what its deaths there cost (losses), so a ground that takes what it gives yields nothing, with what bots of its class
+// found there before (lore); held to what its mobs yielded on the other grounds (mobsYielded) as if that had been found
+// in knownSeconds there.
 func (a *BotActor) yield(id uint32) float64 {
-	earned, seconds := a.hunted(id, a.losses())
-	return (earned + knownSeconds*a.mobsYielded(id)) / (seconds + knownSeconds)
+	return a.borneOut(id, func(h foundHunt) tally { return h.exp })
 }
 
-// hunted is the time the bot hunted ground id, with the time its deaths there cost, and in how much of that the
-// forecasts would have earned what it has left of it.
-func (a *BotActor) hunted(id uint32, lost map[uint32]loss) (earned, seconds float64) {
+// potionYield is how much of the potions its forecasts say ground id takes the bot drinks there, as yield is of their
+// exp: they do not see all a hunt meets. Kept by the bot alone, what a hunt drank was unknown to the next one, and bots went
+// to a ground that cost them 150 meso a second as one that paid, run after run (docs/bot-history.ko.md 2026-12-22).
+func (a *BotActor) potionYield(id uint32) float64 {
+	return a.borneOut(id, func(h foundHunt) tally { return h.potions })
+}
+
+// borneOut is how much of one side of its forecasts of ground id comes true for the bot, by what it and the bots of its
+// class found there, held to what its mobs say of it (mobsYielded) for knownSeconds.
+func (a *BotActor) borneOut(id uint32, side func(foundHunt) tally) float64 {
+	known := a.brain.world.lore.grounds(constant.ClassType(a.b.Class))[id]
+	return side(a.hunted(id, a.losses())).add(side(known)).share(a.mobsYielded(id, side))
+}
+
+// tellLore tells the lore what the bot found on its grounds so far.
+func (a *BotActor) tellLore() {
+	lost := a.losses()
+	grounds := make(map[uint32]foundHunt, len(a.ledger.yields))
+	for id := range a.ledger.yields {
+		grounds[id] = a.hunted(id, lost)
+	}
+	a.brain.world.lore.record(a.b.Name, constant.ClassType(a.b.Class), int(a.b.Level), grounds, a.pointPaid)
+}
+
+// hunted is what the bot found hunting ground id: the time it hunted there, with the time its deaths there cost, in how
+// much of that the forecasts would have earned what it has left of it, and what it drank there (ledger.drank).
+func (a *BotActor) hunted(id uint32, lost map[uint32]loss) foundHunt {
 	ratio, spent, _, _ := a.ledger.yielded(id)
-	return ratio*spent - lost[id].exp, spent + lost[id].seconds
+	seconds := spent + lost[id].seconds
+	return foundHunt{exp: tally{found: ratio*spent - lost[id].exp, told: seconds, seconds: seconds}, potions: a.ledger.drank(id)}
 }
 
-// mobsYielded is how much of its forecasts map id would yield by what its mobs yielded where the bot hunted them: each
-// ground it hunted yielded what it did (hunted) for the mobs it keeps, by the share of its exp each keeps, and map id
-// yields that for each of its mobs by the share of its exp the mob keeps. What a forecast misses is mostly the mobs':
-// how hard they hit, how far a hit throws the bot, and how they crowd it as it climbs to them, which hold on every
-// ground they keep. A mob the bot met little is held to what all its grounds yielded together, for the forecast also
-// misses by the bot's own play, with what its deaths cost left to the mobs that killed it: counted there too, they
-// lowered every ground alike, and a bot died on one ground again and again. That in turn is held to a forecast that
-// comes true: taken at its forecast, every ground the bot had not hunted outscored the ones it had, and a Hero 150 went
-// to eight grounds in ten minutes, one a minute, at a third of the exp of one that stayed (docs/bot-history.ko.md
-// 2026-12-10).
-func (a *BotActor) mobsYielded(id uint32) float64 {
-	shares := func(m *wz.Map) map[uint32]float64 {
+// mobsYielded is how much of one side of its forecasts map id would yield by what its mobs yielded where the bot or bots
+// of its class before it (lore) hunted them: each ground hunted yielded what it did (hunted) for the mobs it keeps, by the
+// share of its exp each keeps, and map id yields that for each of its mobs by the share of its exp the mob keeps. What
+// a forecast misses is mostly the mobs': how hard they hit, how far a hit throws the bot, and how they crowd it as it
+// climbs to them, which hold on every ground they keep. A mob its class met little is held to what the class earns of
+// its forecasts everywhere times what the mob yields every class (hunts.fit). Held to the class's own grounds alone, a
+// Fighter 95 that met one ground, which yields a third of its forecast, held every other ground to a third as well and
+// hunted there ten minutes at a tenth of the exp of another; held to what every class earned on the mob, it took the
+// Bishop's own play along, which earns two or three times its forecast on low grounds, and drew a Marauder 95 and a
+// Dark Knight 125 down to them at a third of their exp; held to how the mob did for each class against that class's
+// grounds together, a class that hunted one ground took its yield for its own play and was back where the Fighter was
+// (docs/bot-history.ko.md 2026-12-21). What the bot's deaths cost is left to the mobs that killed it: counted in what
+// the class earns, it lowered every ground alike, and a bot died on one ground again and again. That in turn is held
+// to a forecast that comes true: taken at its forecast, every ground the bot had not hunted outscored the ones it had,
+// and a Hero 150 went to eight grounds in ten minutes, one a minute, at a third of the exp of one that stayed
+// (docs/bot-history.ko.md 2026-12-10).
+func (a *BotActor) mobsYielded(id uint32, side func(foundHunt) tally) float64 {
+	m := a.wz.Maps[id]
+	if m == nil {
+		return 1
+	}
+	shared := make(map[uint32]map[uint32]float64)
+	shares := func(ground uint32) map[uint32]float64 {
+		if exp, ok := shared[ground]; ok {
+			return exp
+		}
 		exp := make(map[uint32]float64)
 		total := 0.0
-		for _, sp := range m.MobSpawns {
-			if mob := a.wz.Monsters[sp.ID]; mob != nil && !mob.Boss && sp.MobTime == 0 {
-				exp[sp.ID] += float64(mob.EXP)
-				total += float64(mob.EXP)
+		if m := a.wz.Maps[ground]; m != nil {
+			for _, sp := range m.MobSpawns {
+				if mob := a.wz.Monsters[sp.ID]; mob != nil && !mob.Boss && sp.MobTime == 0 {
+					exp[sp.ID] += float64(mob.EXP)
+					total += float64(mob.EXP)
+				}
 			}
 		}
 		for mob := range exp {
 			exp[mob] /= total
 		}
+		shared[ground] = exp
 		return exp
 	}
-	m := a.wz.Maps[id]
-	if m == nil {
-		return 1
+
+	class := constant.ClassType(a.b.Class)
+	known := hunts{}
+	for c, grounds := range a.brain.world.lore.known {
+		known[c] = make(map[uint32]tally)
+		for ground, h := range grounds {
+			if ground != id && a.wz.Maps[ground] != nil {
+				known[c][ground] = side(h)
+			}
+		}
 	}
-	type found struct{ earned, seconds float64 }
-	held := func(f found, known float64) float64 {
-		return (f.earned + knownSeconds*known) / (f.seconds + knownSeconds)
+	if known[class] == nil {
+		known[class] = make(map[uint32]tally)
 	}
-	mobs := make(map[uint32]found)
-	var all found
+	mobs := make(map[uint32]tally)
 	lost := a.losses()
 	for ground := range a.ledger.yields {
-		hunted := a.wz.Maps[ground]
-		if ground == id || hunted == nil {
+		if ground == id || a.wz.Maps[ground] == nil {
 			continue
 		}
-		plain, spent := a.hunted(ground, nil)
-		all.earned += plain
-		all.seconds += spent
-		earned, seconds := a.hunted(ground, lost)
-		for mob, share := range shares(hunted) {
-			f := mobs[mob]
-			f.earned += earned * share
-			f.seconds += seconds * share
-			mobs[mob] = f
+		known[class][ground] = known[class][ground].add(side(a.hunted(ground, nil)))
+	}
+	for ground, t := range known[class] {
+		own, plain := side(a.hunted(ground, lost)), side(a.hunted(ground, nil))
+		for mob, share := range shares(ground) {
+			mobs[mob] = mobs[mob].add(tally{
+				found:   (t.found - plain.found + own.found) * share,
+				told:    (t.told - plain.told + own.told) * share,
+				seconds: (t.seconds - plain.seconds + own.seconds) * share,
+			})
 		}
 	}
-	whole := held(all, 1)
+
+	bias, effects := known.fit(shares)
 	yield := 0.0
-	for mob, share := range shares(m) {
-		yield += share * held(mobs[mob], whole)
+	for mob, share := range shares(id) {
+		prior := bias[class]
+		if effect, ok := effects[mob]; ok {
+			prior *= effect
+		}
+		yield += share * mobs[mob].share(prior)
 	}
 	return yield
 }
@@ -323,10 +386,9 @@ func (a *BotActor) mobsYielded(id uint32) float64 {
 // and the others', and the bosses of the map (roamers), for as long as it stands there, and a hit throws it into a
 // flight and, where it comes down off its floor, costs the way back (Bot.Falls), so a crowd it kills in fewer strikes
 // lands fewer blows. A walk between crowds lands those of the mobs it passes, which roam their floors (mobSpots), but
-// not of those it goes for, struck as they come within reach. A place where a hit throws it below every floor is none it strikes from. It promises the ledger
-// the exp a second the bot earns there with nothing priced (ledger.promises), against which its hunting there is held.
-// At a level above the bot's, it is what the bot will earn there once it has that level (matured), alone on the map, and
-// promises nothing.
+// not of those it goes for, struck as they come within reach. A place where a hit throws it below every floor is none
+// it strikes from. At a level above the bot's, it is what the bot will earn there once it has that level (matured),
+// alone on the map.
 func (a *BotActor) forecast(id uint32, cost prices, boost, level int) lapped {
 	if level > int(a.b.Level) {
 		if a.later == nil || int(a.later.b.Level) != level {
@@ -337,7 +399,6 @@ func (a *BotActor) forecast(id uint32, cost prices, boost, level int) lapped {
 		return l
 	}
 	l := a.lap(id, cost, boost, nil, a.hunters(id))
-	a.ledger.promises(id, l.pace*a.brain.world.rates.Exp)
 	l.income *= a.ledger.share(id)
 	return l
 }
@@ -346,10 +407,9 @@ func (a *BotActor) forecast(id uint32, cost prices, boost, level int) lapped {
 // nothing priced (pace), the mobs a strike hits, the HP, MP, projectiles and meso a second, and the seconds the HP it
 // spends is priced at an exp (hpPrice), which a healer beside it takes off. safe is the rate the same lap would earn if
 // its drinks kept up with every blow but one that kills at all the bot's HP: no potion that fills faster earns more
-// than that less what it costs more. picked is the exp a second with the MP priced as the hunt picks its attacks: the bot
-// hunts the lap best at that, whatever its potions cost.
+// than that less what it costs more. The bot hunts the lap of the best rate.
 type lapped struct {
-	picked, rate, pace, targets, hpUse, mpUse, ammo, income, seconds, hpPrice, safe float64
+	rate, pace, targets, hpUse, mpUse, ammo, income, seconds, hpPrice, safe float64
 }
 
 // lap is the forecast of the bot's best lap of map id, within zone z of it (all of it for nil), as one of so many
@@ -364,11 +424,8 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 		return lapped{}
 	}
 	cost.dispel = a.rebuff(cost.mp)
-	// The hunt picks its attacks at its own price of MP (mpTime), and pays its potions at theirs.
-	picks := cost
-	picks.mp = mpTime
-	picks.dispel = a.rebuff(picks.mp)
 	roamers := a.roamers(m)
+	expUp := a.expUp()
 	deathExp := 0.0
 	if !m.KeepsExpOnDeath {
 		deathExp = a.deathExp() / a.brain.world.rates.Exp
@@ -386,9 +443,11 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 	// Infinity is up for a part of the hunt, whether or not it is on as the bot chooses.
 	mpShare := a.mpShare()
 	// An attack finds its mobs in the same zone wherever it is made from, moved there (strikeZone.moved).
+	// It holds the bot so many seconds, and goes again so many after a cast, which the bot spends on another.
 	type attack struct {
 		skill   uint32
 		hold    float64
+		again   float64
 		mp      float64
 		hp      float64
 		ammo    float64
@@ -417,7 +476,8 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 	var attacks []attack
 	add := func(skill uint32) {
 		atk := attack{skill: skill, limit: a.mobCount(skill), hold: a.attackTime(skill, a.meanDelay(skill, s), a.mobCount(skill)).Seconds(),
-			mp: float64(a.mpWant(skill)), hp: float64(a.hpCost(skill)), ammo: a.ammoCost(skill)}
+			again: a.again(skill).Seconds(),
+			mp:    float64(a.mpWant(skill)), hp: float64(a.hpCost(skill)), ammo: a.ammoCost(skill)}
 		for i, left := range []bool{false, true} {
 			atk.zones[i], atk.reaches[i] = a.meanArea(skill, s, types.Point[int16]{}, left)
 		}
@@ -425,9 +485,8 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 	}
 	add(0)
 	for skill := range a.b.Skills {
-		// A skill with a cooldown is no attack a hunt keeps making, and one that costs more than the bot spends is none it
-		// makes at all.
-		if d := a.skill(skill); a.strikes(skill) && d != nil && d.Cooldown == 0 && most.pays(purse{hp: a.hpCost(skill), mp: a.mpWant(skill)}) {
+		// One that costs more than the bot spends is none a hunt makes at all.
+		if a.strikes(skill) && a.skill(skill) != nil && most.pays(purse{hp: a.hpCost(skill), mp: a.mpWant(skill)}) {
 			add(skill)
 		}
 	}
@@ -457,12 +516,14 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 
 	// engagement is the crowd the bot kills from one place: the exp it earns, the exp it loses to the deaths there and
 	// the meso its kills drop, the seconds it takes with its MP and the blows it takes priced, the seconds it stands
-	// there, the seconds it is picked by, with its MP priced as the hunt picks (weighed), the HP the blows and the MP its
+	// there, the attack it opens with and the seconds until that goes again, the HP the blows and the MP its
 	// spells and the blows spend, the exp and the seconds of those deaths that its drinks falling behind the blows bring
 	// (risk), and the mobs it kills at each point.
 	type engagement struct {
+		skill                        uint32
+		again                        float64
+		at                           types.Point[int16]
 		exp, lost, meso, took, stand float64
-		weighed                      float64
 		hpUse, mpUse, ammo           float64
 		riskLost, riskTook           float64
 		killed                       map[*crowd]float64
@@ -484,28 +545,114 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 		return takes
 	}
 
-	// engage is the crowd the bot kills from the floor under c, of which c is part: the bot came for c.
-	engage := func(c *crowd) engagement {
+	// engage is the crowd the bot kills from the floor under c, of which c is part: the bot came for c. cooling is the
+	// seconds until a skill goes again as it comes.
+	engage := func(c *crowd, cooling func(skill uint32) float64) engagement {
 		var best engagement
-		for _, at := range c.stands {
+		if c.comes == nil {
+			c.comes = make([]*arrivals, len(c.stands))
+		}
+		for si, at := range c.stands {
+			v := c.comes[si]
+			if v == nil {
+				v = &arrivals{chase: make([]*approach, len(crowds)), stay: make([][]approach, len(crowds))}
+				c.comes[si] = v
+			}
+			chasing := func(k int) *approach {
+				if v.chase[k] == nil {
+					o := crowds[k]
+					p := harms(o.mob).approach(o.mob, o.pos, at, o.floor == c.floor, true)
+					v.chase[k] = &p
+				}
+				return v.chase[k]
+			}
+			staying := func(k int) []approach {
+				if v.stay[k] == nil {
+					o := crowds[k]
+					h := harms(o.mob)
+					v.stay[k] = make([]approach, len(o.spots))
+					for j, spot := range o.spots {
+						v.stay[k][j] = h.approach(o.mob, spot, at, o.floor == c.floor, false)
+					}
+				}
+				return v.stay[k]
+			}
+			roaming := func() []approach {
+				if v.roam == nil {
+					v.roam = make([]approach, len(roamers))
+					for k, r := range roamers {
+						v.roam[k] = harms(r.mob).approach(r.mob, r.pos, at, r.floor == c.floor, false)
+					}
+				}
+				return v.roam
+			}
+			// reached is the mobs an attack made here hits, and the crowds they are of, the nearest first.
+			reached := func(atk attack, area strikeZone) ([]*crowd, float64) {
+				var hit []*crowd
+				n := 0.0
+				for _, o := range crowds {
+					if o.alive > 0 && (atk.skill != healSkill || o.mob.Undead) && area.meets(o.pos, o.body) {
+						hit = append(hit, o)
+						n += o.alive
+					}
+				}
+				slices.SortFunc(hit, func(p, q *crowd) int {
+					return int(absDiff(p.pos.X, at.X)) - int(absDiff(q.pos.X, at.X))
+				})
+				return hit, min(n, float64(atk.limit))
+			}
+			// lapse is what the bot does here from whole mobs to dead ones with an attack that goes again only after a while,
+			// casts of which kill the n it hits, once the wait for its first is over: the attack that kills the same mobs
+			// soonest goes on between its casts, and finishes what a sparing one leaves. ready is when it goes again.
+			lapse := func(atk attack, hit []*crowd, n, casts, wait float64) (stand, mp, hp, ammo, ready float64) {
+				for _, o := range attacks {
+					if o.again > o.hold || o.skill == healSkill {
+						continue
+					}
+					for side := range o.zones {
+						if !o.reaches[side] {
+							continue
+						}
+						_, m := reached(o, o.zones[side].moved(at))
+						if m <= 0 {
+							continue
+						}
+						takes := 0.0
+						for _, c := range hit {
+							t := strikes(c.mob, o.skill, 0, int(math.Ceil(m)))
+							if t <= 0 {
+								t = math.Inf(1)
+							}
+							takes = math.Max(takes, t)
+						}
+						if math.IsInf(takes, 1) {
+							continue
+						}
+						rounds := math.Max(n/m, 1)
+						for k := 1.0; k < casts+1; k++ {
+							left := rounds * takes * math.Max(1-k/casts, 0)
+							if traitOf(atk.skill).sparing {
+								left = math.Max(left, rounds)
+							}
+							done := math.Max(k*atk.hold+left*o.hold, wait+(k-1)*atk.again+atk.hold)
+							if stand == 0 || done < stand {
+								stand, mp, hp, ammo, ready = done, k*atk.mp+left*o.mp, k*atk.hp+left*o.hp, k*atk.ammo+left*o.ammo, wait+k*atk.again
+							}
+						}
+					}
+				}
+				if alone := wait + math.Ceil(casts-1)*atk.again + atk.hold; !traitOf(atk.skill).sparing && (stand == 0 || alone < stand) {
+					stand, mp, hp, ammo, ready = alone, casts*atk.mp, casts*atk.hp, casts*atk.ammo, alone-atk.hold+atk.again
+				}
+				return stand, mp, hp, ammo, ready
+			}
 			for _, atk := range attacks {
 				for side := range atk.zones {
 					if !atk.reaches[side] {
 						continue
 					}
 					area := atk.zones[side].moved(at)
-					var hit []*crowd
-					n := 0.0
-					for _, o := range crowds {
-						if o.alive > 0 && (atk.skill != healSkill || o.mob.Undead) && area.meets(o.pos, o.body) {
-							hit = append(hit, o)
-							n += o.alive
-						}
-					}
-					slices.SortFunc(hit, func(p, q *crowd) int {
-						return int(absDiff(p.pos.X, at.X)) - int(absDiff(q.pos.X, at.X))
-					})
-					n = min(n, float64(atk.limit))
+					hit, n := reached(atk, area)
 					exp, meso, casts, i := 0.0, 0.0, 1.0, 0.0
 					killed, lived := make(map[*crowd]float64), make(map[*crowd]float64)
 					for _, o := range hit {
@@ -519,7 +666,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 								continue
 							}
 							casts = math.Max(casts, takes)
-							exp += share * float64(o.mob.EXP)
+							exp += share * float64(o.mob.EXP) * expUp
 							meso += share * o.meso
 							killed[o] += share
 							lived[o] = math.Max(lived[o], takes-1)
@@ -528,36 +675,42 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 					if killed[c] == 0 {
 						continue
 					}
-					stand := casts * atk.hold
-					spent := casts * atk.hp
+					stand, mp, spent, ammo := casts*atk.hold, casts*atk.mp, casts*atk.hp, casts*atk.ammo
+					again := 0.0
+					if atk.again > atk.hold {
+						if stand, mp, spent, ammo, again = lapse(atk, hit, n, casts, cooling(atk.skill)); stand == 0 {
+							continue
+						}
+					}
 					var x exposure
-					for _, o := range crowds {
+					for k, o := range crowds {
 						// The strike that kills a mob takes it as it starts, so the mob lands its blows before that: one the
 						// first strike kills lands none, and one that outlives it has a whole strike's time at least.
 						if killed[o] > 0 {
-							x.meet(harms, o.floor == c.floor, true, o.mob, o.pos, at, killed[o]*min(lived[o], 1), max(lived[o], 1)*atk.hold)
+							x.meet(chasing(k), killed[o]*min(lived[o], 1), max(lived[o], 1)*stand/casts)
 						}
 						if left := o.alive - killed[o]; left > 1e-9 {
-							for _, spot := range o.spots {
-								x.meet(harms, o.floor == c.floor, false, o.mob, spot, at, left/float64(len(o.spots)), stand)
+							spots := staying(k)
+							for j := range spots {
+								x.meet(&spots[j], left/float64(len(o.spots)), stand)
 							}
 						}
 					}
-					for _, r := range roamers {
-						x.meet(harms, r.floor == c.floor, false, r.mob, r.pos, at, r.share, stand)
+					roam := roaming()
+					for k, r := range roamers {
+						x.meet(&roam[k], r.share, stand)
 					}
 					x.mp *= mpShare
-					x.end(stand, func(left bool) (time.Duration, time.Duration, bool) { return fall(at, left) }, a.recovery(cost, atk.mp*mpShare/atk.hold))
+					x.end(stand, func(left bool) (time.Duration, time.Duration, bool) { return fall(at, left) }, a.recovery(cost, mp*mpShare/stand))
 					if x.lost {
 						continue
 					}
-					spells := casts * atk.mp * mpShare
+					spells := mp * mpShare
 					took := stand + spells*cost.mp + spent*cost.hp + x.over(cost)
-					weighed := stand + spells*picks.mp + spent*picks.hp + x.over(picks)
 					lost := x.deaths * deathExp
-					if best.took == 0 || (exp-lost)/weighed > (best.exp-best.lost)/best.weighed {
-						best = engagement{exp: exp, lost: lost, meso: meso, took: took, stand: stand, weighed: weighed, hpUse: spent + x.blows*x.hp,
-							mpUse: spells + x.blows*x.mp, ammo: casts * atk.ammo, riskLost: (x.deaths - x.sure) * deathExp,
+					if best.took == 0 || (exp-lost)/took > (best.exp-best.lost)/best.took {
+						best = engagement{skill: atk.skill, again: again, at: at, exp: exp, lost: lost, meso: meso, took: took, stand: stand, hpUse: spent + x.blows*x.hp,
+							mpUse: spells + x.blows*x.mp, ammo: ammo, riskLost: (x.deaths - x.sure) * deathExp,
 							riskTook: (x.deaths - x.sure) * cost.death, killed: killed}
 					}
 				}
@@ -577,12 +730,15 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 				if o.alive <= 0 {
 					continue
 				}
+				h := harms(o.mob)
 				for _, spot := range o.spots {
-					x.meet(harms, o.floor == c.floor, false, o.mob, spot, at, o.alive*seconds/float64(2*len(o.spots)), 1)
+					p := h.approach(o.mob, spot, at, o.floor == c.floor, false)
+					x.meet(&p, o.alive*seconds/float64(2*len(o.spots)), 1)
 				}
 			}
 			for _, r := range roamers {
-				x.meet(harms, r.floor == c.floor, false, r.mob, r.pos, at, r.share*seconds/2, 1)
+				p := harms(r.mob).approach(r.mob, r.pos, at, r.floor == c.floor, false)
+				x.meet(&p, r.share*seconds/2, 1)
 			}
 		}
 		x.mp *= mpShare
@@ -609,13 +765,13 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 	slices.SortFunc(rich, func(p, q *crowd) int { return int(p.pos.X) - int(q.pos.X) })
 	first := rich[len(rich)/2]
 	// closed is a lap that comes round every so many seconds: what forecast gives, and the exp a second it earns with
-	// nothing priced, from the exp, the exp lost to deaths, meso, the seconds of its strikes priced, priced as the hunt
-	// picks and plain, the HP, MP and projectiles they spend, its walks, the round of its drops, made once while they lie,
-	// and the exp and seconds of the deaths its drinks could spare it. A lap that ends sooner waits.
-	closed := func(every, exp, lost, meso, took, weighed, stood, hpUsed, mpUsed, ammo, walked, round, targets, riskLost, riskTook float64) lapped {
+	// nothing priced, from the exp, the exp lost to deaths, meso, the seconds of its strikes priced and plain, the HP,
+	// MP and projectiles they spend, its walks, the round of its drops, made once while they lie, and the exp and
+	// seconds of the deaths its drinks could spare it. A lap that ends sooner waits.
+	closed := func(every, exp, lost, meso, took, stood, hpUsed, mpUsed, ammo, walked, round, targets, riskLost, riskTook float64) lapped {
 		lie := constant.ItemExpireTime.Seconds()
 		seconds := math.Max((stood+walked)*(lie+round)/lie, every)
-		l := lapped{picked: (exp - lost) / (seconds + weighed - stood), rate: (exp - lost) / (seconds + took - stood), pace: exp / seconds, targets: targets, hpUse: hpUsed / seconds,
+		l := lapped{rate: (exp - lost) / (seconds + took - stood), pace: exp / seconds, targets: targets, hpUse: hpUsed / seconds,
 			mpUse: mpUsed / seconds, ammo: ammo / seconds, income: meso / seconds, seconds: seconds,
 			safe: (exp - lost + riskLost) / (seconds + took - riskTook - stood)}
 		if exp > 0 {
@@ -631,13 +787,14 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 			c.alive = back.held(c.full, every)
 		}
 		var best lapped
-		var exp, lost, meso, took, weighed, stood, walked, round, hpUsed, mpUsed, ammo, kills, riskLost, riskTook float64
+		var exp, lost, meso, took, stood, walked, round, hpUsed, mpUsed, ammo, kills, riskLost, riskTook float64
 		struck := 0
+		ready := make(map[uint32]float64)
 		// The bot comes to next from from, walking came seconds.
 		from, next, came := first, first, 0.0
 		var start, at, picked types.Point[int16]
 		for next != nil && stood+walked < longest {
-			e := engage(next)
+			e := engage(next, func(skill uint32) float64 { return math.Max(ready[skill]-stood-walked, 0) })
 			at = next.pos
 			if len(e.killed) == 0 {
 				// Nothing the bot has kills the mobs here; they stay out of the lap.
@@ -647,9 +804,11 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 				start, picked = at, at
 			}
 			exp, lost, meso, took, stood = exp+e.exp, lost+e.lost, meso+e.meso, took+e.took, stood+e.stand
-			weighed += e.weighed
 			hpUsed, mpUsed, ammo = hpUsed+e.hpUse, mpUsed+e.mpUse, ammo+e.ammo
 			riskLost, riskTook = riskLost+e.riskLost, riskTook+e.riskTook
+			if e.again > 0 {
+				ready[e.skill] = stood + walked - e.stand + e.again
+			}
 			for _, o := range crowds {
 				n, ok := e.killed[o]
 				if !ok {
@@ -664,7 +823,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 			// The mobs it goes for it strikes as they come within reach: the walk to them passes the others.
 			if x := passing(from, next, came); x.blows > 0 {
 				lost += x.deaths * deathExp
-				took, weighed = took+x.over(cost), weighed+x.over(picks)
+				took += x.over(cost)
 				hpUsed, mpUsed = hpUsed+x.blows*x.hp, mpUsed+x.blows*x.mp
 				riskLost += (x.deaths - x.sure) * deathExp
 				riskTook += (x.deaths - x.sure) * cost.death
@@ -672,10 +831,13 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 			if len(e.killed) > 0 {
 				struck++
 			}
-			// The round of its drops goes on past the points of the crowds it killed.
+			// The round of its drops goes on past the points of the crowds it killed, but for those the pet sweeps up
+			// from where the bot struck them: walking round those too, a lap took a fifth longer than the bot hunts it
+			// (docs/bot-history.ko.md 2026-12-21).
 			var loot []*crowd
+			swept := a.pet.sweeps(m, e.at)
 			for _, o := range crowds {
-				if e.killed[o] > 0 {
+				if e.killed[o] > 0 && !swept(o.pos) {
 					loot = append(loot, o)
 				}
 			}
@@ -693,7 +855,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 				if t, ok := walk(at, start); ok {
 					home = t.Seconds()
 				}
-				if l := closed(every, exp, lost, meso, took, weighed, stood, hpUsed, mpUsed, ammo, walked+home, round, kills/float64(struck), riskLost, riskTook); l.picked > best.picked {
+				if l := closed(every, exp, lost, meso, took, stood, hpUsed, mpUsed, ammo, walked+home, round, kills/float64(struck), riskLost, riskTook); l.rate > best.rate {
 					best = l
 				}
 			}
@@ -720,7 +882,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 		if n == back.rounds() {
 			longest = math.Inf(1)
 		}
-		if l := lap(back.after(n)*back.hunters, longest); l.picked > best.picked {
+		if l := lap(back.after(n)*back.hunters, longest); l.rate > best.rate {
 			best = l
 		}
 	}

@@ -407,7 +407,8 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 	harms := s.harms(a)
 	for oid, mob := range a.b.Mobs {
 		if model := a.wz.Monsters[mob.MobId]; model != nil {
-			x.meet(harms, a.mobs.floor(oid, mob.Position) == floor, a.mobs.chases(oid), model, mobs.finds(oid, mob, at), at, 1, stand)
+			p := harms(model).approach(model, mobs.finds(oid, mob, at), at, a.mobs.floor(oid, mob.Position) == floor, a.mobs.chases(oid))
+			x.meet(&p, 1, stand)
 		}
 	}
 	x.end(stand, fall, r)
@@ -417,34 +418,31 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 // mobSkillDispel is the mob skill that takes the buffs off the character it reaches (the game's script/mob/skill/127.lua).
 const mobSkillDispel = 127
 
-// meet adds the blows n mobs of model at pos land on the bot standing at at for stand seconds, the mobs on the bot's
-// floor where onFloor. A chasing mob comes at the bot, a walking one along at's floor and a flying one across and up or
-// down at its speed: once its attack reaches at it attacks and again each time the attack's motion ends
-// (mobControl.act), and once it touches the bot it touches it again each time the bot's invincibility ends. Each blow
-// takes what that way of striking does (hurt), Magic Guard's share from MP, or the bot's life. A mob that chases the bot,
-// whose controller it is, casts its Dispel on it each cooldown while the bot stands in the skill's area: the server
-// grants the skill whenever the controller asks and it is off cooldown (MobSkills.Choice), a chasing mob asks on its
-// moves (mobControl.asks), and the skill reaches the controller alone (the game's skill_characters).
-func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *wz.Mob, pos, at types.Point[int16], n, stand float64) {
-	h := harms(model)
+// approach is how a mob of the harm h, model at pos, comes at the character standing at at, the mob on its floor where
+// onFloor. A chasing mob comes at it, a walking one along at's floor and a flying one across and up or down at its speed:
+// once its attack reaches at it attacks and again each time the attack's motion ends (mobControl.act), and once it
+// touches the character it touches it again each time the character's invincibility ends. A mob that chases the
+// character, whose controller it is, casts its Dispel on it each cooldown while it stands in the skill's area: the
+// server grants the skill whenever the controller asks and it is off cooldown (MobSkills.Choice), a chasing mob asks on
+// its moves (mobControl.asks), and the skill reaches the controller alone (the game's skill_characters). It is the same
+// however long the character stands, so a forecast weighs it once for all the attacks it tries there.
+func (h harm) approach(model *wz.Mob, pos, at types.Point[int16], onFloor, chasing bool) approach {
+	p := approach{harm: h}
 	if d := h.dispel; d != nil && chasing && d.CooltimeMs > 0 {
 		if area, ok := d.Area(int32(pos.X), int32(pos.Y), at.X < pos.X); !ok || area.ContainsPoint(types.Point[int32]{X: int32(at.X), Y: int32(at.Y)}) {
-			x.dispels += n * stand / (float64(d.CooltimeMs) / 1000)
+			p.dispels = 1 / (float64(d.CooltimeMs) / 1000)
 		}
+	}
+	// A blow pushes the character away from the mob that lands it, and one standing at its x either way: 26 falls of
+	// 219 knocks off a floor of the user's, where pushing either way would have made 75 (docs/bot-history.ko.md
+	// 2026-12-14).
+	switch {
+	case pos.X > at.X:
+		p.left = 1
+	case pos.X == at.X:
+		p.left = 0.5
 	}
 	window := invincibleAfterHit.Seconds()
-	blows, sum := 0.0, 0.0
-	var mix hurt
-	// strikes adds the blows one way the mob strikes lands by itself. The mob strikes by the one that comes most, as each
-	// leaves the bot invincible to the others, and they share its blows as often as each comes.
-	strikes := func(n float64, by hurt) {
-		if n <= 0 {
-			return
-		}
-		blows, sum = max(blows, n), sum+n
-		mix.lands, mix.hp, mix.mp = mix.lands+n*by.lands, mix.hp+n*by.hp, mix.mp+n*by.mp
-		mix.hp2, mix.kills = mix.hp2+n*by.hp2, mix.kills+n*by.kills
-	}
 	across := math.Abs(float64(at.X) - float64(pos.X))
 	// arrive is when the mob comes within reach across of at, height up or down still to close.
 	arrive := func(reach, height float64) float64 {
@@ -463,8 +461,9 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *
 	}
 	for i := range model.Attacks {
 		attack := &model.Attacks[i]
+		every := math.Max(float64(attack.Duration)/1000, window)
 		if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
-			strikes(stand/math.Max(float64(attack.Duration)/1000, window), h.attacks[i])
+			p.ways = append(p.ways, strikeWay{every: every, by: h.attacks[i]})
 			continue
 		}
 		// A flying mob closes in up or down as well, to the height its attack reaches across from.
@@ -473,32 +472,63 @@ func (x *exposure) meet(harms func(*wz.Mob) harm, onFloor, chasing bool, model *
 			dy, height = 0, math.Abs(float64(at.Y)-float64(pos.Y))
 		}
 		if reach, ok := reachAcross(attack, dy); ok {
-			strikes((stand-arrive(reach, height))/math.Max(float64(attack.Duration)/1000, window), h.attacks[i])
+			if from := arrive(reach, height); !math.IsInf(from, 1) {
+				p.ways = append(p.ways, strikeWay{every: every, from: from, by: h.attacks[i]})
+			}
 		}
 	}
 	if model.BodyAttack != 0 {
 		height := math.Max(math.Max(float64(pos.Y)-float64(at.Y)-touchBelow, float64(at.Y)-float64(pos.Y)-touchAbove), 0)
-		strikes((stand-arrive(touchX, height))/window, h.touch)
+		if from := arrive(touchX, height); !math.IsInf(from, 1) {
+			p.ways = append(p.ways, strikeWay{every: window, from: from, by: h.touch})
+		}
+	}
+	return p
+}
+
+// approach is how one mob comes at the character where it stands (harm.approach): the ways it strikes, the Dispels it
+// casts a second, and the share of its blows that push the character left.
+type approach struct {
+	harm
+	ways          []strikeWay
+	dispels, left float64
+}
+
+// strikeWay is one way a mob strikes the character: a blow every so many seconds from the second it reaches it, each
+// taking what that way does.
+type strikeWay struct {
+	every, from float64
+	by          hurt
+}
+
+// meet adds the blows n mobs that come at the bot as p does land on it standing there for stand seconds. Each blow
+// takes what its way of striking does (hurt), Magic Guard's share from MP, or the bot's life. The mob strikes by the
+// way that comes most, as each leaves the bot invincible to the others, and they share its blows as often as each
+// comes.
+func (x *exposure) meet(p *approach, n, stand float64) {
+	x.dispels += n * stand * p.dispels
+	blows, sum := 0.0, 0.0
+	var mix hurt
+	for _, w := range p.ways {
+		k := (stand - w.from) / w.every
+		if k <= 0 {
+			continue
+		}
+		blows, sum = max(blows, k), sum+k
+		mix.lands, mix.hp, mix.mp = mix.lands+k*w.by.lands, mix.hp+k*w.by.hp, mix.mp+k*w.by.mp
+		mix.hp2, mix.kills = mix.hp2+k*w.by.hp2, mix.kills+k*w.by.kills
 	}
 	if blows <= 0 {
 		return
 	}
 	blows *= n
 	x.blows += blows
-	// A blow pushes the bot away from the mob that lands it, and one standing at the bot's x either way: 26 falls of
-	// 219 knocks off a floor of the user's, where pushing either way would have made 75 (docs/bot-history.ko.md
-	// 2026-12-14).
-	switch {
-	case pos.X > at.X:
-		x.left += blows
-	case pos.X == at.X:
-		x.left += blows / 2
-	}
+	x.left += blows * p.left
 	kills := mix.kills / sum
 	x.lands += blows * mix.lands / sum
 	x.hp, x.mp = x.hp+blows*(1-kills)*mix.hp/sum, x.mp+blows*(1-kills)*mix.mp/sum
 	x.hp2 += blows * (1 - kills) * mix.hp2 / sum
-	x.top = max(x.top, h.top)
+	x.top = max(x.top, p.top)
 	x.deaths += blows * kills
 }
 

@@ -292,6 +292,20 @@ func (b *Bot) Playing() bool {
 	return b.playing != nil
 }
 
+// Aloft reports whether the character flies: the move it plays goes through the air, or else the last it played left it
+// neither on a floor nor on a rope. A jump it plays from a floor, to a floor or to a rope, has it aloft from the
+// takeoff, though its foothold is the floor's until the move is played; one broken off there leaves it hanging where
+// no route goes from.
+func (b *Bot) Aloft() bool {
+	if b.playing == nil {
+		return b.Foothold == 0
+	}
+	return slices.ContainsFunc(b.playing.Fragments, func(f dto.MoveFragment) bool {
+		l, ok := f.(*dto.AbsoluteLifeMovement)
+		return ok && l.Foothold == 0
+	})
+}
+
 // Played puts the character where the move it plays has it at now, and sends the move once it has played it whole:
 // true then, or when it plays none.
 func (b *Bot) Played(now time.Time) (bool, error) {
@@ -1178,16 +1192,11 @@ func (b *Bot) Walks(resources *wz.Resources, id uint32, points []types.Point[int
 		walks = make(map[types.Point[int16]]travelTime, len(points))
 		graph := routeMaps.find(key, resources.Maps[id])
 		graph.mu.Lock()
-		var labels map[int]*routeLabel
-		if start, ok := graph.under(from); ok {
-			if w := walkerAt(graph, start); w.node() >= 0 {
-				labels = w.reach()
-			}
-		}
+		walk := graph.walks(from)
 		for _, to := range points {
 			var t travelTime
 			if at, ok := graph.under(to); ok {
-				t.time, t.ok = graph.walkTime(labels, at)
+				t.time, t.ok = walk(at)
 			}
 			walks[to] = t
 		}
@@ -1206,6 +1215,28 @@ func (b *Bot) Walks(resources *wz.Resources, id uint32, points []types.Point[int
 		t := walks[to]
 		return t.time, t.ok
 	}
+}
+
+// walks reckons how long the walk takes from the floor under from to any point of a floor, by one search of the graph.
+// The graph's routes lead over floors and ropes alone, and a character swims past them through the water of a swim map:
+// there each walk is reckoned as the bot makes it (moveTo). The caller holds g.mu.
+func (g *routeMap) walks(from types.Point[int16]) func(to types.Point[int16]) (time.Duration, bool) {
+	start, ok := g.under(from)
+	if !ok {
+		return func(types.Point[int16]) (time.Duration, bool) { return 0, false }
+	}
+	if g.swim {
+		return func(to types.Point[int16]) (time.Duration, bool) {
+			w := walkerAt(g, start)
+			ok := w.moveTo(to)
+			return time.Duration(w.spent) * time.Millisecond, ok
+		}
+	}
+	var labels map[int]*routeLabel
+	if w := walkerAt(g, start); w.node() >= 0 {
+		labels = w.reach()
+	}
+	return func(to types.Point[int16]) (time.Duration, bool) { return g.walkTime(labels, to) }
 }
 
 // under is the point of the floor under p.
@@ -1333,7 +1364,7 @@ func (b *Bot) Land(resources *wz.Resources) ([]Outbound, types.Point[int16], boo
 		if w.fh != 0 || w.rope != 0 {
 			return true
 		}
-		return w.settle() || w.exited != ""
+		return w.settle() || w.exited != nil
 	})
 }
 
@@ -1359,7 +1390,7 @@ func (b *Bot) Knock(resources *wz.Resources, vx, vy float64, last Strike, strike
 		w.strike = strike
 		landed := w.land()
 		w.strike = nil
-		return landed && w.settle() || w.exited != ""
+		return landed && w.settle() || w.exited != nil
 	})
 }
 
@@ -1373,7 +1404,7 @@ func (b *Bot) Slide(resources *wz.Resources, last Strike) ([]Outbound, types.Poi
 				return false
 			}
 		}
-		return w.settle() || w.exited != ""
+		return w.settle() || w.exited != nil
 	})
 }
 
