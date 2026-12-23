@@ -9,36 +9,30 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
     />
     <link rel="stylesheet" href="css/app.css" />
+    <script src="js/theme.js"></script>
   </head>
   <body>
     <header class="top">
-      <div class="brand">
-        <svg class="leaf" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 2l1.6 3.7 3.2-1.4-.6 3.6 3.6-.4-1.9 3 3.1 1.6-3.4 1.4 1.5 3.3-3.7-.6-.9 3.5-2.5-2.6v4.5h-2v-4.5l-2.5 2.6-.9-3.5-3.7.6 1.5-3.3L1.9 13l3.1-1.6-1.9-3 3.6.4-.6-3.6 3.2 1.4z"
-          />
-        </svg>
-        <b>FM</b><span>통합 테스트</span>
-      </div>
+      <div class="brand">FM 봇 테스트</div>
       <nav class="views">
         <a data-view="run">실행</a>
         <a data-view="history">기록</a>
         <a data-view="measure">오프라인 측정</a>
         <a data-view="online">접속 봇<em id="online-count"></em></a>
       </nav>
-      <span class="mono faint" id="code"></span>
+      <span class="mono faint" id="code" title="봇 코드를 고쳤으면 tools\push-bot.bat으로 보내세요"></span>
       <div class="online off" id="online">Master 연결 중</div>
+      <select id="theme" aria-label="테마">
+        <option value="system">시스템</option>
+        <option value="light">라이트</option>
+        <option value="dark">다크</option>
+      </select>
     </header>
 
     <main class="view" id="view-run" hidden>
       <section class="card hero">
         <div>
-          <div class="eyebrow">bot / script/integration/registry.lua</div>
           <h1>통합 테스트</h1>
-          <p class="lead">
-            고른 스위트를 연결된 Agent의 빈 seat에 나눠 병렬로 돌리고, serial 스위트는 병렬 단계가 끝난 뒤 클러스터
-            전체에서 하나씩 실행합니다.
-          </p>
         </div>
         <div class="badge idle" id="status"><i></i><span>IDLE</span><b id="status-clock">00:00</b></div>
       </section>
@@ -64,9 +58,6 @@
             <div class="v" id="k-progress">0 / 0</div>
             <div class="s" id="k-progress-sub">-</div>
           </div>
-          <span class="icon orange"
-            ><svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6" /></svg
-          ></span>
         </div>
         <div class="card kpi">
           <div>
@@ -74,9 +65,6 @@
             <div class="v" id="k-result">0 · 0</div>
             <div class="s" id="k-result-sub">-</div>
           </div>
-          <span class="icon rose"
-            ><svg viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg
-          ></span>
         </div>
         <div class="card kpi">
           <div>
@@ -84,11 +72,6 @@
             <div class="v" id="k-seats">0 / 0</div>
             <div class="s" id="k-seats-sub">-</div>
           </div>
-          <span class="icon amber"
-            ><svg viewBox="0 0 24 24">
-              <rect x="6" y="6" width="12" height="12" rx="2" />
-              <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg
-          ></span>
         </div>
         <div class="card kpi">
           <div>
@@ -96,15 +79,12 @@
             <div class="v" id="k-elapsed">-</div>
             <div class="s" id="k-elapsed-sub">-</div>
           </div>
-          <span class="icon sand"
-            ><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg
-          ></span>
         </div>
       </section>
 
       <section class="grid">
         <aside class="card settings">
-          <div class="head"><h2>실행 설정</h2><span class="faint">선택한 스위트에 적용</span></div>
+          <div class="head"><h2>실행 설정</h2><span class="faint" id="loaded">-</span></div>
           <div class="form">
             <div class="fld">
               <label for="retry">Agent 끊김 재시도</label>
@@ -114,23 +94,8 @@
                 <button type="button" id="retry-up" aria-label="재시도 늘리기">+</button>
               </div>
             </div>
-            <p class="tip">
-              <b>serial 스위트</b>(결혼·택배·고용상인처럼 서버 전역 상태를 쓰는 스위트)는 병렬 단계가 끝난 뒤
-              클러스터 전체에서 하나씩 실행합니다.
-            </p>
-            <p class="help">
-              Agent는 이 Master에 마지막으로 보낸 봇 코드로 스위트를 실행합니다. 봇이나 스위트를 고쳤으면 작업 폴더에서
-              <span class="mono">tools\push-bot.bat</span>으로 보내세요. 실행 중인 테스트는 시작할 때의 코드로 끝까지 갑니다.
-            </p>
-            <p class="help">
-              seat 수는 Agent마다 <span class="mono">-seats</span>로 정하고, Master가 Agent마다 겹치지 않는 seat
-              번호(인스턴스 슬롯)를 나눠 줍니다.
-            </p>
             <button class="btn go" id="start">실행</button>
             <button class="btn danger" id="stop">중지</button>
-          </div>
-          <div class="settings-foot">
-            <span class="mono faint" id="loaded">-</span>
           </div>
         </aside>
 
@@ -149,12 +114,12 @@
                   <button id="pick-all">전체 선택</button><button id="pick-none">선택 해제</button
                   ><button id="pick-failed" class="warn">실패만 다시 선택</button>
                 </div>
+                <select id="filters" class="push" aria-label="스위트 종류"></select>
                 <label class="search"
                   ><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg
                   ><input id="search" placeholder="스위트 검색 (이름 또는 제목)" aria-label="스위트 검색"
                 /></label>
               </div>
-              <div class="chips" id="filters"></div>
             </div>
             <div class="card list" id="suites"></div>
           </div>
@@ -217,9 +182,7 @@
     <main class="view" id="view-history" hidden>
       <section class="card hero">
         <div>
-          <div class="eyebrow">bot / out/runs</div>
           <h1>실행 기록</h1>
-          <p class="lead">끝난 실행의 스위트 결과와 실패 로그를 다시 보고 summary.json을 내려받습니다.</p>
         </div>
       </section>
       <div class="card">
@@ -265,12 +228,7 @@
     <main class="view" id="view-online" hidden>
       <section class="card hero">
         <div>
-          <div class="eyebrow">bot -mode load</div>
           <h1>접속 봇</h1>
-          <p class="lead">
-            부하 실행이 2초마다 알리는 봇의 레벨·맵·좌표·활동입니다. 이름을 누르면 게임에서 그 봇에게 가는
-            <span class="mono">/따라가기</span> 명령어가 복사됩니다.
-          </p>
         </div>
       </section>
       <div class="notice" id="online-notice" hidden></div>
@@ -280,9 +238,9 @@
             ><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg
             ><input id="online-search" placeholder="이름·맵·활동 검색" aria-label="접속 봇 검색"
           /></label>
-          <span class="mono faint" id="online-note">-</span>
+          <select id="online-maps" aria-label="맵"></select>
+          <span class="mono faint push" id="online-note">-</span>
         </div>
-        <div class="chips" id="online-maps"></div>
       </div>
       <div class="card">
         <div class="tbl">
@@ -309,12 +267,7 @@
     <main class="view" id="view-measure" hidden>
       <section class="card hero">
         <div>
-          <div class="eyebrow">bot -mode measure</div>
           <h1>오프라인 측정</h1>
-          <p class="lead">
-            게임 서버 없이 시뮬레이터로 캐릭터마다 어느 사냥터에서 어떤 스킬로 사냥하는 것이 나은지 잽니다. 마지막으로
-            보낸 봇 코드로 재므로, <span class="mono">tools\push-bot.bat</span>으로 보내면 커밋하지 않은 수정도 바로 잽니다.
-          </p>
         </div>
         <div class="badge idle" id="measure-status"><i></i><span>IDLE</span><b id="measure-clock">00:00</b></div>
       </section>
@@ -322,7 +275,7 @@
 
       <section class="grid">
         <aside class="card settings">
-          <div class="head"><h2>측정 설정</h2><span class="faint">고른 캐릭터에 적용</span></div>
+          <div class="head"><h2>측정 설정</h2></div>
           <div class="form">
             <div class="fld">
               <label for="measure-minutes">측정 시간 (분)</label>
@@ -334,13 +287,9 @@
             </div>
             <div class="fld">
               <label for="measure-version">결과 버전</label>
-              <input id="measure-version" class="text" />
+              <input id="measure-version" class="text" aria-describedby="version-help" />
+              <p class="help" id="version-help">봇이나 시뮬레이터를 고쳤으면 새 버전</p>
             </div>
-            <p class="tip">
-              <b>같은 버전</b>의 지난 결과에 이어서 잽니다. 봇의 사냥이나 시뮬레이터가 달라졌으면 새 버전을 넣어야 다른
-              코드로 잰 결과와 섞이지 않습니다.
-            </p>
-            <p class="help">시간이 다 되기 전에도 모든 캐릭터의 순위가 정해지면 끝납니다. 중지해도 이미 잰 결과는 남습니다.</p>
             <button class="btn go" id="measure-start">측정 시작</button>
             <button class="btn danger" id="measure-stop">중지</button>
           </div>
@@ -368,9 +317,9 @@
               <div class="seg">
                 <button id="measure-all">보이는 것 선택</button><button id="measure-none">선택 해제</button>
               </div>
-              <span class="mono faint" id="measure-note">-</span>
+              <select id="measure-levels" aria-label="레벨"></select>
+              <span class="mono faint push" id="measure-note">-</span>
             </div>
-            <div class="chips" id="measure-levels"></div>
           </div>
           <div class="card">
             <div class="tbl">
@@ -394,7 +343,7 @@
       </section>
     </main>
 
-    <footer class="foot"><span>REGISTRY → SELECT → AGENTS → PARALLEL → SERIAL → REPORT</span><span id="foot"></span></footer>
+    <footer class="foot"><span id="foot"></span></footer>
     <script src="js/app.js"></script>
     <script src="js/measure.js"></script>
   </body>

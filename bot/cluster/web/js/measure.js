@@ -173,13 +173,14 @@ const Measure = {
 
   renderCharacters() {
     const levels = [...new Set(this.characters.map(c => c.level))].sort((a, b) => a - b);
-    $('measure-levels').innerHTML = [
-      `<button class="${this.level === null ? 'on' : ''}" data-level="">전체 (${this.characters.length})</button>`,
-      ...levels.map(
-        l =>
-          `<button class="${this.level === l ? 'on' : ''}" data-level="${l}">Lv.${l} (${this.characters.filter(c => c.level === l).length})</button>`,
-      ),
-    ].join('');
+    choices(
+      $('measure-levels'),
+      [
+        ['', `모든 레벨 (${this.characters.length})`],
+        ...levels.map(l => [l, `Lv.${l} (${this.characters.filter(c => c.level === l).length})`]),
+      ],
+      this.level ?? '',
+    );
 
     const exp = w => `${Math.round(w.exp * 3600).toLocaleString('ko-KR')}`;
     const best = ways =>
@@ -232,10 +233,8 @@ const Measure = {
     $('measure-minutes').addEventListener('change', e => this.setMinutes(e.target.value));
     $('measure-all').addEventListener('click', () => this.pick(this.shown().map(this.key), true));
     $('measure-none').addEventListener('click', () => this.pick([...this.picked], false));
-    $('measure-levels').addEventListener('click', e => {
-      const button = e.target.closest('[data-level]');
-      if (!button) return;
-      this.level = button.dataset.level === '' ? null : Number(button.dataset.level);
+    $('measure-levels').addEventListener('change', e => {
+      this.level = e.target.value === '' ? null : Number(e.target.value);
       this.renderCharacters();
     });
     $('measure-characters').addEventListener('click', e => {

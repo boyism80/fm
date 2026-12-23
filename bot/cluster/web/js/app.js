@@ -28,6 +28,17 @@ const seconds = value => (value >= 60 ? clock(value * 1000) : `${value.toFixed(1
 const local = iso => (iso ? new Date(iso).toLocaleString('ko-KR', { hour12: false }) : '-');
 const minutes = ms => (ms >= 60000 ? `${Math.round(ms / 60000)}분` : `${Math.round(ms / 1000)}초`);
 
+// Changes only what differs, so that an open dropdown stays open while the page updates.
+function choices(select, list, value) {
+  select.length = list.length;
+  list.forEach(([key, text], i) => {
+    const option = select.options[i];
+    if (option.value !== String(key)) option.value = key;
+    if (option.text !== text) option.text = text;
+  });
+  if (select.value !== String(value)) select.value = value;
+}
+
 const store = {
   get(key, fallback) {
     try {
@@ -127,17 +138,12 @@ function renderCatalog() {
 
   const all = catalog.suites;
   const filters = [
-    ['all', '전체', all.length],
+    ['all', '모든 종류', all.length],
     ['parallel', 'parallel', all.filter(s => !s.serial).length],
     ['serial', 'serial', all.filter(s => s.serial).length],
     ['explicit', 'explicit', all.filter(s => s.explicit).length],
   ];
-  $('filters').innerHTML = filters
-    .map(
-      ([key, word, n]) =>
-        `<button class="${S.filter === key ? 'on' : ''}" data-filter="${key}">${word} (${n})</button>`,
-    )
-    .join('');
+  choices($('filters'), filters.map(([key, word, n]) => [key, `${word} (${n})`]), S.filter);
 
   const results = new Map((S.run ? S.run.suites : []).map(s => [s.name, s]));
   const rows = visible();
@@ -211,7 +217,7 @@ function renderRun() {
 
   $('k-progress').innerHTML = `${done}<span class="sep">/</span>${total}`;
   $('k-progress-sub').textContent = run ? `실행 중 ${c.running} · 대기 ${c.pending}` : '-';
-  $('k-result').innerHTML = `<span class="good">${c.passed}</span><span class="sep">·</span><span class="bad">${c.failed + c.lost}</span>`;
+  $('k-result').innerHTML = `<span class="good">${c.passed}</span><span class="sep">·</span><span class="${c.failed + c.lost ? 'bad' : ''}">${c.failed + c.lost}</span>`;
   const judged = c.passed + c.failed + c.lost;
   $('k-result-sub').textContent = run
     ? `성공률 ${judged ? ((c.passed / judged) * 100).toFixed(1) : '0.0'}% · 끊김 ${c.lost} · 중지 ${c.stopped}`
@@ -428,12 +434,14 @@ function renderOnline() {
   const maps = new Map();
   bots.forEach(b => maps.set(b.map, { name: b.map_name, n: (maps.get(b.map)?.n || 0) + 1 }));
   if (S.onlineMap !== null && !maps.has(S.onlineMap)) S.onlineMap = null;
-  $('online-maps').innerHTML = [
-    `<button class="${S.onlineMap === null ? 'on' : ''}" data-map="">전체 (${bots.length})</button>`,
-    ...[...maps.entries()]
-      .sort((a, b) => b[1].n - a[1].n || a[0] - b[0])
-      .map(([id, m]) => `<button class="${S.onlineMap === id ? 'on' : ''}" data-map="${id}">${esc(m.name || id)} (${m.n})</button>`),
-  ].join('');
+  choices(
+    $('online-maps'),
+    [
+      ['', `모든 맵 (${bots.length})`],
+      ...[...maps.entries()].sort((a, b) => b[1].n - a[1].n || a[0] - b[0]).map(([id, m]) => [id, `${m.name || id} (${m.n})`]),
+    ],
+    S.onlineMap ?? '',
+  );
 
   const q = S.onlineSearch.trim().toLowerCase();
   const shown = bots
@@ -515,10 +523,8 @@ function bind() {
     const row = e.target.closest('[data-suite]');
     if (row) toggle([row.dataset.suite], !S.selected.has(row.dataset.suite));
   });
-  $('filters').addEventListener('click', e => {
-    const button = e.target.closest('[data-filter]');
-    if (!button) return;
-    S.filter = button.dataset.filter;
+  $('filters').addEventListener('change', e => {
+    S.filter = e.target.value;
     renderCatalog();
   });
   $('pick-all').addEventListener('click', () => {
@@ -572,10 +578,8 @@ function bind() {
       button.disabled = false;
     }
   });
-  $('online-maps').addEventListener('click', e => {
-    const button = e.target.closest('[data-map]');
-    if (!button) return;
-    S.onlineMap = button.dataset.map === '' ? null : Number(button.dataset.map);
+  $('online-maps').addEventListener('change', e => {
+    S.onlineMap = e.target.value === '' ? null : Number(e.target.value);
     renderOnline();
   });
   $('online-search').addEventListener('input', e => {
