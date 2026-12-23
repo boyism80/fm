@@ -35,6 +35,9 @@ type Measurer struct {
 	ended   chan struct{}
 	mu      sync.Mutex
 	conn    *websocket.Conn
+	// unfit is what the master is told of a measurement this machine cannot play, nil while it can. The master is told
+	// again at each connection, as the one before may have broken before it heard.
+	unfit *Message
 }
 
 // NewMeasurer makes a measurer that keeps the bot it plays with in dir.
@@ -72,7 +75,13 @@ func (a *Measurer) session() (bool, error) {
 	}
 	a.mu.Lock()
 	a.conn = conn
+	unfit := a.unfit
 	a.mu.Unlock()
+	if unfit != nil {
+		if err := a.send(*unfit); err != nil {
+			return true, err
+		}
+	}
 	go func() {
 		ticker := time.NewTicker(heartbeatInterval)
 		defer ticker.Stop()
@@ -122,6 +131,9 @@ func (a *Measurer) play(run string) {
 		<-a.ended
 	}
 	a.playing, a.stop = run, nil
+	a.mu.Lock()
+	a.unfit = nil
+	a.mu.Unlock()
 	if run == "" {
 		return
 	}
@@ -167,6 +179,9 @@ func (a *Measurer) keepPlaying(ctx context.Context, run string) {
 		msg := Message{Type: MessageMeasureCrashed, Run: run, Error: err.Error()}
 		if errors.Is(err, errUnfit) {
 			msg.Type = MessageMeasureFailed
+			a.mu.Lock()
+			a.unfit = &msg
+			a.mu.Unlock()
 		}
 		if err := a.send(msg); err != nil {
 			log.Printf("measurer %s: %v", a.name, err)
