@@ -1,0 +1,265 @@
+login:
+  host: 127.0.0.1
+  port: 8484
+world_id: 0
+channel: 0
+seats: 12
+password: bot-pass
+timeout_ms: 10000
+suite_timeout_ms: 180000
+script_dir: script/integration
+game_script_dir: ../services/game/script
+wz_path: resources/wz
+load:
+  rates: {exp: 1, drop: 1, meso: 1}
+  brain_dir: script/load
+  ferry_warp: true
+  travel_warp: true
+sim:
+  latency_ms: 30
+  buff_tapes:
+    - out/tapekit/btqc1qj53.tape
+    - out/tapekit/btqc1qj59.tape
+    - out/tapekit/btqc1qj71.tape
+    - out/tapekit2/btqeq516.tape
+    - out/live-web/btpwd5p20.tape
+    - out/live-new2/btpw76d53.tape
+    - out/tapekit/btqc1qj38.tape
+    - out/tapekit/btqc1qj14.tape
+    - out/tapekitB/btqf84z6.tape
+    - out/live-new2/btpw76d47.tape
+    - out/tapekit/btqc1qj35.tape
+    - out/tapekit/btqc1qj29.tape
+    - out/tapekit/btqc1qj23.tape
+    - out/tapekit/btqc1qj17.tape
+    - out/tapekitB/btqf84z21.tape
+    - out/tapekit/btqc1qj80.tape
+    - out/tapekit/btqc1qj77.tape
+    - out/tapekit/btqc1qj65.tape
+    - out/tapekit/btqc1qj11.tape
+    - out/zzb/morph.tape
+measure:
+  store: out/measure/table.jsonl
+  # a change of how the bot plays or of what the simulator does takes a new version
+  version: "1"
+  settle_sec: 60
+  play_sec: 300
+  refills: [0.01, 30, 300]
+  characters:
+    - {class: 100, level: 20, tape: out/tapekit/btqc1qj1.tape}
+    - {class: 200, level: 20, tape: out/tapekit/btqc1qj2.tape}
+    - {class: 300, level: 20, tape: out/tapekit/btqc1qj3.tape}
+    - {class: 400, level: 20, tape: out/tapekit/btqc1qj4.tape}
+    - {class: 500, level: 20, tape: out/tapekit/btqc1qj5.tape}
+    - {class: 110, level: 35, tape: out/tapekit/btqc1qj6.tape}
+    - {class: 120, level: 35, tape: out/tapekit/btqc1qj12.tape}
+    - {class: 130, level: 35, tape: out/tapekit/btqc1qj18.tape}
+    - {class: 210, level: 35, tape: out/tapekit/btqc1qj24.tape}
+    - {class: 220, level: 35, tape: out/tapekit/btqc1qj30.tape}
+    - {class: 230, level: 35, tape: out/tapekit/btqc1qj36.tape}
+    - {class: 310, level: 35, tape: out/tapekit/btqc1qj42.tape}
+    - {class: 320, level: 35, tape: out/tapekit/btqc1qj48.tape}
+    - {class: 410, level: 35, tape: out/tapekit/btqc1qj54.tape}
+    - {class: 420, level: 35, tape: out/tapekit/btqc1qj60.tape}
+    - {class: 510, level: 35, tape: out/tapekit/btqc1qj66.tape}
+    - {class: 520, level: 35, tape: out/tapekit/btqc1qj72.tape}
+    - {class: 110, level: 55, tape: out/tapekit/btqc1qj7.tape}
+    - {class: 120, level: 55, tape: out/tapekit/btqc1qj13.tape}
+    - {class: 130, level: 55, tape: out/tapekit/btqc1qj19.tape}
+    - {class: 210, level: 55, tape: out/tapekit/btqc1qj25.tape}
+    - {class: 220, level: 55, tape: out/tapekit/btqc1qj31.tape}
+    - {class: 230, level: 55, tape: out/tapekit/btqc1qj37.tape}
+    - {class: 310, level: 55, tape: out/tapekit/btqc1qj43.tape}
+    - {class: 320, level: 55, tape: out/tapekit/btqc1qj49.tape}
+    - {class: 410, level: 55, tape: out/tapekit/btqc1qj55.tape}
+    - {class: 420, level: 55, tape: out/tapekit/btqc1qj61.tape}
+    - {class: 510, level: 55, tape: out/tapekit/btqc1qj67.tape}
+    - {class: 520, level: 55, tape: out/tapekit/btqc1qj73.tape}
+    - {class: 111, level: 75, tape: out/tapekit/btqc1qj8.tape}
+    - {class: 121, level: 75, tape: out/tapekit/btqc1qj14.tape}
+    - {class: 131, level: 75, tape: out/tapekit/btqc1qj20.tape}
+    - {class: 211, level: 75, tape: out/tapekit/btqc1qj26.tape}
+    - {class: 221, level: 75, tape: out/tapekit/btqc1qj32.tape}
+    - {class: 231, level: 75, tape: out/tapekit/btqc1qj38.tape}
+    - {class: 311, level: 75, tape: out/tapekit/btqc1qj44.tape}
+    - {class: 321, level: 75, tape: out/tapekit/btqc1qj50.tape}
+    - {class: 411, level: 75, tape: out/tapekit/btqc1qj56.tape}
+    - {class: 421, level: 75, tape: out/tapekit/btqc1qj62.tape}
+    - {class: 511, level: 75, tape: out/tapekit/btqc1qj68.tape}
+    - {class: 521, level: 75, tape: out/tapekit/btqc1qj74.tape}
+    - {class: 111, level: 95, tape: out/tapekit/btqc1qj9.tape}
+    - {class: 121, level: 95, tape: out/tapekit/btqc1qj15.tape}
+    - {class: 131, level: 95, tape: out/tapekit/btqc1qj21.tape}
+    - {class: 211, level: 95, tape: out/tapekit/btqc1qj27.tape}
+    - {class: 221, level: 95, tape: out/tapekit/btqc1qj33.tape}
+    - {class: 231, level: 95, tape: out/tapekit/btqc1qj39.tape}
+    - {class: 311, level: 95, tape: out/tapekit/btqc1qj45.tape}
+    - {class: 321, level: 95, tape: out/tapekit/btqc1qj51.tape}
+    - {class: 411, level: 95, tape: out/tapekit/btqc1qj57.tape}
+    - {class: 421, level: 95, tape: out/tapekit/btqc1qj63.tape}
+    - {class: 511, level: 95, tape: out/tapekit/btqc1qj69.tape}
+    - {class: 521, level: 95, tape: out/tapekit/btqc1qj75.tape}
+    - {class: 112, level: 125, tape: out/tapekit/btqc1qj10.tape}
+    - {class: 122, level: 125, tape: out/tapekit/btqc1qj16.tape}
+    - {class: 132, level: 125, tape: out/tapekit/btqc1qj22.tape}
+    - {class: 212, level: 125, tape: out/tapekit/btqc1qj28.tape}
+    - {class: 222, level: 125, tape: out/tapekit/btqc1qj34.tape}
+    - {class: 232, level: 125, tape: out/tapekit/btqc1qj40.tape}
+    - {class: 312, level: 125, tape: out/tapekit/btqc1qj46.tape}
+    - {class: 322, level: 125, tape: out/tapekit/btqc1qj52.tape}
+    - {class: 412, level: 125, tape: out/tapekit/btqc1qj58.tape}
+    - {class: 422, level: 125, tape: out/tapekit/btqc1qj64.tape}
+    - {class: 512, level: 125, tape: out/tapekit/btqc1qj70.tape}
+    - {class: 522, level: 125, tape: out/tapekit/btqc1qj76.tape}
+    - {class: 112, level: 150, tape: out/tapekit/btqc1qj11.tape}
+    - {class: 122, level: 150, tape: out/tapekit/btqc1qj17.tape}
+    - {class: 132, level: 150, tape: out/tapekit/btqc1qj23.tape}
+    - {class: 212, level: 150, tape: out/tapekit/btqc1qj29.tape}
+    - {class: 222, level: 150, tape: out/tapekit/btqc1qj35.tape}
+    - {class: 232, level: 150, tape: out/tapekit/btqc1qj41.tape}
+    - {class: 312, level: 150, tape: out/tapekit/btqc1qj47.tape}
+    - {class: 322, level: 150, tape: out/tapekit/btqc1qj53.tape}
+    - {class: 412, level: 150, tape: out/tapekit/btqc1qj59.tape}
+    - {class: 422, level: 150, tape: out/tapekit/btqc1qj65.tape}
+    - {class: 512, level: 150, tape: out/tapekit/btqc1qj71.tape}
+    - {class: 522, level: 150, tape: out/tapekit/btqc1qj77.tape}
+    - {class: 111, level: 110, tape: out/tapekit-high/btqhjck1.tape}
+    - {class: 112, level: 135, tape: out/tapekit-high/btqhjck2.tape}
+    - {class: 112, level: 175, tape: out/tapekit-high/btqhjck3.tape}
+    - {class: 121, level: 110, tape: out/tapekit-high/btqhjck4.tape}
+    - {class: 122, level: 135, tape: out/tapekit-high/btqhjck5.tape}
+    - {class: 122, level: 175, tape: out/tapekit-high/btqhjck6.tape}
+    - {class: 131, level: 110, tape: out/tapekit-high/btqhjck7.tape}
+    - {class: 132, level: 135, tape: out/tapekit-high/btqhjck8.tape}
+    - {class: 132, level: 175, tape: out/tapekit-high/btqhjck9.tape}
+    - {class: 211, level: 110, tape: out/tapekit-high/btqhjck10.tape}
+    - {class: 212, level: 135, tape: out/tapekit-high/btqhjck11.tape}
+    - {class: 212, level: 175, tape: out/tapekit-high/btqhjck12.tape}
+    - {class: 221, level: 110, tape: out/tapekit-high/btqhjck13.tape}
+    - {class: 222, level: 135, tape: out/tapekit-high/btqhjck14.tape}
+    - {class: 222, level: 175, tape: out/tapekit-high/btqhjck15.tape}
+    - {class: 231, level: 110, tape: out/tapekit-high/btqhjck16.tape}
+    - {class: 232, level: 135, tape: out/tapekit-high/btqhjck17.tape}
+    - {class: 232, level: 175, tape: out/tapekit-high/btqhjck18.tape}
+    - {class: 311, level: 110, tape: out/tapekit-high/btqhjck19.tape}
+    - {class: 312, level: 135, tape: out/tapekit-high/btqhjck20.tape}
+    - {class: 312, level: 175, tape: out/tapekit-high/btqhjck21.tape}
+    - {class: 321, level: 110, tape: out/tapekit-high/btqhjck22.tape}
+    - {class: 322, level: 135, tape: out/tapekit-high/btqhjck23.tape}
+    - {class: 322, level: 175, tape: out/tapekit-high/btqhjck24.tape}
+    - {class: 411, level: 110, tape: out/tapekit-high/btqhjck25.tape}
+    - {class: 412, level: 135, tape: out/tapekit-high/btqhjck26.tape}
+    - {class: 412, level: 175, tape: out/tapekit-high/btqhjck27.tape}
+    - {class: 421, level: 110, tape: out/tapekit-high/btqhjck28.tape}
+    - {class: 422, level: 135, tape: out/tapekit-high/btqhjck29.tape}
+    - {class: 422, level: 175, tape: out/tapekit-high/btqhjck30.tape}
+    - {class: 511, level: 110, tape: out/tapekit-high/btqhjck31.tape}
+    - {class: 512, level: 135, tape: out/tapekit-high/btqhjck32.tape}
+    - {class: 512, level: 175, tape: out/tapekit-high/btqhjck33.tape}
+    - {class: 521, level: 110, tape: out/tapekit-high/btqhjck34.tape}
+    - {class: 522, level: 135, tape: out/tapekit-high/btqhjck35.tape}
+    - {class: 522, level: 175, tape: out/tapekit-high/btqhjck36.tape}
+  orders:
+    100:
+      - name: slash first
+        steps: ["1000001:10", "1001005:20"]
+      - name: power strike first
+        steps: ["1000001:10", "1001004:20"]
+    200:
+      - name: claw first
+        steps: ["2000001:10", "2001005:20"]
+      - name: bolt first
+        steps: ["2000001:10", "2001004:20"]
+    300:
+      - name: double shot first
+        steps: ["3000001:20", "3001005:20"]
+      - name: arrow blow first
+        steps: ["3000001:20", "3001004:20"]
+    400:
+      - name: lucky seven first
+        steps: ["4001344:20", "4000000:20"]
+      - name: double stab first
+        steps: ["4001334:20", "4000000:20"]
+    500:
+      - name: somersault first
+        steps: ["5001002:20"]
+      - name: straight first
+        steps: ["5001001:20"]
+      - name: double fire first
+        steps: ["5001003:20"]
+    110:
+      - name: guide
+        steps: ["1100000:5", "1101004:8", "1100000:20", "1101004:20", "1101006:20", "1101007:30", "1111002:30", "1111005:30", "1111003:30", "1111008:30", "1121006:1", "1121008:30", "1120003:30", "1121000:20", "1121002:30", "1121010:30", "1120004:30"]
+      - name: final attack
+        steps: ["1100000:20", "1100002:30", "1101004:20", "1101006:20", "1111002:30", "1111005:30", "1120003:30", "1121008:30", "1121000:20"]
+      - name: shout first
+        steps: ["1100000:5", "1101004:8", "1100000:20", "1101004:20", "1101006:20", "1101007:30", "1111002:30", "1111008:30", "1111005:30", "1121008:30", "1121002:30", "1120003:30"]
+    120:
+      - name: guide
+        steps: ["1200000:5", "1201004:8", "1200000:20", "1201004:20", "1201007:30", "1211003:30", "1211005:30", "1211007:30", "1211002:30", "1221007:1", "1220010:10", "1221000:10", "1221011:30", "1221009:30", "1221002:30", "1221000:20", "1221003:20"]
+      - name: charge blow first
+        steps: ["1200000:5", "1201004:8", "1200000:20", "1201004:20", "1201007:30", "1211002:30", "1211003:30", "1211005:30", "1211007:30", "1220010:10", "1221003:20", "1221009:30", "1221000:20", "1221002:30"]
+      - name: final attack
+        steps: ["1200000:20", "1200002:30", "1201004:20", "1211005:30", "1211002:30", "1211003:30", "1220010:10", "1221009:30", "1221003:20", "1221000:20"]
+    130:
+      - name: guide
+        steps: ["1300000:20", "1301004:8", "1301007:30", "1301004:20", "1311001:30", "1311008:20", "1311003:30", "1311005:3", "1311006:30", "1321003:1", "1320006:30", "1321000:20", "1321007:10", "1320009:25", "1321002:30"]
+      - name: crusher first
+        steps: ["1300000:20", "1301004:8", "1301007:30", "1301004:20", "1311003:30", "1311001:30", "1311008:20", "1311006:30", "1320006:30", "1321002:30", "1321000:20"]
+      - name: final attack
+        steps: ["1300000:20", "1300002:30", "1301004:20", "1311003:30", "1311006:30", "1311005:30", "1311001:30", "1320006:30", "1321000:20", "1321007:10"]
+    210:
+      - name: guide
+        steps: ["2101002:1", "2101004:30", "2101002:6", "2100000:20", "2101001:20", "2110001:1", "2111002:1", "2111003:30", "2111005:12", "2111002:30", "2111005:20", "2110001:30", "2121007:30", "2121000:20", "2121006:30", "2121005:30", "2121004:30"]
+      - name: explosion first
+        steps: ["2101002:1", "2101004:30", "2101002:6", "2100000:20", "2101001:20", "2110001:30", "2111002:30", "2111005:20", "2111003:30", "2121003:30", "2121005:30", "2121000:20", "2121006:30"]
+      - name: paralyze first
+        steps: ["2101002:1", "2101005:30", "2101001:20", "2110001:30", "2111006:30", "2111003:30", "2111002:30", "2121006:30", "2121005:30", "2121000:20", "2121007:30"]
+    220:
+      - name: guide
+        steps: ["2201002:1", "2201005:30", "2201002:20", "2200000:20", "2201001:20", "2210001:1", "2211002:30", "2211005:12", "2210001:30", "2211005:20", "2211006:30", "2221007:30", "2221000:20", "2221006:30", "2221005:30", "2221004:30"]
+      - name: chain lightning first
+        steps: ["2201002:1", "2201005:30", "2201002:20", "2200000:20", "2201001:20", "2210001:30", "2211002:30", "2211003:30", "2211005:20", "2221006:30", "2221005:30", "2221000:20", "2221007:30"]
+    230:
+      - name: guide
+        steps: ["2301001:1", "2301002:30", "2300000:20", "2301003:5", "2301004:20", "2301001:20", "2301003:20", "2301005:30", "2311001:3", "2311003:30", "2311002:1", "2311004:30", "2311006:30", "2321008:30", "2321000:20", "2321006:1", "2321003:30", "2321007:30", "2321004:30"]
+      - name: angel ray first
+        steps: ["2301001:1", "2301005:30", "2301002:30", "2300000:20", "2311003:30", "2311004:30", "2311006:30", "2321007:30", "2321003:30", "2321000:20", "2321008:30"]
+      - name: genesis without shining ray first
+        steps: ["2301001:1", "2301002:30", "2300000:20", "2301003:5", "2301004:20", "2301001:20", "2301003:20", "2301005:30", "2311001:3", "2311003:30", "2311006:30", "2311004:30", "2321008:30", "2321004:30", "2321000:20"]
+    310:
+      - name: guide
+        steps: ["3101005:1", "3100000:5", "3101002:7", "3100000:20", "3101004:3", "3101005:30", "3101002:20", "3111006:30", "3110001:5", "3111004:30", "3111002:5", "3111005:30", "3121004:1", "3121002:10", "3121004:10", "3121002:20", "3121004:20", "3121002:30", "3121004:30", "3121000:20", "3120005:30", "3121008:30", "3121006:30"]
+      - name: arrow rain first
+        steps: ["3101005:1", "3100000:5", "3101002:7", "3100000:20", "3101004:3", "3101005:30", "3101002:20", "3111004:30", "3111005:30", "3111003:30", "3111006:30", "3121003:30", "3121002:30", "3120005:30", "3121004:30"]
+      - name: final attack
+        steps: ["3100000:20", "3100001:30", "3101002:20", "3101005:30", "3111004:30", "3111006:30", "3111005:30", "3121002:30", "3120005:30", "3121004:30"]
+    320:
+      - name: guide
+        steps: ["3201005:1", "3200000:5", "3201002:7", "3200000:20", "3201004:3", "3201005:30", "3201002:20", "3211003:1", "3211006:30", "3210001:5", "3211004:30", "3211003:21", "3211005:30", "3220004:1", "3221003:1", "3221001:1", "3221005:1", "3221002:10", "3221001:30", "3221002:30", "3221000:10", "3220004:30", "3221005:30"]
+      - name: eruption first
+        steps: ["3201005:1", "3200000:5", "3201002:7", "3200000:20", "3201004:3", "3201005:30", "3201002:20", "3211004:30", "3211005:30", "3211003:30", "3211006:30", "3221002:30", "3220004:30", "3221001:30", "3221005:30"]
+    410:
+      - name: guide
+        steps: ["4100000:5", "4101003:8", "4100001:30", "4101004:20", "4100000:20", "4101003:20", "4111005:1", "4111002:30", "4111005:4", "4111006:20", "4111005:30", "4121000:10", "4121007:10", "4121006:10", "4120002:10", "4121007:20", "4121007:30", "4120005:30", "4121000:20", "4121003:30"]
+      - name: avenger first
+        steps: ["4100000:5", "4101003:8", "4100001:30", "4101004:20", "4100000:20", "4101003:20", "4111005:30", "4111002:30", "4111006:20", "4121007:30", "4121003:30", "4121000:20", "4120005:30"]
+    420:
+      - name: guide
+        steps: ["4200000:1", "4201005:12", "4200000:4", "4201002:8", "4201005:30", "4200000:20", "4201003:20", "4201002:20", "4211002:1", "4211006:30", "4211004:30", "4211005:20", "4211002:30", "4221007:1", "4221000:10", "4221007:30", "4221001:30", "4221000:20"]
+      - name: band of thieves first
+        steps: ["4200000:1", "4201005:12", "4200000:4", "4201002:8", "4201005:30", "4200000:20", "4201003:20", "4201002:20", "4211004:30", "4211002:30", "4211006:30", "4221007:30", "4221003:30", "4221000:20", "4221001:30"]
+    510:
+      - name: guide
+        steps: ["5100000:10", "5101002:3", "5100001:5", "5101006:10", "5100001:20", "5101002:20", "5101004:20", "5101003:20", "5101006:20", "5110001:40", "5111002:30", "5110000:20", "5111004:20", "5111005:20", "5121009:1", "5121001:30", "5121000:10", "5121003:1", "5121007:1", "5121004:30", "5121007:20", "5121003:20", "5121002:30"]
+      - name: shockwave first
+        steps: ["5100000:10", "5101002:3", "5100001:5", "5101006:10", "5100001:20", "5101002:20", "5101004:20", "5101003:20", "5101006:20", "5111006:30", "5111005:20", "5110001:40", "5111002:30", "5121001:30", "5121003:20", "5121009:20", "5121000:20"]
+      - name: energy orb first
+        steps: ["5100000:10", "5101002:3", "5100001:5", "5101006:10", "5100001:20", "5101002:20", "5101004:20", "5101003:20", "5101006:20", "5110001:40", "5111002:30", "5111004:20", "5111006:30", "5121002:30", "5121001:30", "5121009:20", "5121000:20"]
+    520:
+      - name: guide
+        steps: ["5201001:1", "5200000:5", "5201003:10", "5200000:20", "5201001:20", "5201005:5", "5201006:20", "5201003:20", "5210000:20", "5211005:30", "5211002:4", "5211001:1", "5211006:1", "5211004:30", "5211001:30", "5221006:1", "5221007:1", "5221004:1", "5220011:1", "5221007:30", "5221000:10", "5220011:20", "5221008:1", "5221006:10", "5221004:30"]
+      - name: rapid fire first
+        steps: ["5201001:1", "5200000:5", "5201003:10", "5200000:20", "5201001:20", "5201005:5", "5201006:20", "5201003:20", "5210000:20", "5211004:30", "5211005:30", "5211001:30", "5221004:30", "5220001:30", "5221000:20", "5221006:1", "5221007:30"]
+      - name: air strike first
+        steps: ["5201001:1", "5200000:5", "5201003:10", "5200000:20", "5201001:20", "5201005:5", "5201006:20", "5201003:20", "5211001:30", "5210000:20", "5211004:30", "5211005:30", "5221003:30", "5220001:30", "5221004:30", "5221000:20"]

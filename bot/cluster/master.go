@@ -3,6 +3,7 @@ package cluster
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -30,9 +31,12 @@ type Master struct {
 	nextTag   int
 	listeners map[chan []byte]bool
 	online    map[string]*onlineRun
+	measure   measuring
 }
 
-func NewMaster(cfg *config.Bot, resources *wz.Resources, dir, token string) *Master {
+// NewMaster makes a master that keeps its runs in dir and starts measurements with the bot config at measure, kept in
+// measureDir.
+func NewMaster(cfg *config.Bot, resources *wz.Resources, dir, token, measure, measureDir string) *Master {
 	return &Master{
 		cfg:       cfg,
 		wz:        resources,
@@ -40,10 +44,16 @@ func NewMaster(cfg *config.Bot, resources *wz.Resources, dir, token string) *Mas
 		token:     token,
 		listeners: make(map[chan []byte]bool),
 		online:    make(map[string]*onlineRun),
+		measure:   newMeasuring(measure, measureDir),
 	}
 }
 
-func (m *Master) ListenAndServe(addr string) error {
+// ListenAndServe serves the dashboard and the agents at addr, and where agents is not empty the agents alone there, for
+// those of other machines: the dashboard asks for no token.
+func (m *Master) ListenAndServe(addr, agents string) error {
+	if agents != "" && m.token == "" {
+		return errors.New("agents of other machines need a token")
+	}
 	files, err := fs.Sub(web, "web")
 	if err != nil {
 		return err
@@ -62,8 +72,11 @@ func (m *Master) ListenAndServe(addr string) error {
 	mux.HandleFunc("POST /api/runs/current/stop", m.stop)
 	mux.HandleFunc("GET /api/runs/{id}", m.history)
 	mux.HandleFunc("POST /api/agents/{id}/quit", m.quit)
-	mux.HandleFunc("GET /ws/agent", m.accept)
-	mux.HandleFunc("POST /api/load", m.report)
+	mux.HandleFunc("GET /api/measure", m.measurable)
+	mux.HandleFunc("POST /api/measure", m.startMeasure)
+	mux.HandleFunc("POST /api/measure/stop", m.stopMeasure)
+	mux.HandleFunc("GET /api/measure/table", m.measureTable)
+	m.serveAgents(mux)
 
 	go func() {
 		for range time.Tick(heartbeatInterval) {
@@ -72,7 +85,22 @@ func (m *Master) ListenAndServe(addr string) error {
 			m.mu.Unlock()
 		}
 	}()
-	return http.ListenAndServe(addr, mux)
+	failed := make(chan error, 2)
+	if agents != "" {
+		remote := http.NewServeMux()
+		m.serveAgents(remote)
+		go func() { failed <- http.ListenAndServe(agents, remote) }()
+	}
+	go func() { failed <- http.ListenAndServe(addr, mux) }()
+	return <-failed
+}
+
+func (m *Master) serveAgents(mux *http.ServeMux) {
+	mux.HandleFunc("GET /ws/agent", m.accept)
+	mux.HandleFunc("POST /api/load", m.report)
+	mux.HandleFunc("GET /ws/measurer", m.acceptMeasurer)
+	mux.HandleFunc("GET /ws/play", m.play)
+	mux.HandleFunc("GET /bundle/{id}", m.bundle)
 }
 
 func (m *Master) suites(w http.ResponseWriter, _ *http.Request) {
@@ -123,7 +151,7 @@ func (m *Master) state() []byte {
 	for _, a := range m.agents {
 		agents = append(agents, a.row())
 	}
-	data, _ := json.Marshal(map[string]any{"now": time.Now(), "run": m.run, "agents": agents, "online": m.onlineRuns()})
+	data, _ := json.Marshal(map[string]any{"now": time.Now(), "run": m.run, "agents": agents, "online": m.onlineRuns(), "measure": m.measure.current, "measurers": m.measure.rows()})
 	return data
 }
 

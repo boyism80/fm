@@ -13,9 +13,14 @@ const (
 	MessageSuiteFinished = "suite_finished"
 	MessageStop          = "stop"
 	MessageQuit          = "quit"
+	MessageMeasure       = "measure"
+	// A bot that crashed is started again; a measurer that failed does not play the measurement at all.
+	MessageMeasureCrashed = "measure_crashed"
+	MessageMeasureFailed  = "measure_failed"
 )
 
-// Message is every message between the master and an agent over /ws/agent; Type picks which fields are set.
+// Message is every message between the master and an agent over /ws/agent, or a measurer over /ws/measurer; Type picks which
+// fields are set.
 type Message struct {
 	Type string `json:"type"`
 

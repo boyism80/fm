@@ -1210,3 +1210,42 @@ details.fail .body {
     position: static;
   }
 }
+#measure-characters [data-character] {
+  cursor: pointer;
+}
+
+#measure-characters .box {
+  display: block;
+}
+
+.ways {
+  background: var(--inset);
+}
+
+.ways h3 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+
+.ways table + h3 {
+  margin-top: 18px;
+}
+
+#measure-notice {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.fld .text {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  font-family: var(--mono);
+}
+
+#measure-characters [data-character] td {
+  white-space: nowrap;
+}

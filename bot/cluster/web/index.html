@@ -23,6 +23,7 @@
       <nav class="views">
         <a data-view="run">실행</a>
         <a data-view="history">기록</a>
+        <a data-view="measure">오프라인 측정</a>
         <a data-view="online">접속 봇<em id="online-count"></em></a>
       </nav>
       <div class="online off" id="online">Master 연결 중</div>
@@ -305,7 +306,96 @@
       </div>
     </main>
 
+    <main class="view" id="view-measure" hidden>
+      <section class="card hero">
+        <div>
+          <div class="eyebrow">bot -mode measure</div>
+          <h1>오프라인 측정</h1>
+          <p class="lead">
+            게임 서버 없이 시뮬레이터로 캐릭터마다 어느 사냥터에서 어떤 스킬로 사냥하는 것이 나은지 잽니다. 시작할 때
+            작업 폴더의 봇 코드를 빌드해 측정 Agent에 보내므로 커밋하지 않은 수정도 바로 잽니다.
+          </p>
+        </div>
+        <div class="badge idle" id="measure-status"><i></i><span>IDLE</span><b id="measure-clock">00:00</b></div>
+      </section>
+      <div class="notice" id="measure-notice" hidden></div>
+
+      <section class="grid">
+        <aside class="card settings">
+          <div class="head"><h2>측정 설정</h2><span class="faint">고른 캐릭터에 적용</span></div>
+          <div class="form">
+            <div class="fld">
+              <label for="measure-minutes">측정 시간 (분)</label>
+              <div class="stepper">
+                <button type="button" id="measure-less" aria-label="측정 시간 줄이기">−</button>
+                <input id="measure-minutes" type="number" min="1" value="60" />
+                <button type="button" id="measure-more" aria-label="측정 시간 늘리기">+</button>
+              </div>
+            </div>
+            <div class="fld">
+              <label for="measure-version">결과 버전</label>
+              <input id="measure-version" class="text" />
+            </div>
+            <p class="tip">
+              <b>같은 버전</b>의 지난 결과에 이어서 잽니다. 봇의 사냥이나 시뮬레이터가 달라졌으면 새 버전을 넣어야 다른
+              코드로 잰 결과와 섞이지 않습니다.
+            </p>
+            <p class="help">시간이 다 되기 전에도 모든 캐릭터의 순위가 정해지면 끝납니다. 중지해도 이미 잰 결과는 남습니다.</p>
+            <button class="btn go" id="measure-start">측정 시작</button>
+            <button class="btn danger" id="measure-stop">중지</button>
+          </div>
+        </aside>
+
+        <div class="main">
+          <div class="card">
+            <div class="head"><h2>측정 Agent</h2><span class="faint" id="measurers-note">-</span></div>
+            <div class="tbl">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Agent</th>
+                    <th>상태</th>
+                    <th class="num">동시 실행</th>
+                    <th class="num">마지막 보고</th>
+                  </tr>
+                </thead>
+                <tbody id="measurers"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card toolbar">
+            <div class="row">
+              <div class="seg">
+                <button id="measure-all">보이는 것 선택</button><button id="measure-none">선택 해제</button>
+              </div>
+              <span class="mono faint" id="measure-note">-</span>
+            </div>
+            <div class="chips" id="measure-levels"></div>
+          </div>
+          <div class="card">
+            <div class="tbl">
+              <table>
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>직업</th>
+                    <th class="num">레벨</th>
+                    <th class="num">판</th>
+                    <th>경험치가 가장 높은 곳</th>
+                    <th>본전이 되는 가장 높은 곳</th>
+                    <th>순위</th>
+                  </tr>
+                </thead>
+                <tbody id="measure-characters"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
     <footer class="foot"><span>REGISTRY → SELECT → AGENTS → PARALLEL → SERIAL → REPORT</span><span id="foot"></span></footer>
     <script src="js/app.js"></script>
+    <script src="js/measure.js"></script>
   </body>
 </html>

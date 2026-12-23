@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"crypto/subtle"
 	"log"
 	"net"
 	"net/http"
@@ -125,10 +126,10 @@ func (m *Master) accept(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// admits takes an agent that knows the token. Without a token only agents on this machine connect.
+// admits takes an agent that knows the token, and one on this machine without it.
 func (m *Master) admits(r *http.Request, token string) bool {
-	if m.token != "" {
-		return token == m.token
+	if m.token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(m.token)) == 1 {
+		return true
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

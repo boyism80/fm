@@ -1,11 +1,16 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/asynkron/protoactor-go/actor"
 	botactor "github.com/boyism80/fm/bot/actor"
@@ -21,19 +26,25 @@ func main() {
 	host, _ := os.Hostname()
 	var (
 		help     = flag.Bool("help", false, "Show help and example bot YAML layout")
-		mode     = flag.String("mode", "integration", "Run mode: integration, master, agent, load, sim, outfit or study")
+		mode     = flag.String("mode", "integration", "Run mode: integration, master, agent, load, sim, measure, play, measurer, outfit or study")
 		cfgPath  = flag.String("config", "config/bot.yaml", "Path to bot YAML (default: config/bot.yaml)")
 		filter   = flag.String("filter", "", "Run suites whose name contains this substring")
 		seats    = flag.Int("seats", -1, "Override config seats when >= 0")
 		junit    = flag.String("junit", "", "Write JUnit XML to this path")
 		listen   = flag.String("listen", "127.0.0.1:8090", "Master: dashboard and agent address")
 		runs     = flag.String("runs", "out/runs", "Master: run history directory")
-		token    = flag.String("token", "", "Master and agent: agent token; without one the master takes only local agents")
-		master   = flag.String("master", "ws://127.0.0.1:8090", "Agent and load: master address; a load run lists its bots on its dashboard")
-		name     = flag.String("name", host, "Agent: name shown on the dashboard")
+		agents   = flag.String("agents", "", "Master: address for the agents of other machines, which need the token; the dashboard is not served there")
+		token    = flag.String("token", os.Getenv(cluster.TokenEnv), "Master and agent: agent token (or "+cluster.TokenEnv+"); without one the master takes only local agents")
+		master   = flag.String("master", "ws://127.0.0.1:8090", "Agent, measurer and load: master address; a load run lists its bots on its dashboard")
+		name     = flag.String("name", host, "Agent and measurer: name shown on the dashboard")
 		tapes    = flag.String("tapes", "", "Study: comma-separated tapes of players' hunts (the game server's /사냥시작)")
 		botTapes = flag.String("bot-tapes", "", "Study: comma-separated tapes of load bots' hunts (load.record), read beside -tapes")
 	)
+	budget := flag.Duration("budget", 10*time.Minute, "Measure: how long to go on")
+	serve := flag.String("serve", "", "Measure: address to take the processes that play the runs on (-mode play), instead of playing them")
+	measureCfg := flag.String("measure", "../config/bot-measure.yaml", "Master: path to the bot YAML measurements start with")
+	measures := flag.String("measures", "out/measure/runs", "Master: measurement history directory")
+	wzPath := flag.String("wz", "", "Override config wz_path when not empty")
 	flag.Parse()
 
 	if *help {
@@ -66,7 +77,12 @@ wz_path: "resources/wz"
 		log.Println("  go run ../cmd/bot -mode integration -filter npc_ -seats 3 -junit out/bot.xml")
 		log.Println("  go run ../cmd/bot -mode master -listen 127.0.0.1:8090   (then open http://127.0.0.1:8090)")
 		log.Println("  go run ../cmd/bot -mode agent -master ws://127.0.0.1:8090 -name agent-1 -seats 4")
+		log.Println("  go run ../cmd/bot -mode measurer -master ws://127.0.0.1:8090 -wz ../resources/wz   (plays the measurements the dashboard starts)")
 		return
+	}
+
+	if *mode == "measurer" {
+		cluster.NewMeasurer(*master, *token, *name, *wzPath, filepath.Join(os.TempDir(), "fm-measurer")).Run()
 	}
 
 	cfgFile, err := config.FindConfigFilePath(*cfgPath)
@@ -84,6 +100,9 @@ wz_path: "resources/wz"
 	if *seats >= 0 {
 		cfg.Seats = *seats
 	}
+	if *wzPath != "" {
+		cfg.WzPath = *wzPath
+	}
 	if err := cfg.Validate(); err != nil {
 		log.Printf("Config: %v", err)
 		os.Exit(2)
@@ -93,19 +112,23 @@ wz_path: "resources/wz"
 	case "integration":
 		os.Exit(runIntegration(cfg, *filter, *junit))
 	case "master":
-		os.Exit(runMaster(cfg, *listen, *runs, *token))
+		os.Exit(runMaster(cfg, *listen, *agents, *token, *runs, *measureCfg, *measures))
 	case "agent":
 		os.Exit(runAgent(cfg, *master, *token, *name))
 	case "load":
 		os.Exit(runLoad(cfg, *master, *token))
 	case "sim":
 		os.Exit(runSim(cfg))
+	case "measure":
+		os.Exit(runMeasure(cfg, *budget, *serve))
+	case "play":
+		os.Exit(runPlay(cfg, *master, *token))
 	case "outfit":
 		os.Exit(runOutfit(cfg))
 	case "study":
 		os.Exit(runStudy(cfg, *tapes, *botTapes))
 	default:
-		log.Printf("unknown mode %q (want integration, master, agent, load, sim, outfit or study)", *mode)
+		log.Printf("unknown mode %q (want integration, master, agent, load, sim, measure, play, measurer, outfit or study)", *mode)
 		os.Exit(2)
 	}
 }
@@ -186,6 +209,75 @@ func runSim(cfg *config.Bot) int {
 	return 0
 }
 
+func newPlayer(cfg *config.Bot) *load.Player {
+	resources := loadWz(cfg)
+	if resources == nil {
+		return nil
+	}
+	brain, err := load.NewBrain(cfg.Load.BrainDir, cfg.Load.Variant, cfg.Load.FerryWarp, cfg.Load.TravelWarp, load.NewWorld(resources, cfg.GameScriptDir, cfg.Load.Rates))
+	if err != nil {
+		log.Printf("measure: brain: %v", err)
+		return nil
+	}
+	player, err := load.NewPlayer(cfg, resources, brain)
+	if err != nil {
+		log.Printf("measure: %v", err)
+		return nil
+	}
+	return player
+}
+
+// runMeasure measures by itself, or where serve is not empty with the processes that connect there: it then writes its
+// address and as it ends its report to the standard output, and ends early when the standard input closes.
+func runMeasure(cfg *config.Bot, budget time.Duration, serve string) int {
+	out := os.Stdout
+	if serve != "" {
+		// What the loaders print goes with the log.
+		os.Stdout = os.Stderr
+	}
+	player := newPlayer(cfg)
+	if player == nil {
+		return 2
+	}
+	if serve == "" {
+		if err := load.RunMeasure(player, budget); err != nil {
+			log.Printf("measure: %v", err)
+			return 2
+		}
+		return 0
+	}
+
+	listener, err := net.Listen("tcp", serve)
+	if err != nil {
+		log.Printf("measure: %v", err)
+		return 2
+	}
+	stop := make(chan struct{})
+	go func() {
+		defer close(stop)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	}()
+	fmt.Fprintln(out, listener.Addr())
+	report, err := load.ServeMeasure(player, budget, listener, stop)
+	if report != nil {
+		_ = json.NewEncoder(out).Encode(report)
+	}
+	if err != nil {
+		log.Printf("measure: %v", err)
+		return 2
+	}
+	return 0
+}
+
+func runPlay(cfg *config.Bot, master, token string) int {
+	player := newPlayer(cfg)
+	if player == nil {
+		return cluster.ExitUnfit
+	}
+	load.JoinMeasure(player, master+"/ws/play", token)
+	return 0
+}
+
 func runOutfit(cfg *config.Bot) int {
 	resources := loadWz(cfg)
 	if resources == nil {
@@ -226,16 +318,16 @@ func runStudy(cfg *config.Bot, tapes, botTapes string) int {
 	return 0
 }
 
-func runMaster(cfg *config.Bot, listen, runs, token string) int {
+func runMaster(cfg *config.Bot, listen, agents, token, runs, measure, measures string) int {
 	luax.SetRecompileChanged(true)
 	resources := loadWz(cfg)
 	if resources == nil {
 		return 2
 	}
 
-	m := cluster.NewMaster(cfg, resources, runs, token)
+	m := cluster.NewMaster(cfg, resources, runs, token, measure, measures)
 	log.Printf("master: dashboard http://%s, agents ws://%s/ws/agent", listen, listen)
-	if err := m.ListenAndServe(listen); err != nil {
+	if err := m.ListenAndServe(listen, agents); err != nil {
 		log.Printf("master: %v", err)
 		return 2
 	}

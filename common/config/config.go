@@ -277,19 +277,20 @@ type BotLogin struct {
 }
 
 type Bot struct {
-	Login          BotLogin `yaml:"login"`
-	WorldID        int      `yaml:"world_id"`
-	Channel        int      `yaml:"channel"`
-	Seats          int      `yaml:"seats"`
-	Password       string   `yaml:"password"`
-	TimeoutMs      int      `yaml:"timeout_ms"`
-	SuiteTimeoutMs int      `yaml:"suite_timeout_ms"`
-	ScriptDir      string   `yaml:"script_dir"`
-	GameScriptDir  string   `yaml:"game_script_dir"`
-	ReportDir      string   `yaml:"report_dir"`
-	WzPath         string   `yaml:"wz_path"`
-	Load           BotLoad  `yaml:"load"`
-	Sim            BotSim   `yaml:"sim"`
+	Login          BotLogin   `yaml:"login"`
+	WorldID        int        `yaml:"world_id"`
+	Channel        int        `yaml:"channel"`
+	Seats          int        `yaml:"seats"`
+	Password       string     `yaml:"password"`
+	TimeoutMs      int        `yaml:"timeout_ms"`
+	SuiteTimeoutMs int        `yaml:"suite_timeout_ms"`
+	ScriptDir      string     `yaml:"script_dir"`
+	GameScriptDir  string     `yaml:"game_script_dir"`
+	ReportDir      string     `yaml:"report_dir"`
+	WzPath         string     `yaml:"wz_path"`
+	Load           BotLoad    `yaml:"load"`
+	Sim            BotSim     `yaml:"sim"`
+	Measure        BotMeasure `yaml:"measure"`
 }
 
 // BotSim is a run of the load profiles' bots against a server in the bot's own process, at a clock of its own, once
@@ -302,6 +303,37 @@ type BotSim struct {
 	DurationSec int      `yaml:"duration_sec"`
 	Seeds       []uint64 `yaml:"seeds"`
 	LatencyMs   int      `yaml:"latency_ms"`
+}
+
+// BotMeasure is what the measure mode plays in the simulator (BotSim's latency and buff tapes): each character on every
+// ground up to its level, with every order of SP its class has and every worth of a refill, one run after another until
+// the time given is up. Each run is a line of Store, which the next one goes on from; the lines of another Version, as a
+// change of the bot's play makes them, are left out of it.
+type BotMeasure struct {
+	Store      string             `yaml:"store"`
+	Version    string             `yaml:"version"`
+	Characters []MeasureCharacter `yaml:"characters"`
+	// Orders are the orders of SP by the class they start from: a character is measured with those of every class it
+	// went through, and with the bot's own plan.
+	Orders map[uint16][]MeasureOrder `yaml:"orders"`
+	// Refills are the seconds of hunting a bar of HP and of MP is worth to the bot: the more, the more it spares them.
+	Refills []float64 `yaml:"refills"`
+	// A run hunts SettleSec for the ground to fill and the bot to settle in, and is measured for PlaySec after that.
+	SettleSec int `yaml:"settle_sec"`
+	PlaySec   int `yaml:"play_sec"`
+}
+
+// MeasureCharacter is a character to measure: the one recorded on Tape.
+type MeasureCharacter struct {
+	Class uint16 `yaml:"class"`
+	Level uint8  `yaml:"level"`
+	Tape  string `yaml:"tape"`
+}
+
+// MeasureOrder is an order a player puts SP in, as skill:level steps (BotProfile.Order).
+type MeasureOrder struct {
+	Name  string   `yaml:"name"`
+	Steps []string `yaml:"steps"`
 }
 
 // BotLoad is a load run: bots join at SpawnPerSecond and play on their own for DurationSec.

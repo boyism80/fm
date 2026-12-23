@@ -459,6 +459,7 @@ function show(view) {
   document.querySelectorAll('.views a').forEach(a => a.classList.toggle('on', a.dataset.view === view));
   history.replaceState(null, '', `#${view}`);
   if (view === 'history') loadHistory();
+  if (view === 'measure') Measure.load();
 }
 
 function connect() {
@@ -478,6 +479,7 @@ function connect() {
     S.agents = message.agents || [];
     S.bots = message.online || [];
     renderOnline();
+    Measure.update(message);
     const state = S.run ? S.run.state : null;
     if (state === 'done' && S.lastState && S.lastState !== 'done' && S.view === 'history') loadHistory();
     S.lastState = state;
@@ -589,9 +591,13 @@ function bind() {
   });
 }
 
-bind();
-setRetry(store.get('fm.dashboard.retry', 1));
-show(['history', 'online'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'run');
-setInterval(tick, 250);
-loadCatalog();
-connect();
+// The page's scripts share this one's helpers, so the page starts once all are read.
+addEventListener('DOMContentLoaded', () => {
+  bind();
+  Measure.bind();
+  setRetry(store.get('fm.dashboard.retry', 1));
+  show(['history', 'online', 'measure'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'run');
+  setInterval(tick, 250);
+  loadCatalog();
+  connect();
+});
