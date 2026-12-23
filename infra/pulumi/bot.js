@@ -1,7 +1,7 @@
 const pulumi = require("@pulumi/pulumi");
 const k8s = require("@pulumi/kubernetes");
 const registry = require("./registry");
-const { ADDRESS, read } = require("./config");
+const { ADDRESS, nodePort, read } = require("./config");
 const { server } = require("./server");
 
 const PORT = 8090;
@@ -25,7 +25,6 @@ function setup(namespace, dependsOn) {
             image,
             port: PORT,
             open: true,
-            service: true,
             args: ["-mode", "master", "-listen", `0.0.0.0:${PORT}`],
             envFrom,
             volumes: [{ name: "out", hostPath: { path: "/mnt/fm/dashboard", type: "DirectoryOrCreate" } }],
@@ -77,7 +76,7 @@ function setup(namespace, dependsOn) {
         "suites",
         { "kubernetes.io/hostname": "ubuntu-2" },
         { requests: { cpu: "200m", memory: "2Gi" }, limits: { cpu: "16", memory: "16Gi" } },
-        ["--", "-login", `${ADDRESS}:${read("config/login.yaml").port}`],
+        ["--", "-login", `${ADDRESS}:${nodePort(read("config/login.yaml").port)}`],
     );
 }
 

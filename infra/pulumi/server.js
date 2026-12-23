@@ -1,11 +1,10 @@
 const k8s = require("@pulumi/kubernetes");
 const registry = require("./registry");
-const { NODE } = require("./config");
+const { NODE, nodePort } = require("./config");
 
-// server runs one pod of a program on NODE. The one before it ends first, as they would share the port and the data.
-//   open       opens its port on the node itself, for players and the computers of this network
-//   service    lets the other pods connect to its port at its name
-function server(name, namespace, { image, port, open, service, probe, volumes, ...container }, dependsOn) {
+// server runs one pod of a program on NODE. The one before it ends first, as they would share the data.
+// The other pods connect to its port at its name, and where it is open the computers of this network do at the node port.
+function server(name, namespace, { image, port, open, probe, volumes, ...container }, dependsOn) {
     const labels = { app: name };
     const metadata = { name, namespace: namespace.metadata.name };
     const deployment = new k8s.apps.v1.Deployment(
@@ -29,7 +28,7 @@ function server(name, namespace, { image, port, open, service, probe, volumes, .
                             {
                                 name,
                                 image,
-                                ports: port && [{ containerPort: port, hostPort: open ? port : undefined }],
+                                ports: port && [{ containerPort: port }],
                                 readinessProbe: port && { periodSeconds: 5, ...(probe ?? { tcpSocket: { port } }) },
                                 ...container,
                             },
@@ -40,8 +39,20 @@ function server(name, namespace, { image, port, open, service, probe, volumes, .
         },
         { dependsOn },
     );
-    if (!service) return [deployment];
-    return [deployment, new k8s.core.v1.Service(name, { metadata, spec: { selector: labels, ports: [{ port }] } }, { dependsOn })];
+    if (!port) return [deployment];
+    const service = new k8s.core.v1.Service(
+        name,
+        {
+            metadata,
+            spec: {
+                type: open ? "NodePort" : "ClusterIP",
+                selector: labels,
+                ports: [{ port, nodePort: open ? nodePort(port) : undefined }],
+            },
+        },
+        { dependsOn },
+    );
+    return [deployment, service];
 }
 
 module.exports = { server };

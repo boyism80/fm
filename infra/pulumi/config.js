@@ -4,9 +4,15 @@ const pulumi = require("@pulumi/pulumi");
 const k8s = require("@pulumi/kubernetes");
 const yaml = require("js-yaml");
 
-// The node all but the bots run on: it holds the data, and players connect to its address.
+// The node all but the bots run on, as it holds the data.
 const NODE = "ubuntu-1";
-const ADDRESS = "192.168.0.181";
+// Players and the computers of this network connect to this node of the cluster, at the node port of a server's port.
+const ADDRESS = "192.168.0.180";
+
+// nodePort is the port the nodes have for a port of the repository's configs: 30484 for login's 8484.
+function nodePort(port) {
+    return port + 22000;
+}
 
 // read is a config of the repository, which the deployed one differs from only in where the others are.
 function read(file) {
@@ -26,4 +32,4 @@ function mounted(name, file, config, namespace) {
     };
 }
 
-module.exports = { NODE, ADDRESS, read, mounted };
+module.exports = { NODE, ADDRESS, nodePort, read, mounted };

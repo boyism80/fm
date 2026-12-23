@@ -18,7 +18,7 @@ function setup(namespace, dependsOn) {
         stringData: passwords,
     });
     const from = (key) => ({ valueFrom: { secretKeyRef: { name: secret.metadata.name, key } } });
-    const run = (name, spec) => server(name, namespace, { service: true, ...spec }, dependsOn);
+    const run = (name, spec) => server(name, namespace, spec, dependsOn);
 
     const resources = [
         ...run("postgres", {

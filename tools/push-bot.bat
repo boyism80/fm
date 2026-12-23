@@ -1,11 +1,11 @@
 @echo off
 setlocal
 
-rem push-bot.bat [master=ws://192.168.0.181:8090]
+rem push-bot.bat [master=ws://192.168.0.180:30090]
 rem Gives a bot dashboard the bot code of this working tree. Its next tests and measurements run it.
 rem The dashboard's token is read from FM_BOT_TOKEN.
 set "MASTER=%~1"
-if "%MASTER%"=="" set "MASTER=ws://192.168.0.181:8090"
+if "%MASTER%"=="" set "MASTER=ws://192.168.0.180:30090"
 
 cd /d "%~dp0..\bot"
 if errorlevel 1 (

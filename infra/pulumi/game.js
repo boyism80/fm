@@ -1,5 +1,5 @@
 const registry = require("./registry");
-const { ADDRESS, read, mounted } = require("./config");
+const { ADDRESS, nodePort, read, mounted } = require("./config");
 const { server } = require("./server");
 
 const CHANNELS = [0, 1, 2, 3];
@@ -12,7 +12,10 @@ function setup(namespace, store) {
     const internalConfig = store.at(read("services/internal/config.yaml"));
     internalConfig.rabbitmq = store.rabbitmq;
     for (const world of Object.values(internalConfig.game_servers.worlds)) {
-        for (const place of [...world.channels, ...(world.cash_shops ?? [])]) place.host = ADDRESS;
+        for (const place of [...world.channels, ...(world.cash_shops ?? [])]) {
+            place.host = ADDRESS;
+            place.port = nodePort(place.port);
+        }
     }
     const internal = server(
         "internal",
@@ -20,7 +23,6 @@ function setup(namespace, store) {
         {
             image: registry.image("internal"),
             port: internalConfig.grpc.port,
-            service: true,
             ...mounted("internal", "internal.yaml", internalConfig, namespace),
             resources: resources("512Mi", "4Gi"),
         },
