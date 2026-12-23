@@ -137,8 +137,11 @@ input {
   display: none;
 }
 
-.online {
+#code {
   margin-left: auto;
+}
+
+.online {
   display: flex;
   align-items: center;
   gap: 8px;

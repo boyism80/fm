@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +21,6 @@ import (
 	"github.com/boyism80/fm/bot/load"
 	"github.com/boyism80/fm/common/config"
 	coreactor "github.com/boyism80/fm/core/actor"
-	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/wz"
 )
 
@@ -26,24 +28,27 @@ func main() {
 	host, _ := os.Hostname()
 	var (
 		help     = flag.Bool("help", false, "Show help and example bot YAML layout")
-		mode     = flag.String("mode", "integration", "Run mode: integration, master, agent, load, sim, measure, play, measurer, outfit or study")
+		mode     = flag.String("mode", "integration", "Run mode: integration, master, agent, load, sim, measure, play, worker, push, outfit or study")
 		cfgPath  = flag.String("config", "config/bot.yaml", "Path to bot YAML (default: config/bot.yaml)")
 		filter   = flag.String("filter", "", "Run suites whose name contains this substring")
 		seats    = flag.Int("seats", -1, "Override config seats when >= 0")
 		junit    = flag.String("junit", "", "Write JUnit XML to this path")
 		listen   = flag.String("listen", "127.0.0.1:8090", "Master: dashboard and agent address")
-		runs     = flag.String("runs", "out/runs", "Master: run history directory")
-		agents   = flag.String("agents", "", "Master: address for the agents of other machines, which need the token; the dashboard is not served there")
-		token    = flag.String("token", os.Getenv(cluster.TokenEnv), "Master and agent: agent token (or "+cluster.TokenEnv+"); without one the master takes only local agents")
-		master   = flag.String("master", "ws://127.0.0.1:8090", "Agent, measurer and load: master address; a load run lists its bots on its dashboard")
-		name     = flag.String("name", host, "Agent and measurer: name shown on the dashboard")
+		out      = flag.String("out", "out", "Master: directory of its run history, the code it runs and its measurements")
+		token    = flag.String("token", os.Getenv(cluster.TokenEnv), "Master and what connects to it: agent token (or "+cluster.TokenEnv+"); without one the master takes only local agents")
+		master   = flag.String("master", "ws://127.0.0.1:8090", "Agent, worker, push and load: master address; a load run lists its bots on its dashboard")
+		name     = flag.String("name", host, "Agent and worker: name shown on the dashboard")
 		tapes    = flag.String("tapes", "", "Study: comma-separated tapes of players' hunts (the game server's /사냥시작)")
 		botTapes = flag.String("bot-tapes", "", "Study: comma-separated tapes of load bots' hunts (load.record), read beside -tapes")
 	)
 	budget := flag.Duration("budget", 10*time.Minute, "Measure: how long to go on")
 	serve := flag.String("serve", "", "Measure: address to take the processes that play the runs on (-mode play), instead of playing them")
-	measureCfg := flag.String("measure", "../config/bot-measure.yaml", "Master: path to the bot YAML measurements start with")
-	measures := flag.String("measures", "out/measure/runs", "Master: measurement history directory")
+	characters := flag.String("characters", "", "Measure: comma-separated class:level of the characters to measure, all of the config when empty")
+	version := flag.String("version", "", "Measure: override config measure.version when not empty")
+	store := flag.String("store", "", "Measure: override config measure.store when not empty")
+	job := flag.String("job", cluster.JobSuites, "Worker: what to run the code for, "+cluster.JobSuites+" or "+cluster.JobMeasure+"; the bot it runs gets the arguments after --")
+	code := flag.String("code", "", "Agent: the code it runs, as the worker that starts it says")
+	login := flag.String("login", "", "Override config login with this host:port when not empty")
 	wzPath := flag.String("wz", "", "Override config wz_path when not empty")
 	flag.Parse()
 
@@ -71,18 +76,25 @@ wz_path: "resources/wz"
 		log.Println("  - seats is the parallel suite limit and the instance slot count.")
 		log.Println("  - -seats overrides seats when the flag is >= 0.")
 		log.Println("  - run from bot: suites load script/integration relative to cwd.")
-		log.Println("  - master and agent re-read a changed script on the next suite, so edits apply without a restart.")
+		log.Println("  - the master and its workers run the code last pushed to the master; push again after an edit.")
 		log.Println("\nExample usage (cwd bot):")
 		log.Println("  go run ../cmd/bot -mode integration -config config/bot.yaml")
 		log.Println("  go run ../cmd/bot -mode integration -filter npc_ -seats 3 -junit out/bot.xml")
 		log.Println("  go run ../cmd/bot -mode master -listen 127.0.0.1:8090   (then open http://127.0.0.1:8090)")
-		log.Println("  go run ../cmd/bot -mode agent -master ws://127.0.0.1:8090 -name agent-1 -seats 4")
-		log.Println("  go run ../cmd/bot -mode measurer -master ws://127.0.0.1:8090 -wz ../resources/wz   (plays the measurements the dashboard starts)")
+		log.Println("  go run ../cmd/bot -mode push -master ws://127.0.0.1:8090   (gives the master the code of this working tree)")
+		log.Println("  go run ../cmd/bot -mode worker -job suites -master ws://127.0.0.1:8090 -name agent-1 -wz ../resources/wz -- -seats 4")
+		log.Println("  go run ../cmd/bot -mode worker -job measure -master ws://127.0.0.1:8090 -wz ../resources/wz   (plays the measurements the dashboard starts)")
 		return
 	}
 
-	if *mode == "measurer" {
-		cluster.NewMeasurer(*master, *token, *name, *wzPath, filepath.Join(os.TempDir(), "fm-measurer")).Run()
+	data := wz.FindWzPath(cmp.Or(*wzPath, "resources/wz"))
+	switch *mode {
+	case "worker":
+		os.Exit(runWorker(*job, *master, *token, *name, data, flag.Args()))
+	case "push":
+		os.Exit(runPush(*master, *token))
+	case "master":
+		os.Exit(runMaster(data, *out, *listen, *token))
 	}
 
 	cfgFile, err := config.FindConfigFilePath(*cfgPath)
@@ -103,6 +115,29 @@ wz_path: "resources/wz"
 	if *wzPath != "" {
 		cfg.WzPath = *wzPath
 	}
+	if *login != "" {
+		host, port, err := net.SplitHostPort(*login)
+		if err == nil {
+			cfg.Login.Host = host
+			cfg.Login.Port, err = strconv.Atoi(port)
+		}
+		if err != nil {
+			log.Printf("-login: %v", err)
+			os.Exit(2)
+		}
+	}
+	if *characters != "" {
+		wanted := strings.Split(*characters, ",")
+		cfg.Measure.Characters = slices.DeleteFunc(cfg.Measure.Characters, func(c config.MeasureCharacter) bool {
+			return !slices.Contains(wanted, fmt.Sprintf("%d:%d", c.Class, c.Level))
+		})
+	}
+	if *version != "" {
+		cfg.Measure.Version = *version
+	}
+	if *store != "" {
+		cfg.Measure.Store = *store
+	}
 	if err := cfg.Validate(); err != nil {
 		log.Printf("Config: %v", err)
 		os.Exit(2)
@@ -111,10 +146,8 @@ wz_path: "resources/wz"
 	switch *mode {
 	case "integration":
 		os.Exit(runIntegration(cfg, *filter, *junit))
-	case "master":
-		os.Exit(runMaster(cfg, *listen, *agents, *token, *runs, *measureCfg, *measures))
 	case "agent":
-		os.Exit(runAgent(cfg, *master, *token, *name))
+		os.Exit(runAgent(cfg, *master, *token, *name, *code))
 	case "load":
 		os.Exit(runLoad(cfg, *master, *token))
 	case "sim":
@@ -128,7 +161,7 @@ wz_path: "resources/wz"
 	case "study":
 		os.Exit(runStudy(cfg, *tapes, *botTapes))
 	default:
-		log.Printf("unknown mode %q (want integration, master, agent, load, sim, measure, play, measurer, outfit or study)", *mode)
+		log.Printf("unknown mode %q (want integration, master, agent, load, sim, measure, play, worker, push, outfit or study)", *mode)
 		os.Exit(2)
 	}
 }
@@ -318,32 +351,61 @@ func runStudy(cfg *config.Bot, tapes, botTapes string) int {
 	return 0
 }
 
-func runMaster(cfg *config.Bot, listen, agents, token, runs, measure, measures string) int {
-	luax.SetRecompileChanged(true)
-	resources := loadWz(cfg)
-	if resources == nil {
+func runMaster(wzPath, out, listen, token string) int {
+	m, err := cluster.NewMaster(wzPath, out, token)
+	if err != nil {
+		log.Printf("master: %v", err)
 		return 2
 	}
-
-	m := cluster.NewMaster(cfg, resources, runs, token, measure, measures)
 	log.Printf("master: dashboard http://%s, agents ws://%s/ws/agent", listen, listen)
-	if err := m.ListenAndServe(listen, agents); err != nil {
+	if err := m.ListenAndServe(listen); err != nil {
 		log.Printf("master: %v", err)
 		return 2
 	}
 	return 0
 }
 
-func runAgent(cfg *config.Bot, master, token, name string) int {
-	luax.SetRecompileChanged(true)
-	log.Printf("agent %s: login=%s:%d seats=%d", name, cfg.Login.Host, cfg.Login.Port, cfg.Seats)
+func runWorker(job, master, token, name, wzPath string, args []string) int {
+	w, err := cluster.NewWorker(job, master, token, name, wzPath, filepath.Join(os.TempDir(), "fm-worker-"+job+"-"+name), args)
+	if err != nil {
+		log.Printf("worker: %v", err)
+		return 2
+	}
+	w.Run()
+	return 0
+}
+
+func runPush(master, token string) int {
+	cfg, err := config.LoadBot(cluster.BotConfig)
+	if err != nil {
+		log.Printf("push: %v", err)
+		return 2
+	}
+	measure, err := config.LoadBot(cluster.MeasureConfig)
+	if err != nil {
+		log.Printf("push: %v", err)
+		return 2
+	}
 	resources := loadWz(cfg)
 	if resources == nil {
 		return 2
 	}
+	if err := cluster.Push(cfg, measure, resources, master, token); err != nil {
+		log.Printf("push: %v", err)
+		return 2
+	}
+	return 0
+}
+
+func runAgent(cfg *config.Bot, master, token, name, code string) int {
+	log.Printf("agent %s: login=%s:%d seats=%d", name, cfg.Login.Host, cfg.Login.Port, cfg.Seats)
+	resources := loadWz(cfg)
+	if resources == nil {
+		return cluster.ExitUnfit
+	}
 
 	system := coreactor.NewActorSystem()
-	cluster.NewAgent(cfg, resources, system.GetRoot(), master, token, name).Run()
+	cluster.NewAgent(cfg, resources, system.GetRoot(), master, token, name, code).Run()
 	return 0
 }
 

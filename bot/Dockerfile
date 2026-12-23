@@ -1,9 +1,8 @@
 # syntax=docker/dockerfile:1
-# Built from the repository root. The config is mounted at /fm/config/bot.yaml, and /fm/bot/out holds what runs read and
-# write (tapes, reports). The simulator runs as many plays at a time as the container has CPUs by
-# affinity, so limit it with --cpuset-cpus; --cpus does not change that number.
+# Built from the repository root. It is the bot dashboard (-mode master), which keeps all it has in /fm/bot/out, and its
+# workers (-mode worker). What they run is the code pushed to the dashboard (-mode push), so the image has no scripts and
+# no config.
 #   docker build -f bot/Dockerfile -t fm/bot .
-#   docker run --rm -v ./config:/fm/config -v ./bot/out:/fm/bot/out fm/bot -mode sim
 ARG BUILD_IMAGE=fm/build
 ARG DATA_IMAGE=fm/data
 FROM ${BUILD_IMAGE} AS build
@@ -11,8 +10,6 @@ FROM ${BUILD_IMAGE} AS build
 FROM ${DATA_IMAGE}
 WORKDIR /fm/bot
 COPY --from=build /bot /fm/bin/bot
-COPY services/game/script /fm/services/game/script
-COPY bot/script ./script
 VOLUME /fm/bot/out
 EXPOSE 8090
 ENTRYPOINT ["/fm/bin/bot"]

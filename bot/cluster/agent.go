@@ -18,7 +18,7 @@ import (
 
 const heartbeatInterval = 2 * time.Second
 
-// Agent connects to a master and runs the suites it assigns. It keeps one AgentActor across reconnects so a
+// Agent, which a Worker runs from the code, connects to a master and runs the suites it assigns. It keeps one AgentActor across reconnects so a
 // suite stopped by a lost connection still logs its bots out.
 type Agent struct {
 	cfg    *config.Bot
@@ -27,12 +27,13 @@ type Agent struct {
 	master string
 	token  string
 	name   string
+	code   string
 	mu     sync.Mutex
 	conn   *websocket.Conn
 }
 
-func NewAgent(cfg *config.Bot, resources *wz.Resources, root *actor.RootContext, master, token, name string) *Agent {
-	a := &Agent{cfg: cfg, root: root, master: master, token: token, name: name}
+func NewAgent(cfg *config.Bot, resources *wz.Resources, root *actor.RootContext, master, token, name, code string) *Agent {
+	a := &Agent{cfg: cfg, root: root, master: master, token: token, name: name, code: code}
 	a.runner = root.Spawn(actor.PropsFromProducer(func() actor.Actor {
 		return botactor.NewAgentActor(cfg, resources, a.report)
 	}))
@@ -64,7 +65,7 @@ func (a *Agent) session() (bool, error) {
 	conn.SetReadLimit(1 << 20)
 
 	host, _ := os.Hostname()
-	hello := Message{Type: MessageHello, Token: a.token, Name: a.name, Host: host, PID: os.Getpid(), Seats: a.cfg.Seats}
+	hello := Message{Type: MessageHello, Token: a.token, Name: a.name, Host: host, PID: os.Getpid(), Seats: a.cfg.Seats, Code: a.code}
 	if err := wsjson.Write(ctx, conn, hello); err != nil {
 		return false, err
 	}

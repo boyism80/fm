@@ -2,7 +2,7 @@
 setlocal
 
 rem start-bot-agent.bat <ws://master:8090> [token] [name=computer name] [seats=4]
-rem Joins a master on another PC. The master needs -listen 0.0.0.0:8090 and the same token.
+rem Joins a master on another PC and runs the code pushed to it. The master needs -listen 0.0.0.0:8090 and the same token.
 set "MASTER=%~1"
 if "%MASTER%"=="" (
     echo usage: start-bot-agent.bat ws://master:8090 [token] [name] [seats]
@@ -27,6 +27,6 @@ if errorlevel 1 exit /b 1
 set "TOKEN_ARG="
 if not "%TOKEN%"=="" set "TOKEN_ARG=-token %TOKEN%"
 
-start "FM Bot Agent %NAME%" cmd /k "out\bot.exe -mode agent -config ..\config\bot.yaml -master %MASTER% -name %NAME% -seats %SEATS% %TOKEN_ARG%"
+start "FM Bot Agent %NAME%" cmd /k "out\bot.exe -mode worker -job suites -master %MASTER% -name %NAME% %TOKEN_ARG% -- -seats %SEATS%"
 endlocal
 exit /b 0

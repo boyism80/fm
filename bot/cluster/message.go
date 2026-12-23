@@ -13,13 +13,13 @@ const (
 	MessageSuiteFinished = "suite_finished"
 	MessageStop          = "stop"
 	MessageQuit          = "quit"
-	MessageMeasure       = "measure"
-	// A bot that crashed is started again; a measurer that failed does not play the measurement at all.
-	MessageMeasureCrashed = "measure_crashed"
-	MessageMeasureFailed  = "measure_failed"
+	MessageWork          = "work"
+	// A bot that crashed is started again; a worker that is unfit does not do the work at all.
+	MessageCrashed = "crashed"
+	MessageUnfit   = "unfit"
 )
 
-// Message is every message between the master and an agent over /ws/agent, or a measurer over /ws/measurer; Type picks which
+// Message is every message between the master and an agent over /ws/agent, or a worker over /ws/worker; Type picks which
 // fields are set.
 type Message struct {
 	Type string `json:"type"`
@@ -29,6 +29,10 @@ type Message struct {
 	Host  string `json:"host,omitempty"`
 	PID   int    `json:"pid,omitempty"`
 	Seats int    `json:"seats,omitempty"`
+	// Code is the code an agent runs, and Job what a worker runs one for.
+	Code string `json:"code,omitempty"`
+	Job  string `json:"job,omitempty"`
+	Work Work   `json:"work,omitzero"`
 
 	AgentID  int    `json:"agent_id,omitempty"`
 	SeatBase int    `json:"seat_base,omitempty"`

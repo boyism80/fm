@@ -124,4 +124,4 @@ jobs:
                   stack-name: dev
                   upsert: true
                   refresh: true
-                  config-map: "{botMaster: {value: '${{ secrets.FM_BOT_MASTER }}', secret: true}, botToken: {value: '${{ secrets.FM_BOT_TOKEN }}', secret: true}}"
+                  config-map: "{botToken: {value: '${{ secrets.FM_BOT_TOKEN }}', secret: true}}"

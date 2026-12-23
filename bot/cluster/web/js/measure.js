@@ -44,14 +44,14 @@ const CLASS_NAME = {
   522: '캡틴',
 };
 const MEASURE_STATE = {
-  building: ['running', 'BUILDING'],
+  preparing: ['running', 'PREPARING'],
   running: ['running', 'RUNNING'],
   stopping: ['stopping', 'STOPPING'],
   done: ['passed', 'DONE'],
   failed: ['failed', 'FAILED'],
 };
 const MEASURER_WORD = {
-  playing: ['running', '측정 중'],
+  working: ['running', '측정 중'],
   idle: ['passed', '대기'],
   failed: ['failed', '실패'],
   lost: ['failed', '끊김'],
@@ -119,7 +119,7 @@ const Measure = {
   update(message) {
     const before = this.run && `${this.run.id} ${this.run.state}`;
     this.run = message.measure;
-    this.measurers = message.measurers || [];
+    this.measurers = message.workers.filter(a => a.job === 'measure');
     this.render();
     if (this.run && before !== `${this.run.id} ${this.run.state}`) {
       if (this.run.state === 'failed') this.notice(this.run.error, true);
@@ -151,7 +151,7 @@ const Measure = {
 <td class="num">${a.slots}</td><td class="num">${a.state === 'lost' ? '-' : `${Math.floor(a.seen)}초 전`}</td></tr>`;
           })
           .join('')
-      : '<tr><td colspan="4" class="empty">연결된 측정 Agent가 없습니다. <span class="mono">-mode measurer</span>로 띄우세요</td></tr>';
+      : '<tr><td colspan="4" class="empty">연결된 측정 Agent가 없습니다. <span class="mono">-mode worker -job measure</span>로 띄우세요</td></tr>';
     this.renderButtons();
   },
 

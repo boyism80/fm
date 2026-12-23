@@ -34,6 +34,7 @@ type Run struct {
 	FinishedAt time.Time   `json:"finished_at,omitzero"`
 	Suites     []*RunSuite `json:"suites"`
 	botTags    map[int]int `json:"-"`
+	code       *code       `json:"-"`
 }
 
 type RunSuite struct {
@@ -138,11 +139,6 @@ func (m *Master) start(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, map[string]string{"error": "실행할 스위트를 고르세요"})
 		return
 	}
-	catalog, err := m.catalog()
-	if err != nil {
-		reply(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -150,8 +146,12 @@ func (m *Master) start(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusConflict, map[string]string{"error": "이미 실행 중인 테스트가 있습니다"})
 		return
 	}
-	if !slices.ContainsFunc(m.agents, func(a *agentConn) bool { return !a.lost }) {
-		reply(w, http.StatusConflict, map[string]string{"error": "연결된 Agent가 없습니다"})
+	if m.code == nil {
+		reply(w, http.StatusConflict, map[string]string{"error": errNoCode.Error()})
+		return
+	}
+	if !slices.ContainsFunc(m.agents, func(a *agentConn) bool { return a.runs(m.code) }) {
+		reply(w, http.StatusConflict, map[string]string{"error": "지금 코드로 연결된 Agent가 없습니다"})
 		return
 	}
 
@@ -162,9 +162,9 @@ func (m *Master) start(w http.ResponseWriter, r *http.Request) {
 			id = last + 1
 		}
 	}
-	run := &Run{ID: strconv.FormatInt(id, 36), State: RunRunning, Retry: max(0, req.Retry), StartedAt: time.Now()}
+	run := &Run{ID: strconv.FormatInt(id, 36), State: RunRunning, Retry: max(0, req.Retry), StartedAt: time.Now(), code: m.code}
 	for _, serial := range []bool{false, true} {
-		for _, suite := range catalog {
+		for _, suite := range m.code.manifest.Suites {
 			if suite.Serial == serial && slices.Contains(req.Suites, suite.Name) {
 				run.Suites = append(run.Suites, &RunSuite{Name: suite.Name, Title: suite.Title, Serial: suite.Serial, TimeoutMs: suite.TimeoutMs, State: SuitePending})
 			}
@@ -213,7 +213,7 @@ func (m *Master) advance() {
 	}
 	if run.State == RunRunning {
 		for _, a := range m.agents {
-			if a.lost || !run.canBots(a.process) {
+			if !a.runs(run.code) || !run.canBots(a.process) {
 				continue
 			}
 			for seat := 1; seat <= a.seats; seat++ {
@@ -229,7 +229,7 @@ func (m *Master) advance() {
 		if run.count(SuiteRunning) == 0 && run.next(false) == nil {
 			if suite := run.next(true); suite != nil {
 				index := slices.IndexFunc(m.agents, func(a *agentConn) bool {
-					return !a.lost && run.canBots(a.process)
+					return a.runs(run.code) && run.canBots(a.process)
 				})
 				if index >= 0 {
 					m.assign(run, m.agents[index], 1, suite)
@@ -270,6 +270,8 @@ func (m *Master) finish(run *Run) {
 	if err := m.save(run); err != nil {
 		log.Printf("master: save run %s: %v", run.ID, err)
 	}
+	// A code pushed during the run is due to the agents now.
+	m.tellWorkers()
 }
 
 func (m *Master) save(run *Run) error {

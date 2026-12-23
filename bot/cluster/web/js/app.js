@@ -48,6 +48,8 @@ const S = {
   catalog: null,
   run: null,
   agents: [],
+  workers: [],
+  code: null,
   offset: 0,
   online: false,
   selected: store.get('fm.dashboard.selected', null) && new Set(store.get('fm.dashboard.selected', [])),
@@ -155,8 +157,7 @@ function renderCatalog() {
 
   $('tab-pick').textContent = `${S.selected.size}/${all.length}`;
   const broken = all.filter(s => s.error).length;
-  const time = new Date(catalog.loaded_at).toLocaleTimeString('ko-KR', { hour12: false });
-  $('loaded').textContent = `${time} 읽음 · ${all.length}개${broken ? ` · 오류 ${broken}` : ''}`;
+  $('loaded').textContent = `${all.length}개${broken ? ` · 오류 ${broken}` : ''}`;
   $('foot').textContent = `agents ${live().length} · suites ${all.length}`;
   updateButtons();
   tick();
@@ -167,7 +168,6 @@ function updateButtons() {
   $('start').textContent = live().length ? `선택한 ${n}개 실행` : '연결된 Agent가 없습니다';
   $('start').disabled = !S.online || active() || n === 0 || live().length === 0;
   $('stop').disabled = !S.run || S.run.state !== 'running';
-  $('reload').disabled = active();
   $('pick-failed').disabled = !S.run || !S.run.suites.some(s => s.state === 'failed' || s.state === 'lost');
 }
 
@@ -254,7 +254,7 @@ function renderBoard(run) {
   });
   $('board').innerHTML = groups.length
     ? groups.join('')
-    : '<div class="empty">연결된 Agent가 없습니다. <span class="mono">-mode agent</span>로 Agent를 띄우세요</div>';
+    : '<div class="empty">연결된 Agent가 없습니다. <span class="mono">-mode worker -job suites</span>로 띄우세요</div>';
   const serialLeft = suites.filter(s => s.serial && s.state === 'pending').length;
   const serialRun = running.find(s => s.serial);
   $('board-note').textContent = serialRun
@@ -299,10 +299,14 @@ function renderAgents() {
 <td class="mono">${a.seat_base + 1}~${a.seat_base + a.seats} <span class="faint">(${a.seats})</span></td>
 <td class="mono" title="${esc(a.suites.join(', '))}">${a.suites.length ? esc(a.suites.length === 1 ? a.suites[0] : `${a.suites[0]} 외 ${a.suites.length - 1}`) : '—'}</td>
 <td class="num">${a.state === 'lost' ? '-' : `${Math.floor(a.seen)}초 전`}</td>
-<td>${a.state === 'lost' ? '' : `<button class="link" data-quit="${a.id}">종료</button>`}</td></tr>`,
+<td>${a.state === 'lost' ? '' : `<button class="link" data-quit="${a.id}">다시 시작</button>`}</td></tr>`,
         )
         .join('')
     : '<tr><td colspan="7" class="empty">연결된 Agent가 없습니다</td></tr>';
+  $('agents').innerHTML += S.workers
+    .filter(a => a.fault)
+    .map(a => `<tr><td class="mono">${esc(a.name)}</td><td colspan="6"><pre class="log">${esc(a.fault)}</pre></td></tr>`)
+    .join('');
 }
 
 function failureCards(suites) {
@@ -477,7 +481,17 @@ function connect() {
     S.offset = Date.parse(message.now) - Date.now();
     S.run = message.run;
     S.agents = message.agents || [];
+    S.workers = message.workers.filter(a => a.job === 'suites');
     S.bots = message.online || [];
+    const code = message.code;
+    $('code').textContent = code ? `코드 ${code.revision} · ${code.from} · ${local(code.at)}` : '봇 코드 없음';
+    if (code && S.code !== code.id) {
+      S.code = code.id;
+      notice('');
+      Measure.notice('');
+      loadCatalog();
+      if (S.view === 'measure') Measure.load();
+    }
     renderOnline();
     Measure.update(message);
     const state = S.run ? S.run.state : null;
@@ -547,10 +561,6 @@ function bind() {
   $('stop').addEventListener('click', () =>
     api('/api/runs/current/stop', {}).catch(error => notice(error.message, true)),
   );
-  $('reload').addEventListener('click', async () => {
-    await loadCatalog();
-    notice(`registry.lua와 스위트 파일을 다시 읽었습니다 · 스위트 ${S.catalog ? S.catalog.suites.length : 0}개`);
-  });
   $('agents').addEventListener('click', async e => {
     const button = e.target.closest('[data-quit]');
     if (!button) return;
@@ -598,6 +608,5 @@ addEventListener('DOMContentLoaded', () => {
   setRetry(store.get('fm.dashboard.retry', 1));
   show(['history', 'online', 'measure'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'run');
   setInterval(tick, 250);
-  loadCatalog();
   connect();
 });

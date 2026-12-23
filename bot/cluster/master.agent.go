@@ -27,6 +27,7 @@ type agentConn struct {
 	id      int
 	name    string
 	host    string
+	code    string
 	pid     int
 	process int
 	seats   int
@@ -68,6 +69,11 @@ func (a *agentConn) row() agentRow {
 		row.State = AgentIdle
 	}
 	return row
+}
+
+// runs reports whether the agent is there and runs the code.
+func (a *agentConn) runs(c *code) bool {
+	return !a.lost && a.code == c.id
 }
 
 // send must be called with mu held. An agent that cannot keep up is dropped, which puts its suites back.
@@ -139,24 +145,24 @@ func (m *Master) admits(r *http.Request, token string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// join gives an agent that reconnects under the same name and host its old ID and seats, so its instance
-// slots stay the same.
+// join gives an agent that reconnects under the same name its old ID and seats, so its instance slots stay the same. The
+// host of a pod is new each time, so it does not tell them apart.
 func (m *Master) join(hello Message, conn *websocket.Conn) *agentConn {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	index := slices.IndexFunc(m.agents, func(a *agentConn) bool {
-		return a.lost && a.name == hello.Name && a.host == hello.Host
+		return a.lost && a.name == hello.Name
 	})
 	var a *agentConn
 	if index >= 0 {
 		a = m.agents[index]
 	} else {
-		a = &agentConn{id: len(m.agents) + 1, name: hello.Name, host: hello.Host}
+		a = &agentConn{id: len(m.agents) + 1, name: hello.Name}
 		m.agents = append(m.agents, a)
 	}
 	// A new process numbers its bots from zero again, so it gets a process id no earlier process used.
-	if index < 0 || a.pid != hello.PID {
+	if index < 0 || a.pid != hello.PID || a.host != hello.Host {
 		a.process = m.nextTag
 		m.nextTag++
 	}
@@ -164,7 +170,7 @@ func (m *Master) join(hello Message, conn *websocket.Conn) *agentConn {
 		a.base = m.nextBase
 		m.nextBase += hello.Seats
 	}
-	a.seats, a.pid, a.conn, a.lost = hello.Seats, hello.PID, conn, false
+	a.seats, a.host, a.pid, a.code, a.conn, a.lost = hello.Seats, hello.Host, hello.PID, hello.Code, conn, false
 	a.busy = make(map[int]string)
 	a.out = make(chan Message, 256)
 	a.seen = time.Now()

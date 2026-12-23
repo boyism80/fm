@@ -26,6 +26,7 @@
         <a data-view="measure">오프라인 측정</a>
         <a data-view="online">접속 봇<em id="online-count"></em></a>
       </nav>
+      <span class="mono faint" id="code"></span>
       <div class="online off" id="online">Master 연결 중</div>
     </header>
 
@@ -118,8 +119,8 @@
               클러스터 전체에서 하나씩 실행합니다.
             </p>
             <p class="help">
-              Agent는 스위트를 시작할 때마다 자기 디스크의 스위트 파일과 바뀐 lib 스크립트를 다시 읽으므로, 스크립트
-              수정은 재시작 없이 다음 스위트에 반영됩니다. 스위트 목록이 바뀌면 다시 읽기를 누르세요.
+              Agent는 이 Master에 마지막으로 보낸 봇 코드로 스위트를 실행합니다. 봇이나 스위트를 고쳤으면 작업 폴더에서
+              <span class="mono">tools\push-bot.bat</span>으로 보내세요. 실행 중인 테스트는 시작할 때의 코드로 끝까지 갑니다.
             </p>
             <p class="help">
               seat 수는 Agent마다 <span class="mono">-seats</span>로 정하고, Master가 Agent마다 겹치지 않는 seat
@@ -130,7 +131,6 @@
           </div>
           <div class="settings-foot">
             <span class="mono faint" id="loaded">-</span>
-            <button class="link" id="reload">다시 읽기</button>
           </div>
         </aside>
 
@@ -312,8 +312,8 @@
           <div class="eyebrow">bot -mode measure</div>
           <h1>오프라인 측정</h1>
           <p class="lead">
-            게임 서버 없이 시뮬레이터로 캐릭터마다 어느 사냥터에서 어떤 스킬로 사냥하는 것이 나은지 잽니다. 시작할 때
-            작업 폴더의 봇 코드를 빌드해 측정 Agent에 보내므로 커밋하지 않은 수정도 바로 잽니다.
+            게임 서버 없이 시뮬레이터로 캐릭터마다 어느 사냥터에서 어떤 스킬로 사냥하는 것이 나은지 잽니다. 마지막으로
+            보낸 봇 코드로 재므로, <span class="mono">tools\push-bot.bat</span>으로 보내면 커밋하지 않은 수정도 바로 잽니다.
           </p>
         </div>
         <div class="badge idle" id="measure-status"><i></i><span>IDLE</span><b id="measure-clock">00:00</b></div>
