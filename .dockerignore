@@ -1,0 +1,27 @@
+# Only what the images need goes into the build context.
+*
+!go.mod
+!go.sum
+!bot
+!cmd
+!common
+!core
+!maple
+!protocol
+!services
+!stream
+!types
+!util
+!package.json
+!package-lock.json
+!infra/db/migrations
+!resources/drops
+
+bot/out
+services/internal/dist
+services/internal/docs
+services/*/config.yaml
+**/logs
+**/node_modules
+**/.env
+**/*.exe
