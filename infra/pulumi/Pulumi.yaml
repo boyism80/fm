@@ -1,0 +1,7 @@
+name: fm
+description: The FM programs that run in Kubernetes
+runtime:
+  name: nodejs
+  options:
+    typescript: false
+    packagemanager: npm

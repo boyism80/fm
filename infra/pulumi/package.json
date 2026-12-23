@@ -1,0 +1,9 @@
+{
+    "name": "fm",
+    "private": true,
+    "main": "index.js",
+    "dependencies": {
+        "@pulumi/kubernetes": "^4.35.2",
+        "@pulumi/pulumi": "^3.283.0"
+    }
+}

@@ -1,0 +1,129 @@
+# Builds the images on the WZ data of the private fm-assets repository, pushes them to its packages, and deploys them.
+#
+# This repository is public and the deploy job runs on a server of ours: never start this workflow on pull_request.
+name: build fm
+
+on:
+    push:
+        branches:
+            - release/**
+        paths-ignore:
+            - "**.md"
+
+concurrency: build
+
+env:
+    IMAGES: ghcr.io/boyism80/fm-assets
+    # An attestation is a second manifest pushed beside the image's own, and the registry refuses one of the two while the
+    # first push of a new package is still making it.
+    BUILDX_NO_DEFAULT_ATTESTATIONS: 1
+
+jobs:
+    images:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        permissions:
+            contents: read
+            packages: write
+        defaults:
+            run:
+                working-directory: fm
+        steps:
+            - name: Check out fm
+              uses: actions/checkout@v5
+              with:
+                  path: fm
+                  persist-credentials: false
+
+            - name: Check out the assets
+              uses: actions/checkout@v5
+              with:
+                  repository: boyism80/fm-assets
+                  ssh-key: ${{ secrets.FM_ASSETS_DEPLOY_KEY }}
+                  path: assets
+                  persist-credentials: false
+
+            - name: Log in to the registry
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            - name: Name the images
+              run: |
+                  echo "TAG=$GITHUB_SHA" >> "$GITHUB_ENV"
+                  # The data image is made again only when what is in it changes, so that servers do not pull the WZ data anew.
+                  data=$({ git -C ../assets rev-parse HEAD:wz; git rev-parse HEAD:resources/drops HEAD:infra/docker/data.Dockerfile; } | sha1sum | cut -c1-40)
+                  echo "DATA_IMAGE=$IMAGES/data:$data" >> "$GITHUB_ENV"
+
+            - name: Compile the Go programs
+              run: |
+                  docker build -f infra/docker/build.Dockerfile -t "$IMAGES/build:$TAG" .
+                  docker push -q "$IMAGES/build:$TAG"
+
+            # An image once public cannot be made private again, so nothing with WZ data is pushed before this passes.
+            - name: Check that the images are private
+              run: |
+                  for image in build data login game cash bot internal ranking; do
+                    name=${IMAGES#ghcr.io/}/$image
+                    token=$(curl -s "https://ghcr.io/token?service=ghcr.io&scope=repository:$name:pull" | jq -r '.token // empty')
+                    code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$name/tags/list")
+                    echo "$image without a login: $code"
+                    case $code in 401 | 403 | 404) ;; *) exit 1 ;; esac
+                  done
+
+            - name: Build the data image
+              run: |
+                  if docker manifest inspect "$DATA_IMAGE" > /dev/null 2>&1; then
+                    docker pull -q "$DATA_IMAGE"
+                  else
+                    docker build -f infra/docker/data.Dockerfile --build-context assets=../assets -t "$DATA_IMAGE" .
+                    docker push -q "$DATA_IMAGE"
+                  fi
+
+            - name: Build the images
+              run: |
+                  build() {
+                    docker build -f "$2" --build-arg BUILD_IMAGE="$IMAGES/build:$TAG" --build-arg DATA_IMAGE="$DATA_IMAGE" \
+                      -t "$IMAGES/$1:$TAG" -t "$IMAGES/$1:latest" .
+                    docker push -q --all-tags "$IMAGES/$1"
+                  }
+                  build login services/login/Dockerfile
+                  build game services/game/Dockerfile
+                  build cash services/cash/Dockerfile
+                  build bot bot/Dockerfile
+                  build internal services/internal/Dockerfile
+                  build ranking services/ranking/Dockerfile
+
+    deploy:
+        # The API of the cluster is reached only from its own network.
+        runs-on: [self-hosted, linux, master]
+        needs: images
+        timeout-minutes: 30
+        permissions:
+            contents: read
+        steps:
+            - name: Check out fm
+              uses: actions/checkout@v5
+              with:
+                  persist-credentials: false
+
+            - name: Set up Node LTS
+              uses: actions/setup-node@v6
+              with:
+                  node-version: lts/*
+
+            - name: Install the dependencies
+              run: npm ci
+              working-directory: infra/pulumi
+
+            - name: Deploy
+              uses: pulumi/actions@v7
+              env:
+                  PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
+                  GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+                  IMAGE_TAG: ${{ github.sha }}
+              with:
+                  work-dir: infra/pulumi
+                  command: up
+                  stack-name: dev
+                  upsert: true
+                  refresh: true
+                  config-map: "{botMaster: {value: '${{ secrets.FM_BOT_MASTER }}', secret: true}, botToken: {value: '${{ secrets.FM_BOT_TOKEN }}', secret: true}}"
