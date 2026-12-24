@@ -4,10 +4,10 @@ Migrations live here, outside any service. The runner is in `@fm/shared` (`seque
 
 Each **data shard** database must run the same migrations.
 
-```bash
-cd services/shared
-# Windows PowerShell example — point at one shard:
-$env:DATABASE_URL = "postgres://fm:admin@127.0.0.1:5432/fm"
+```bat
+cd services\shared
+rem Windows example — point at one shard:
+set "DATABASE_URL=postgres://fm:admin@127.0.0.1:5432/fm"
 npm run migrate
 ```
 

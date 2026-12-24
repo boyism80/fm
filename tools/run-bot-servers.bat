@@ -20,14 +20,14 @@ if not exist "%GAME_TEMPLATE%" (
 if not exist "config\dev" mkdir "config\dev"
 
 set "CH_CFG=config\dev\game-ch0.yaml"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0generate-game-channel-config.ps1" -TemplatePath "%GAME_TEMPLATE%" -ChannelId 0 -OutputPath "%CH_CFG%"
+call "%~dp0generate-game-channel-config.bat" "%GAME_TEMPLATE%" 0 "%CH_CFG%"
 if errorlevel 1 exit /b 1
 
 echo Starting game server channel 0 with %CH_CFG%...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM Game Ch0" -Folder "services\game" -Command "go run ../../cmd/game -config=%CH_CFG%"
+call "%~dp0open-window.bat" "FM Game Ch0" "services\game" "go run ../../cmd/game -config=%CH_CFG%"
 
 echo Starting bot dashboard on http://127.0.0.1:8090...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM Bot Dashboard" -Folder "bot" -Command "go run ../cmd/bot -mode master"
+call "%~dp0open-window.bat" "FM Bot Dashboard" "bot" "go run ../cmd/bot -mode master"
 
 echo.
 echo Bot servers started, including game channel 0 and the bot dashboard.

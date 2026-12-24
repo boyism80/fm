@@ -2,7 +2,6 @@
 
 *.bat text eol=crlf
 *.cmd text eol=crlf
-*.ps1 text eol=crlf
 
 *.png binary
 *.jpg binary
@@ -14,4 +13,5 @@
 *.ttf binary
 *.otf binary
 *.exe binary
+*.lnk binary
 *.dll binary

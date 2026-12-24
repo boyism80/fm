@@ -1,6 +1,7 @@
-host: "0.0.0.0"
 port: 8488
 channel_id: 3
+dev: true
+host: "0.0.0.0"
 wz_path: "resources/wz"
 world: "Scania"
 world_id: 0
@@ -20,7 +21,6 @@ rabbitmq:
   pwd: "guest"
   vhost: "/fm"
 high_rate: false
-dev: true
 settle_interval_seconds: 1
 lua:
   always_reload: true
