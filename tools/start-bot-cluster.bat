@@ -30,7 +30,7 @@ set "TOKEN_ARG="
 if not "%TOKEN%"=="" set "TOKEN_ARG=-token %TOKEN%"
 
 echo Starting master on %LISTEN%
-call "%~dp0open-window.bat" "FM Bot Master" "." "out\bot.exe -mode master -listen %LISTEN% %TOKEN_ARG%"
+start "FM Bot Master" cmd /k "out\bot.exe -mode master -listen %LISTEN% %TOKEN_ARG%"
 
 for /f "tokens=1,2 delims=:" %%A in ("%LISTEN%") do (
     set "HOST=%%A"
@@ -49,7 +49,7 @@ if errorlevel 1 exit /b 1
 
 for /L %%N in (1,1,%AGENTS%) do (
     echo Starting agent-%%N with %SEATS% seats
-    call "%~dp0open-window.bat" "FM Bot Agent %%N" "." "out\bot.exe -mode worker -job suites -master ws://%HOST%:%PORT% -name agent-%%N %TOKEN_ARG% -- -seats %SEATS%"
+    start "FM Bot Agent %%N" cmd /k "out\bot.exe -mode worker -job suites -master ws://%HOST%:%PORT% -name agent-%%N %TOKEN_ARG% -- -seats %SEATS%"
 )
 
 start "" "http://%HOST%:%PORT%"

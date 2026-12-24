@@ -24,10 +24,10 @@ call "%~dp0generate-game-channel-config.bat" "%GAME_TEMPLATE%" 0 "%CH_CFG%"
 if errorlevel 1 exit /b 1
 
 echo Starting game server channel 0 with %CH_CFG%...
-call "%~dp0open-window.bat" "FM Game Ch0" "services\game" "go run ../../cmd/game -config=%CH_CFG%"
+start "FM Game Ch0" /D "services\game" cmd /k "go run ../../cmd/game -config=%CH_CFG%"
 
 echo Starting bot dashboard on http://127.0.0.1:8090...
-call "%~dp0open-window.bat" "FM Bot Dashboard" "bot" "go run ../cmd/bot -mode master"
+start "FM Bot Dashboard" /D "bot" cmd /k "go run ../cmd/bot -mode master"
 
 echo.
 echo Bot servers started, including game channel 0 and the bot dashboard.

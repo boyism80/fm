@@ -13,5 +13,4 @@
 *.ttf binary
 *.otf binary
 *.exe binary
-*.lnk binary
 *.dll binary

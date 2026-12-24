@@ -27,6 +27,6 @@ if errorlevel 1 exit /b 1
 set "TOKEN_ARG="
 if not "%TOKEN%"=="" set "TOKEN_ARG=-token %TOKEN%"
 
-call "%~dp0open-window.bat" "FM Bot Agent %NAME%" "." "out\bot.exe -mode worker -job suites -master %MASTER% -name %NAME% %TOKEN_ARG% -- -seats %SEATS%"
+start "FM Bot Agent %NAME%" cmd /k "out\bot.exe -mode worker -job suites -master %MASTER% -name %NAME% %TOKEN_ARG% -- -seats %SEATS%"
 endlocal
 exit /b 0

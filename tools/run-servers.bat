@@ -30,16 +30,16 @@ rem npm start would put its own name on the window.
 set "NODE_CMD=node --import tsx src/server.ts"
 
 echo Starting internal server...
-call "%~dp0open-window.bat" "FM Internal" "services\internal" "%NODE_CMD%"
+start "FM Internal" /D "services\internal" cmd /k "%NODE_CMD%"
 
 echo Starting admin tool on http://127.0.0.1:8091...
-call "%~dp0open-window.bat" "FM Admin" "services\admin" "%NODE_CMD%"
+start "FM Admin" /D "services\admin" cmd /k "%NODE_CMD%"
 
 echo Starting login server...
-call "%~dp0open-window.bat" "FM Login" "." "!LOGIN_CMD!"
+start "FM Login" cmd /k "!LOGIN_CMD!"
 
 echo Starting cash shop server...
-call "%~dp0open-window.bat" "FM CashShop" "." "go run ./cmd/cash -config=config\dev\cashshop-0.yaml"
+start "FM CashShop" cmd /k "go run ./cmd/cash -config=config\dev\cashshop-0.yaml"
 
 set "IDX=0"
 for %%C in (1 2 3) do (
@@ -54,7 +54,7 @@ for %%C in (1 2 3) do (
         if errorlevel 1 exit /b 1
     )
     echo Starting game server channel %%C with !CH_CFG!...
-    call "%~dp0open-window.bat" "FM Game Ch%%C" "services\game" "go run ../../cmd/game -config=!CH_CFG!"
+    start "FM Game Ch%%C" /D "services\game" cmd /k "go run ../../cmd/game -config=!CH_CFG!"
 )
 
 echo.
