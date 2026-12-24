@@ -359,6 +359,21 @@ export class SessionRepository {
         return this.accountHashToSession(raw);
     }
 
+    async listAccountSessions(): Promise<AccountSession[]> {
+        const { client } = this.ctx.getRedisUnifiedAccess();
+        const sessions: AccountSession[] = [];
+        for await (const keys of client.scanStream({ match: redisSessionKey("account:*"), count: 1000 })) {
+            const hashes = await Promise.all((keys as string[]).map((key) => client.hgetall(key)));
+            for (const hash of hashes) {
+                const session = this.accountHashToSession(hash);
+                if (session != null) {
+                    sessions.push(session);
+                }
+            }
+        }
+        return sessions;
+    }
+
     async getAccountSessionTtl(accountId: number): Promise<number> {
         const { client } = this.ctx.getRedisUnifiedAccess();
         return client.ttl(this.accountKey(accountId));

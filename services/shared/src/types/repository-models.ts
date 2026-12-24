@@ -28,6 +28,7 @@ export interface AccountModel {
     secondPasswordHash?: string | null;
     secondPasswordFailures: number;
     secondPasswordLockedUntil?: string | null;
+    mainCharacterId?: number | null;
 }
 
 export type AccountRow = {
@@ -44,6 +45,7 @@ export type AccountRow = {
     second_password_hash?: string | null;
     second_password_failures: number;
     second_password_locked_until?: string | null;
+    main_character_id?: number | null;
 };
 
 export interface CharacterModel {

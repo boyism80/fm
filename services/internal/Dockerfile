@@ -10,6 +10,7 @@ WORKDIR /fm
 COPY --link --from=data /fm/resources ./resources
 COPY package.json package-lock.json ./
 COPY services/shared/package.json ./services/shared/
+COPY services/admin/package.json ./services/admin/
 COPY services/internal/package.json ./services/internal/
 COPY services/ranking/package.json ./services/ranking/
 # The install scripts only build or fetch what the packages already ship for Linux, or tools for generating code.

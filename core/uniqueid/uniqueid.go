@@ -13,6 +13,8 @@ const (
 	seqLimit     = 1 << seqBits
 	worldNodeMax = 1 << (nodeBits - 5)
 	serverMax    = 1 << 4
+	// The last cash shop's number is that of the admin tool (services/admin/src/unique-id.ts).
+	cashShopMax = serverMax - 1
 )
 
 type Generator struct {
@@ -30,7 +32,7 @@ func NewForChannel(worldID uint32, channelID uint32) *Generator {
 }
 
 func NewForCashShop(worldID uint32, cashShopID uint32) *Generator {
-	if worldID >= worldNodeMax || cashShopID >= serverMax {
+	if worldID >= worldNodeMax || cashShopID >= cashShopMax {
 		panic(fmt.Sprintf("uniqueid: world %d cash shop %d out of range", worldID, cashShopID))
 	}
 	return &Generator{node: uint64(worldID)<<5 | serverMax | uint64(cashShopID)}

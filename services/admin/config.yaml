@@ -1,0 +1,9 @@
+# The databases, worlds and channels are those of the internal service's own config, so they are written once.
+host: "127.0.0.1"
+port: 8091
+internal_config: "../internal/config.yaml"
+internal:
+    host: "127.0.0.1"
+    port: 50051
+# Pictures of the client, which are not in the repository. Without them characters are drawn as empty squares.
+art_folder: "../../docs/client-art"

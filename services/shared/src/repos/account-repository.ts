@@ -86,6 +86,10 @@ export class AccountRepository {
         await this.update(accountId, "role = $2", [role]);
     }
 
+    async setMainCharacter(accountId: number, characterId: number): Promise<void> {
+        await this.update(accountId, "main_character_id = $2", [characterId]);
+    }
+
     async setBanned(accountId: number, reason: string): Promise<void> {
         await this.update(accountId, "is_banned = TRUE, ban_reason = $2", [reason]);
     }
@@ -139,6 +143,7 @@ export class AccountRepository {
             secondPasswordHash: row.second_password_hash ?? null,
             secondPasswordFailures: row.second_password_failures,
             secondPasswordLockedUntil: row.second_password_locked_until ?? null,
+            mainCharacterId: row.main_character_id ?? null,
         };
     }
 }

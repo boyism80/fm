@@ -4,7 +4,8 @@
   "workspaces": [
     "services/shared",
     "services/internal",
-    "services/ranking"
+    "services/ranking",
+    "services/admin"
   ],
   "allowScripts": {
     "bcrypt@6.0.0": true,

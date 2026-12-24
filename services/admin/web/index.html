@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>FM 운영툴</title>
+        <link rel="icon" href="fm.ico" />
+        <link
+            rel="stylesheet"
+            href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+        />
+        <link rel="stylesheet" href="admin.css" />
+        <script src="theme.js"></script>
+    </head>
+    <body class="out">
+        <div class="loading" id="loading" role="progressbar" aria-label="불러오는 중"></div>
+        <header class="top">
+            <div class="wrap">
+                <button type="button" class="btn" id="menu-open" aria-expanded="false" aria-controls="menu">
+                    메뉴
+                </button>
+                <a class="brand" href="#/all/home"><img src="fm.ico" alt="" width="28" height="28" />FM 운영툴</a>
+                <nav id="menu" aria-label="주 메뉴"></nav>
+                <form id="find" class="find" role="search">
+                    <input
+                        id="find-text"
+                        type="search"
+                        autocomplete="off"
+                        placeholder="유저, 길드, 메뉴 찾기"
+                        aria-label="캐릭터, 계정, 길드, 월드, 메뉴 찾기"
+                    />
+                    <div class="panel" id="found" hidden></div>
+                </form>
+                <div class="scope">
+                    <button type="button" class="btn" id="scope" aria-expanded="false" aria-controls="worlds"></button>
+                    <div class="panel" id="worlds" hidden>
+                        <input type="search" id="worlds-text" placeholder="월드 이름" aria-label="월드 이름" />
+                        <div id="worlds-list"></div>
+                    </div>
+                </div>
+                <button type="button" class="btn round" id="theme" aria-label="밝은 화면과 어두운 화면 바꾸기">
+                    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                        <circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6" />
+                        <path d="M10 2.8a7.2 7.2 0 0 1 0 14.4z" fill="currentColor" />
+                    </svg>
+                </button>
+                <div class="scope" id="me">
+                    <button
+                        type="button"
+                        id="me-face"
+                        aria-label="내 계정"
+                        aria-expanded="false"
+                        aria-controls="me-panel"
+                    ></button>
+                    <div class="panel" id="me-panel" hidden></div>
+                </div>
+            </div>
+        </header>
+        <main id="page" tabindex="-1"></main>
+        <dialog id="ask"><form method="dialog"></form></dialog>
+        <div class="toast" id="toast" role="status"></div>
+        <script src="art.js"></script>
+        <script src="core.js"></script>
+        <script src="pages.js"></script>
+        <script src="user.js"></script>
+        <script src="staff.js"></script>
+        <script src="give.js"></script>
+        <script src="admin.js"></script>
+    </body>
+</html>
