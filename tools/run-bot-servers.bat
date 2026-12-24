@@ -24,10 +24,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0generate-game-channel-
 if errorlevel 1 exit /b 1
 
 echo Starting game server channel 0 with %CH_CFG%...
-start "FM Game Ch0" cmd /k "cd /d services\game && go run ../../cmd/game -config=%CH_CFG%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM Game Ch0" -Folder "services\game" -Command "go run ../../cmd/game -config=%CH_CFG%"
 
 echo Starting bot dashboard on http://127.0.0.1:8090...
-start "FM Bot Dashboard" cmd /k "cd /d bot && go run ../cmd/bot -mode master"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM Bot Dashboard" -Folder "bot" -Command "go run ../cmd/bot -mode master"
 
 echo.
 echo Bot servers started, including game channel 0 and the bot dashboard.

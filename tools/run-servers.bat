@@ -27,13 +27,13 @@ if not "%LOGIN_CFG%"=="" (
 )
 
 echo Starting internal server...
-start "FM Internal" cmd /k "cd /d services\internal && npm start"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM Internal" -Folder "services\internal" -Command "npm start"
 
 echo Starting login server...
-start "FM Login" cmd /k !LOGIN_CMD!
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM Login" -Command "!LOGIN_CMD!"
 
 echo Starting cash shop server...
-start "FM CashShop" cmd /k "go run ./cmd/cash -config=config\dev\cashshop-0.yaml"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM CashShop" -Command "go run ./cmd/cash -config=config\dev\cashshop-0.yaml"
 
 set "IDX=0"
 for %%C in (1 2 3) do (
@@ -48,7 +48,7 @@ for %%C in (1 2 3) do (
         if errorlevel 1 exit /b 1
     )
     echo Starting game server channel %%C with !CH_CFG!...
-    start "FM Game Ch%%C" cmd /k "cd /d services\game && go run ../../cmd/game -config=!CH_CFG!"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open-window.ps1" -Title "FM Game Ch%%C" -Folder "services\game" -Command "go run ../../cmd/game -config=!CH_CFG!"
 )
 
 echo.
