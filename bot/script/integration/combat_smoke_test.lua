@@ -8,11 +8,10 @@ local TIMED_MOB_SECONDS = 10
 local PART_HP = 700
 local SWORD = 1302000
 local WEAPON_SLOT = -11
-local LEGACY_DROP_MOB = 4300006
-local LEGACY_DROP_ITEM = 4000525
-local LEGACY_MESO_MIN = 66
-local LEGACY_MESO_MAX = 122
--- The item and the meso each drop from one kill in five, so 40 kills miss one of them about once in 4000 runs.
+local LEGACY_DROP_MOB = 8200000
+local LEGACY_DROP_ITEM = 4000443
+local LEGACY_MESO_MIN = 295
+local LEGACY_MESO_MAX = 394
 local LEGACY_DROP_KILLS = 40
 
 local function command(bot, name, text)
@@ -100,6 +99,10 @@ test_suite {
         -- A mob only the original drop table covers drops that table's item, and meso within its range.
         function(ctx)
             local bot = ctx:bot(0)
+            -- A beginner who levels up here is offered a class quest, whose dialog blocks the next scenario.
+            if pq.command(bot, "/봇초기화 62 110 0 -", "봇초기화 완료") == false then
+                return ctx:fail("봇 초기화 실패")
+            end
             local known = {}
             for _, drop in ipairs(bot:drops()) do
                 known[drop.oid] = true

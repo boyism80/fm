@@ -1,8 +1,7 @@
 local pq = require("script/integration/lib/party_quest")
 
 local HUNTING_GROUND = 104040000
--- A boss whose WZ buff is 2022449 (Pink Bean expedition victory: weapon attack 35) and that has no die script.
-local BUFF_BOSS = 5000007
+local BUFF_BOSS = 8820001
 local VICTORY = 2022449
 local WEAPON_ATK = { mask = 0x1, position = 4 }
 

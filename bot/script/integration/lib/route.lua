@@ -9,28 +9,26 @@ local KEROBEN = { from = 240040700, npc = 2081005, to = 240050000, item = 221000
 local DOLPHIN = { from = 230000000, npc = 2060009, select = 1, to = 251000100, meso = 10000 }
 local SPINEL_THAILAND = { from = 102000000, npc = 9000020, select = 0, to = 500000000, meso = 3000 }
 local SPINEL_TAIWAN = { from = 102000000, npc = 9000020, select = 1, to = 740000000, meso = 3000 }
-local SPINEL_SINGAPORE = { from = 102000000, npc = 9000020, select = 3, to = 540010000, meso = 3000 }
-local SPINEL_SHANGHAI = { from = 102000000, npc = 9000020, select = 5, to = 701000000, meso = 3000 }
+local SPINEL_SHANGHAI = { from = 102000000, npc = 9000020, select = 3, to = 701000000, meso = 3000 }
 local SHANGHAI_POLICE = { from = 701010320, npc = 9310004, to = 701010321, quests = { [4103] = 1 }, item = 4031289 }
-local TIME_GATE = { from = 802000101, npc = 9120026, select = 0, to = 802000300, quests = { [50398] = 2 }, item = 4001393 }
 local HERA = { from = 102000000, npc = 9201023, to = 680000000 }
 local SHANE = { from = 101000000, npc = 1032003, to = 101000100, quests = { [2050] = 2 } }
-local SUBWAY_GATE = { from = 103000100, npc = 1052007, select = 1, ride = 103000300, to = 103000310, level = 20 }
 local SPIEGELMANN = { from = 220000000, npc = 2042002, select = 0, to = 980000000, level = 30 }
 local DOJO_NOTICE = { from = 101000000, npc = 2091006, select = 0, to = 925020000 }
 local ZAKUM_ALTAR = { from = 211042300, portal = "ps00", to = 211042400 }
 local ELLIN_FOREST = { from = 222020400, portal = "in00", to = 300000100 }
-local ELLIN_PQ = { from = 300030000, portal = "east00", to = 300030100 }
 local FREE_MARKET = { from = 100000100, portal = "market00", to = 910000000, level = 8 }
 local YULETE_LAB = { from = 261000000, portal = "yurete00", to = 926130000 }
 local HORNTAIL_SQUAD = { from = 240050000, npc = 2083000, to = 240050400, item = 4001086, party = true }
-local RIAN = { from = 100000204, npc = 3003472, select = 1, to = 130000000, meso = 3000 }
+
+local CORBA = { from = 240000110, npc = 2082003, select = 0, to = 200090500, level = 90 }
+local TIME_TEMPLE = { from = 200090510, portal = "in00", to = 270000100 }
 
 local TEMPLE_QUESTS = {}
 for _, quest in ipairs({ 3501, 3502, 3503, 3504, 3507, 3508, 3509, 3510, 3511, 3514, 3515, 3516, 3517, 3518, 3521 }) do
     TEMPLE_QUESTS[quest] = 2
 end
-local DEEP_TEMPLE = { RIAN }
+local DEEP_TEMPLE = { MINAR, CORBA, TIME_TEMPLE }
 for _, gate in ipairs({
     { 270010100, 270010110 }, { 270010200, 270010210 }, { 270010300, 270010310 }, { 270010400, 270010410 }, { 270010500, 270020000 },
     { 270020100, 270020110 }, { 270020200, 270020210 }, { 270020300, 270020310 }, { 270020400, 270020410 }, { 270020500, 270030000 },
@@ -49,18 +47,15 @@ local ROUTES = {
     { DOLPHIN },
     { SPINEL_THAILAND },
     { SPINEL_TAIWAN },
-    { SPINEL_SINGAPORE },
     { SPINEL_SHANGHAI },
     { HERA },
     { SHANE },
-    { SUBWAY_GATE },
     { SPIEGELMANN },
     { DOJO_NOTICE },
     { ZAKUM_ALTAR },
-    { TIME_GATE },
     { FREE_MARKET },
     { YULETE_LAB },
-    { RIAN },
+    { MINAR, CORBA, TIME_TEMPLE },
     { platform(0, 200000111) },
     { platform(1, 200000121) },
     { platform(2, 200000131) },
@@ -68,7 +63,7 @@ local ROUTES = {
     { MINAR, KEROBEN },
     { MINAR, KEROBEN, HORNTAIL_SQUAD },
     { SPINEL_SHANGHAI, SHANGHAI_POLICE },
-    { ELLIN_FOREST, ELLIN_PQ },
+    { ELLIN_FOREST },
     DEEP_TEMPLE,
 }
 

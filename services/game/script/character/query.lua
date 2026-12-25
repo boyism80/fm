@@ -197,7 +197,7 @@ return {
         if current == 749040100 then
             return false
         end
-        if move_to == current and item_id ~= 2031010 and item_id ~= 2030021 then
+        if move_to == current and item_id ~= 2031010 then
             return false
         end
         if move_to == 999999999 then

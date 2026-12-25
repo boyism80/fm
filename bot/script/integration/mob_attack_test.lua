@@ -3,7 +3,7 @@ local pq = require("script/integration/lib/party_quest")
 local HUNTING_GROUND = 104040000
 local RETURN_MAP = 100000000
 local HIT_ENV = -3
-local DISEASE_MOB = 5000007
+local DISEASE_MOB = 8180001
 local MP_BURN_MOB = 8110300
 local BANISH_MOB = 9300160
 local BANISH_MAP = 925010000
@@ -149,7 +149,7 @@ local function hp_mp(ctx)
     if oid == false then
         return false
     end
-    local deadly = actor:request(resp.update_stats, hit(DISEASE_MOB, oid, 3, 1), function(p)
+    local deadly = actor:request(resp.update_stats, hit(DISEASE_MOB, oid, 1, 1), function(p)
         return p.stats[HP] ~= nil
     end, 5000)
     if deadly == false or deadly.stats[HP] ~= 1 then

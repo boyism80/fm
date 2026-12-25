@@ -3,7 +3,6 @@ local pq = require("script/integration/lib/party_quest")
 local REWARD = 925100600
 local WYANG = 2094001
 local SHURIKEN = 2070005
-local GLASSES = 1022079
 local DIALOG_NEXT = 0
 local DIALOG_LIST = 4
 local MENU_COUNT = 0
@@ -82,45 +81,13 @@ test_suite {
             if (bot:items()[SHURIKEN] or 0) ~= 1 then
                 return ctx:fail("8회 보상 뇌전 수리검이 없음")
             end
-            if told(ctx, bot, "#b15#k 번") == false then
+            if told(ctx, bot, "수고하셨습니다") == false then
                 return false
             end
             if (bot:items()[SHURIKEN] or 0) ~= 1 then
                 return ctx:fail("뇌전 수리검이 다시 지급됨")
             end
             return true
-        end,
-        function(ctx)
-            local bot = ctx:bot(0)
-            if init(ctx, bot, 30, "-", 2) == false then
-                return false
-            end
-            local offer = ask_count(ctx, bot)
-            if offer == false then
-                return false
-            end
-            local refused = bot:request(resp.dialog, req.dialog { dialog_type = DIALOG_NEXT, next = true }, nil, 5000)
-            bot:dialog(false)
-            if refused == false or refused.text:find("착용을 해제하시고", 1, true) == nil then
-                return ctx:fail("안경 없이 30회 보상을 받으려는데 거절 대사가 없음")
-            end
-            if (bot:items()[GLASSES] or 0) ~= 0 then
-                return ctx:fail("안경 없이 강화 안경이 지급됨")
-            end
-            return true
-        end,
-        function(ctx)
-            local bot = ctx:bot(0)
-            if init(ctx, bot, 30, GLASSES .. ":1", 2) == false then
-                return false
-            end
-            if claim(ctx, bot, "잘 받으셨나요") == false then
-                return false
-            end
-            if (bot:items()[GLASSES] or 0) ~= 1 then
-                return ctx:fail("30회 보상 뒤 투명 안경 개수: " .. (bot:items()[GLASSES] or 0))
-            end
-            return told(ctx, bot, "수고하셨습니다")
         end,
     },
 }

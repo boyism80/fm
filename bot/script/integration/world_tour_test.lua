@@ -2,10 +2,8 @@ local pq = require("script/integration/lib/party_quest")
 
 local HENESYS = 100000000
 local MUSHROOM_SHRINE = 800000000
-local SHOWA = 801000000
-local BATHHOUSE = 801000100
+local PERION = 102000000
 local SPINEL = 9000020
-local SMILING_CAT = 9120013
 local SPINEL_JAPAN = 2
 local DIALOG_YES_NO = 1
 local DIALOG_LIST = 4
@@ -32,31 +30,22 @@ local function travel(ctx, bot, npc, selected, map_id)
     return dlg
 end
 
-local function showa_keeps_departure(ctx)
+local function returns_to_departure(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 10000 -", "봇초기화 완료") == false then
         return ctx:fail("봇 초기화 실패")
     end
-    if bot:instance_move(HENESYS) == false then
-        return ctx:fail("헤네시스 이동 실패")
+    if bot:instance_move(PERION) == false then
+        return ctx:fail("페리온 이동 실패")
     end
     if travel(ctx, bot, SPINEL, SPINEL_JAPAN, MUSHROOM_SHRINE) == false then
         return false
     end
-    if bot:instance_move(SHOWA) == false then
-        return ctx:fail("쇼와 마을 이동 실패")
-    end
-    if travel(ctx, bot, SMILING_CAT, 0, BATHHOUSE) == false then
-        return false
-    end
-    if bot:instance_move(MUSHROOM_SHRINE) == false then
-        return ctx:fail("버섯신사 이동 실패")
-    end
-    local back = travel(ctx, bot, SPINEL, 0, HENESYS)
+    local back = travel(ctx, bot, SPINEL, 0, PERION)
     if back == false then
         return false
     end
-    if back.selections[1]:find("#m" .. HENESYS .. "#", 1, true) == nil then
+    if back.selections[1]:find("#m" .. PERION .. "#", 1, true) == nil then
         return ctx:fail("스피넬 귀환지가 출발 마을이 아님: " .. back.selections[1])
     end
     return true
@@ -81,11 +70,11 @@ local function no_departure_returns_henesys(ctx)
 end
 
 test_suite {
-    name = "World tour: 쇼와 마을 이동 뒤 스피넬 귀환·저장 위치 없는 귀환",
+    name = "World tour: 스피넬 귀환·저장 위치 없는 귀환",
     bot_count = 1,
 
     scenarios = {
         no_departure_returns_henesys,
-        showa_keeps_departure,
+        returns_to_departure,
     },
 }

@@ -1,9 +1,6 @@
 -- NPC name (String.wz/Npc.img.xml): 개찰구
 
 local SUBWAY = 103000101
-local SQUARE_RIDE = 103000300
-local SQUARE = 103000310
-local RIDE_SECONDS = 20
 
 local SITES = {
     { name = "공사장 B1", level = 20, item = 4031036, map = 103000900 },
@@ -20,7 +17,6 @@ return {
         end
         local options = {
             "#b커닝시티 지하철 #r(주의 : 스티지, 레이스 등 서식)#b",
-            "커닝 스퀘어 백화점(지하철 탑승)",
         }
         local sites = {}
         for _, site in ipairs(SITES) do
@@ -38,17 +34,7 @@ return {
             me:map(SUBWAY, 3)
             return
         end
-        if sel == 2 then
-            me:play_portal_sound()
-            local function on_arrive(me)
-                me:clock(RIDE_SECONDS, function(me)
-                    me:map(SQUARE)
-                end)
-            end
-            me:map(SQUARE_RIDE, 0, { callback = on_arrive })
-            return
-        end
-        local site = sites[sel - 2]
+        local site = sites[sel - 1]
         if site == nil then
             return
         end

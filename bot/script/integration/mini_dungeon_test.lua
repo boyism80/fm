@@ -12,9 +12,6 @@ local DUNGEONS = {
     { name = "protect", base = 240040520, room = 240040900, entry = { -1082, 1106 }, exit = { 305, 445 } },
     { name = "sand", base = 260020600, room = 260020630, entry = { -180, -178 }, exit = { 742, 97 } },
     { name = "error", base = 261020300, room = 261020301, entry = { 245, -93 }, exit = { -310, -85 } },
-    { name = "boat", base = 541000300, room = 541000301, rooms = 20, entry = { 273, 214 }, exit = { 294, -180 } },
-    { name = "longkiss", base = 541020610, room = 541020620, rooms = 20, entry = { 252, -560 }, exit = { 823, -592 } },
-    { name = "high", base = 551030000, room = 551030001, rooms = 20, entry = { -160, 638 }, exit = { -131, 158 } },
 }
 
 local function in_rooms(map_id, dungeon)

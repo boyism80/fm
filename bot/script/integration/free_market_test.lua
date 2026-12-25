@@ -18,11 +18,6 @@ local TOWNS = {
     { map = 260000000, portal = "market00", x = 406, y = 278 },
     { map = 261000000, portal = "market0", x = 336, y = -227 },
     { map = 500000000, portal = "market00", x = 2015, y = 151 },
-    { map = 540000000, portal = "market00", x = 4582, y = 43 },
-    { map = 541000000, portal = "market00", x = 34, y = -109 },
-    { map = 550000000, portal = "market00", x = 2685, y = 649 },
-    { map = 551000000, portal = "market00", x = -233, y = 132 },
-    { map = 801000300, portal = "market00", x = 258, y = 151 },
 }
 
 local function setup(ctx, bot, level)

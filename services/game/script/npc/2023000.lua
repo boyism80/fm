@@ -1,12 +1,9 @@
 -- NPC name (String.wz/Npc.img.xml): 위험지역 총알택시
 
 local ROUTES = {
-    [540000000] = { map = 541020000, cost = 30000, name = "Ulu City" },
     [240000000] = { map = 240030000, cost = 55000, name = "오시리아 대륙" },
     [220000000] = { map = 220050300, cost = 45000, name = "오시리아 대륙" },
     [211000000] = { map = 211040200, cost = 45000, name = "오시리아 대륙" },
-    [105000000] = { map = 105030000, cost = 30000, name = "빅토리아 아일랜드" },
-    [105030000] = { map = 105000000, cost = 30000, name = "빅토리아 아일랜드" },
 }
 local DEFAULT_ROUTE = { map = 211040200, cost = 45000, name = "오시리아 대륙" }
 local REFUSE = "Hmm... think it over. This taxi is worth its service! You will never regret it!"

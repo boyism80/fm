@@ -3,7 +3,6 @@
 local TRADES = {
     { cost = 30, reward = 4001168, count = 1, text = "#v4001168# #z4001168# 1개 획득!" },
     { cost = 1000, reward = 2049100, count = 3, text = "#v2049100# #z2049100# 3장 획득!" },
-    { cost = 20, reward = 1082433, count = 1, text = "#v1082433# #b프리미엄 메이플 이올렛 타투#k 획득!" },
 }
 
 return {

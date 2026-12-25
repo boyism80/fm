@@ -63,8 +63,6 @@ var moveBlockedMapIDs = map[uint32]bool{
 	280030000: true,
 	280030001: true,
 	280090000: true,
-	950101010: true,
-	950101100: true,
 }
 
 var moveBlockedMapRanges = [][2]uint32{

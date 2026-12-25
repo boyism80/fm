@@ -11,6 +11,7 @@ local CAP_SLOT = -1
 
 local ONLY_CAP = 1002508
 local POTION = 2000000
+local ARROW = 2060000
 local HELMET_SCROLL = 2040000
 local HAT = 1002008
 local RETURN_SCROLL = 2030000
@@ -18,7 +19,7 @@ local LEGENDARY_SPIRIT = 1003
 local EVERLAST_MAP = 209000001
 local SNAIL_SHELL = 4000000
 local MESO = 0x40000
-local ONLY_MEDAL = 1142667
+local ONLY_ITEM = 4031187
 local TWO_HANDED_SWORD = 1402001
 local SHIELD = 1092000
 local FIGHTER = 110
@@ -203,14 +204,18 @@ end
 
 local function merge_overflow(ctx)
     local bot = ctx:bot(1)
-    local stacks = {}
-    for i = 1, 7 do
-        stacks[i] = POTION .. ":9999"
-    end
-    if setup(ctx, bot, table.concat(stacks, ",")) == false then
+    if setup(ctx, bot, "-") == false then
         return false
     end
-    if check(ctx, (bot:items()[POTION] or 0) == 69993, "물약 9999개 7칸을 받지 못함: " .. tostring(bot:items()[POTION])) == false then
+    if pq.command(bot, "/직업바꾸기 " .. BOWMAN, "직업 변경") == false then
+        return ctx:fail("직업 변경으로 인벤토리 늘리기 실패")
+    end
+    for _ = 1, 2 do
+        if pq.command(bot, "/아이템생성 " .. ARROW .. " 35000", "아이템 생성") == false then
+            return ctx:fail("화살 생성 응답 없음")
+        end
+    end
+    if check(ctx, (bot:items()[ARROW] or 0) == 70000, "화살 70000개를 받지 못함: " .. tostring(bot:items()[ARROW])) == false then
         return false
     end
     -- The client's button gathers first, then sorts.
@@ -221,7 +226,7 @@ local function merge_overflow(ctx)
         return ctx:fail("소비 탭 정렬 응답 없음")
     end
     ctx:sleep(300)
-    return check(ctx, (bot:items()[POTION] or 0) == 69993, "정렬 뒤 물약 개수가 바뀜: " .. tostring(bot:items()[POTION]))
+    return check(ctx, (bot:items()[ARROW] or 0) == 70000, "정렬 뒤 화살 개수가 바뀜: " .. tostring(bot:items()[ARROW]))
 end
 
 local function dead_refusals(ctx)
@@ -390,23 +395,23 @@ end
 
 local function everlast_unique(ctx)
     local bot = ctx:bot(0)
-    if pq.command(bot, "/봇초기화 30 0 0 " .. ONLY_MEDAL .. ":1 -", "봇초기화 완료") == false then
+    if pq.command(bot, "/봇초기화 30 0 0 " .. ONLY_ITEM .. ":1 -", "봇초기화 완료") == false then
         return ctx:fail("봇 초기화 실패")
     end
     if bot:force_instance_move(EVERLAST_MAP, "버린 아이템이 다른 스위트와 섞이지 않게") == false then
         return ctx:fail("에버라스트 맵 이동 실패")
     end
-    if bot:drop(ONLY_MEDAL, 1) == nil then
-        return ctx:fail("고유 훈장을 버리지 못함")
+    if bot:drop(ONLY_ITEM, 4) == nil then
+        return ctx:fail("고유 아이템을 버리지 못함")
     end
-    if pq.command(bot, "/봇초기화 30 0 0 " .. ONLY_MEDAL .. ":1 -", "봇초기화 완료") == false then
-        return ctx:fail("고유 훈장을 다시 받지 못함")
+    if pq.command(bot, "/봇초기화 30 0 0 " .. ONLY_ITEM .. ":1 -", "봇초기화 완료") == false then
+        return ctx:fail("고유 아이템을 다시 받지 못함")
     end
     if bot:relog({ passwords = { "" } }) == false then
         return ctx:fail("재접속 실패")
     end
-    return check(ctx, (bot:items()[ONLY_MEDAL] or 0) == 1,
-        "바닥의 고유 훈장까지 돌아와 두 개가 됨: " .. tostring(bot:items()[ONLY_MEDAL]))
+    return check(ctx, (bot:items()[ONLY_ITEM] or 0) == 1,
+        "바닥의 고유 아이템까지 돌아와 두 개가 됨: " .. tostring(bot:items()[ONLY_ITEM]))
 end
 
 test_suite {

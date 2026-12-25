@@ -10,6 +10,8 @@ local SCALE_LEVEL = 50
 local CLEAR_RECORD = "ludibrium_pq.clears"
 local PASS_ID = 4001022
 local KEY_ID = 4001023
+local GLASSES = 1022073
+local CLEARS_PER_REWARD = 15
 
 local function try_start(me, npc)
     pq.remove_all(PASS_ID, me)
@@ -81,22 +83,22 @@ local function try_start(me, npc)
     pq.remove_all(KEY_ID, me)
 end
 
-local function claim_earring(me, npc)
+local function claim_glasses(me, npc)
     local count = me:records():get(CLEAR_RECORD)
-    if count >= 5 then
-        local item = pq.gain_item(me, 1032064, 1)
+    if count >= CLEARS_PER_REWARD then
+        local item = pq.gain_item(me, GLASSES, 1)
         if item == nil then
             me:dialog(npc, "인벤토리 공간을 확보하신 후 다시 말을 걸어주세요.")
             return
         end
         me:records():set(CLEAR_RECORD, 0)
         me:dialog(npc,
-            "그동안 도와주셔서 감사합니다. 총 5번 도와 주셔서 #b귀걸이#k를 1번 받으실 수 있습니다. #b귀걸이#k을 한개 드렸습니다. 앞으로 5번을 더 하시면 #b귀걸이#k 한개를 더 받으실 수 있습니다.")
+            "그동안 도와주셔서 감사합니다. 총 15번 도와 주셔서 #b#t1022073##k을 한개 드렸습니다. 앞으로 15번을 더 하시면 한개를 더 받으실 수 있습니다.")
         return
     end
-    me:dialog(npc, "저를 5번 도와주실 때 마다 #v1032064# #b#z1032064##k을 1개씩 드리고 있습니다. 현재 도전 횟수는 #b"
+    me:dialog(npc, "저를 15번 도와주실 때 마다 #v1022073# #b#z1022073##k을 1개씩 드리고 있습니다. 현재 도전 횟수는 #b"
         .. tostring(count)
-        .. "#k회이며, 저를 5번 도와주시면 #b귀걸이#k을 받으실 수 있습니다.")
+        .. "#k회이며, 저를 15번 도와주시면 #b#t1022073##k을 받으실 수 있습니다.")
 end
 
 return {
@@ -105,7 +107,7 @@ return {
             "#e<파티퀘스트 : 차원의 균열>#n\r\n이 위부터는 엄청나게 위험한 존재들로 가득 차 있어 더이상 올라 가실 수 없어요. 파티원들과 함께 힘을 모아 퀘스트를 해결해 보시지 않겠습니까? 도전해 보고 싶다면 #b당신이 속한 파티의 파티장#k을 통해 저에게 말을 걸어 주세요.",
             {
                 "함께 할 파티원을 찾고 싶어요",
-                "시크릿 뉴비 귀걸이가 받고 싶어요",
+                "깨진 안경을 받고 싶어요",
                 "설명을 듣고 싶어요",
                 "파티퀘스트에 참가하고 싶습니다.",
             })
@@ -113,7 +115,7 @@ return {
             me:dialog(npc,
                 "현재 미구현된 컨텐츠입니다.\r\n\r\n컨텐츠 오픈일 : #b하루속히 빨리 오픈하겠습니다.#k\r\n\r\n파티를 구하고 싶으시면 #b파티원 찾기#k 버튼을 누르시면 됩니다.")
         elseif sel == 2 then
-            claim_earring(me, npc)
+            claim_glasses(me, npc)
         elseif sel == 3 then
             me:dialog(npc,
                 "#e<파티퀘스트 : 차원의 균열>#n\r\n#b루디브리엄#k에 차원의 균열이 생겨났습니다! 이곳으로부터 침입한 몬스터들을 막아내려면 용감한 모험가들의 자발적인 도움이 절실해요. 믿을 수 있는 동료들과 힘을 합하여 루디브리엄을 구해주세요! 몬스터를 퇴치하거나 퀴즈를 풀어나가는 각종 난관을 해결하고 #r알리샤르#k에게 승리해야 한답니다.\r\n - #e레벨#n : 30이상 #r(추천레벨 : 35 ~ 50)#k\r\n - #e제한시간#n : 60분\r\n - #e참가인원#n : 3~6명\r\n - #e획득 아이템#n : #v1022073# #z1022073##k #b(15회 도와줄 때마다 획득)#k")

@@ -5,7 +5,7 @@ local FREE_MARKET = 910000000
 local ENTRUSTED_ROOM = 910000009
 local PERSONAL_ROOM = 910000002
 local FREDRICK = 9030000
-local MIRROR = 9010022
+local GOLD_RICH = 2084001
 
 local ENTRUSTED_PERMIT = 5030000
 local PERSONAL_PERMIT = 5140000
@@ -230,12 +230,12 @@ local function search_flow(ctx)
     end
 
     -- A finder in a dialog neither scans nor moves, as the original's OwlMinerva and OwlWarp refused.
-    local mirror = pq.npc(ctx, finder, MIRROR)
-    if mirror == false then
+    local gold_rich = pq.npc(ctx, finder, GOLD_RICH)
+    if gold_rich == false then
         return false
     end
-    if finder:npc_click(mirror) == false then
-        return ctx:fail("차원의 거울 대화가 열리지 않음")
+    if finder:npc_click(gold_rich) == false then
+        return ctx:fail("골드리치 대화가 열리지 않음")
     end
     local scanned = finder:request(resp.shop_scanner_result, owl(TARGET, false), nil, 1500)
     local moved = finder:request(resp.personal_shop_enter,

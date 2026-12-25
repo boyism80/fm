@@ -244,8 +244,8 @@ local function gm_holy_symbol(ctx)
     if boosted == nil then
         return false
     end
-    return check(ctx, base > 0 and boosted * 100 >= base * 143 and boosted * 100 <= base * 147,
-        string.format("혼자 받은 GM 홀리 심볼 경험치가 145%%가 아님: %d -> %d", base, boosted))
+    return check(ctx, base > 0 and boosted * 100 >= base * 148 and boosted * 100 <= base * 152,
+        string.format("혼자 받은 GM 홀리 심볼 경험치가 150%%가 아님: %d -> %d", base, boosted))
 end
 
 local function solo_holy_symbol(ctx)
