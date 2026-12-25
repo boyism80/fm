@@ -11,56 +11,59 @@ const ConsumeMoveToReturnMap int32 = 999999999
 
 type Consume struct {
 	*ItemCore
-	ConsumeType    constant.ConsumeType
-	UnitPrice      float64
-	RequiredLevel  uint8
-	ActiveEffect   ActiveEffect
-	BuffDuration   time.Duration
-	BuffValues     map[constant.BuffFlag]int32
-	ScrollSuccess  int32
-	ScrollCursed   int32
-	ScrollRandStat int32
-	ScrollRecover  int32
-	ScrollFlag     constant.ItemFlag
-	ScrollReqRUC   int32
-	ScrollReqs     []uint32
-	ScrollIncStr   int16
-	ScrollIncDex   int16
-	ScrollIncInt   int16
-	ScrollIncLuk   int16
-	ScrollIncMaxHP int16
-	ScrollIncMaxMP int16
-	ScrollIncPAD   int16
-	ScrollIncMAD   int16
-	ScrollIncPDD   int16
-	ScrollIncMDD   int16
-	ScrollIncACC   int16
-	ScrollIncAvoid int16
-	ScrollIncHands int16
-	ScrollIncSpeed int16
-	ScrollIncJump  int16
-	PetFood        *PetFood
-	Party          bool
-	MoveTo         int32
-	ExpInc         int32
-	CP             int
-	NuffSkillID    uint32
-	NuffSkillLevel uint8
-	MobSkillID     uint32
-	MobSkillLevel  uint8
-	MobID          uint32
-	CatchHP        int
-	CatchDelay     time.Duration
-	CreateID       uint32
-	MonsterBook    bool
-	MountFatigue   int
-	SkillBook      *SkillBook
-	SummonBag      []SummonBagEntry
-	Rewards        []RewardEntry
-	RewardProb     int
+	ConsumeType      constant.ConsumeType
+	UnitPrice        float64
+	RequiredLevel    uint8
+	ActiveEffect     ActiveEffect
+	BuffDuration     time.Duration
+	BuffValues       map[constant.BuffFlag]int32
+	ScrollSuccess    int32
+	ScrollCursed     int32
+	ScrollRandStat   int32
+	ScrollRecover    int32
+	ScrollFlag       constant.ItemFlag
+	ScrollReqRUC     int32
+	ScrollReqs       []uint32
+	ScrollIncStr     int16
+	ScrollIncDex     int16
+	ScrollIncInt     int16
+	ScrollIncLuk     int16
+	ScrollIncMaxHP   int16
+	ScrollIncMaxMP   int16
+	ScrollIncPAD     int16
+	ScrollIncMAD     int16
+	ScrollIncPDD     int16
+	ScrollIncMDD     int16
+	ScrollIncACC     int16
+	ScrollIncAvoid   int16
+	ScrollIncHands   int16
+	ScrollIncSpeed   int16
+	ScrollIncJump    int16
+	PetFood          *PetFood
+	Party            bool
+	MoveTo           int32
+	ExpInc           int32
+	CP               int
+	NuffSkillID      uint32
+	NuffSkillLevel   uint8
+	MobSkillID       uint32
+	MobSkillLevel    uint8
+	MobSkillOnOthers bool
+	MobID            uint32
+	CatchHP          int
+	CatchProb        int
+	CatchDelay       time.Duration
+	CreateID         uint32
+	MonsterBook      bool
+	MountFatigue     int
+	SkillBook        *SkillBook
+	SummonBag        []SummonBagEntry
+	Rewards          []RewardEntry
+	RewardProb       int
 
 	CureDebuffs   []constant.DebuffFlag
 	AvailableMaps []MapRange
+	BarrierMobs   []uint32
 }
 
 func (model *Consume) setConsumeType() {

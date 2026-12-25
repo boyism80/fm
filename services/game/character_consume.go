@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand"
 
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/core/clock"
@@ -101,11 +102,30 @@ func (ch *Character) UseConsume(consume *Consume) bool {
 			}
 		}
 		if wzConsume.MobSkillID > 0 {
-			ch.debuffs.GiveMobSkill(wzConsume.MobSkillID, wzConsume.MobSkillLevel)
+			for _, target := range ch.mobSkillTargets(wzConsume) {
+				target.debuffs.GiveMobSkill(wzConsume.MobSkillID, wzConsume.MobSkillLevel)
+			}
 		}
 	}
 
 	return true
+}
+
+func (ch *Character) mobSkillTargets(consume *wz.Consume) []*Character {
+	if !consume.MobSkillOnOthers {
+		return []*Character{ch}
+	}
+	m := ch.GetMap()
+	if m == nil {
+		return nil
+	}
+	var targets []*Character
+	for _, obj := range m.GetAllPlayers() {
+		if other, ok := obj.(*Character); ok && other != ch && other.IsAlive() && !other.Spectating() {
+			targets = append(targets, other)
+		}
+	}
+	return targets
 }
 
 func (ch *Character) UseCatchItem(slot int16, itemID uint32, mobOID uint32) {
@@ -138,15 +158,19 @@ func (ch *Character) UseCatchItem(slot int16, itemID uint32, mobOID uint32) {
 		return
 	}
 
+	caught := rand.Intn(100) < consume.CatchProb
 	spec := ExchangeSpec{Cost: ExchangeSide{Items: map[uint32]uint16{itemID: 1}}}
-	if consume.CreateID > 0 {
+	if caught && consume.CreateID > 0 {
 		spec.Reward.Items = map[uint32]uint16{consume.CreateID: 1}
 	}
 	if ch.Exchange(spec) != ExchangeOK {
 		return
 	}
 
-	ch.listener.OnCatch(ch, mob, itemID, true)
+	ch.listener.OnCatch(ch, mob, itemID, caught)
+	if !caught {
+		return
+	}
 	mob.Kill(ch, constant.MobDieAnimationTypeFadeOut)
 }
 

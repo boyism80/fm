@@ -17,7 +17,8 @@ func (m *Mob) scheduleRemoveAfter(origin *Mob) {
 		return
 	}
 	removeAfter := m.wz.RemoveAfter
-	if removeAfter <= 0 {
+	timedExplosion := m.wz.SelfDestructionAction&constant.MobSelfDestructionTimed != 0
+	if removeAfter <= 0 && !timedExplosion {
 		return
 	}
 
@@ -31,6 +32,10 @@ func (m *Mob) scheduleRemoveAfter(origin *Mob) {
 			return
 		}
 		m.RemoveTimer(mobTimerRemoveAfterKey)
+		if timedExplosion {
+			m.explode(nil)
+			return
+		}
 		m.Kill(nil, constant.MobDieAnimationTypeFadeOut)
 	})
 }

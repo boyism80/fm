@@ -699,6 +699,10 @@ func (m *Mob) SelfDestruct(attacker *Character) bool {
 	if m.wz.SelfDestructionHP > 0 && int(m.GetHp()) > m.wz.SelfDestructionHP {
 		return false
 	}
+	return m.explode(attacker)
+}
+
+func (m *Mob) explode(attacker *Character) bool {
 	m.deathStarted = true
 	m.lifeCore.AddHp(-int(m.GetHp()))
 	return m.onDead(attacker, constant.MobDieAnimationType(m.wz.SelfDestructionAction), false)

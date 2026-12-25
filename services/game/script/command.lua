@@ -1,6 +1,7 @@
 local ex = require("script/lib/expedition")
 local channel_event = require("script/lib/channel_event")
 local rock_paper_scissors = require("script/lib/rock_paper_scissors")
+local ariant_coliseum = require("script/lib/ariant_coliseum")
 
 local function string_split(s, sep)
     sep = sep or " "
@@ -379,6 +380,11 @@ local content_tests = {
             scores["참가자" .. i] = math.random(0, 9999)
         end
         me:map():show_arena_scores(scores)
+    end,
+    arenapoints = function(me, args)
+        local points = tonumber(args[2]) or ariant_coliseum.CHAIR_POINTS
+        ariant_coliseum.set_points(me, points)
+        me:message(string.format("투기대회 점수를 %d점으로 바꿨습니다.", points))
     end,
     arenaresult = function(me)
         me:map():show_arena_result()

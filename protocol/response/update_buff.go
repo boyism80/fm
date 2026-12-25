@@ -88,15 +88,15 @@ func (p *UpdateBuff) Serialize(writer *stream.StreamWriter) error {
 		writer.WriteU16(0)
 		return nil
 	default:
-		// Of another character's stats the client reads only these values, in this order: a weapon charge or Spirit Claw
-		// is the skill ID. Any other stat is its bit alone.
+		// Of another character's stats the client reads only these values, in this order: a weapon charge, Spirit Claw or
+		// a barrier is the buff ID. Any other stat is its bit alone.
 		for _, e := range buffs {
 			switch e.Buff {
 			case constant.BuffFlagSpeed, constant.BuffFlagCombo:
 				writer.WriteU8(uint8(e.Value))
 			case constant.BuffFlagMorph:
 				writer.WriteU16(uint16(e.Value))
-			case constant.BuffFlagWkCharge, constant.BuffFlagSpiritClaw:
+			case constant.BuffFlagWkCharge, constant.BuffFlagSpiritClaw, constant.BuffFlagBarrier:
 				writer.Write32(p.BuffID)
 			}
 		}
@@ -116,7 +116,7 @@ func (p *UpdateBuff) Deserialize(reader *stream.StreamReader) {
 			entry.Value = int32(reader.ReadU8())
 		case constant.BuffFlagMorph:
 			entry.Value = int32(reader.ReadU16())
-		case constant.BuffFlagWkCharge, constant.BuffFlagSpiritClaw:
+		case constant.BuffFlagWkCharge, constant.BuffFlagSpiritClaw, constant.BuffFlagBarrier:
 			p.BuffID = reader.Read32()
 			entry.Value = p.BuffID
 		}

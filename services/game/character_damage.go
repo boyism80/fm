@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"math/rand"
 
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/core/clock"
@@ -502,12 +503,13 @@ func (ch *Character) TakeHit(actx actor.Context, hit Hit) {
 	m := ch.GetMap()
 	var mob *Mob
 	if m != nil && hit.MobOID != 0 {
-		mob = m.GetMob(hit.MobOID)
+		mob = m.attackingMob(hit.MobOID)
 	}
 	wasAlive := ch.IsAlive()
 
+	blocked := mob != nil && !mob.suspended && hit.Damage > 0 && ch.buffs.BlockHit(mob)
 	var attack *wz.MobAttack
-	if index, ok := hit.Type.MobAttackIndex(); ok && mob != nil && !mob.suspended && hit.Damage > 0 {
+	if index, ok := hit.Type.MobAttackIndex(); ok && mob != nil && !mob.suspended && hit.Damage > 0 && !blocked {
 		attack = mob.wz.Attack(index)
 	}
 	banish := hit.Type == constant.IncomingHitCollide && hit.Damage >= 0 && mob != nil && !mob.suspended && mob.wz.Banish != nil && mob.wz.Banish.OnTouch
@@ -518,6 +520,9 @@ func (ch *Character) TakeHit(actx actor.Context, hit Hit) {
 		}
 		mp := mob.GetMp()
 		mob.SetMp(mp-min(mp, uint32(max(attack.MpCon, 0))), false)
+		if wasAlive {
+			ch.loseItems(mob.wz.LostItems)
+		}
 	case hit.Type == constant.IncomingHitMapDebuff && hit.SkillID != 0 && hit.SkillLevel != 0:
 		ch.debuffs.GiveMobSkill(hit.SkillID, hit.SkillLevel)
 	}
@@ -525,7 +530,7 @@ func (ch *Character) TakeHit(actx actor.Context, hit Hit) {
 	damage := int32(0)
 	if hit.Damage == -1 && hit.Type == constant.IncomingHitCollide {
 		ch.block(actx, hit)
-	} else {
+	} else if !blocked {
 		damage = ch.hitDamage(hit, mob, attack)
 	}
 
@@ -546,6 +551,42 @@ func (ch *Character) TakeHit(actx actor.Context, hit Hit) {
 	// A banish to another actor's map hands the character over, so nothing may touch it afterwards.
 	if banish {
 		mob.Banish(actx, ch)
+	}
+}
+
+const lostItemSpacing = 25
+
+// loseItems scatters what the hit knocks out of the character, for anyone to pick up.
+func (ch *Character) loseItems(entries []wz.LostItem) {
+	m := ch.GetMap()
+	for _, entry := range entries {
+		if rand.Intn(100) >= entry.Prob {
+			continue
+		}
+		count := min(entry.Count, ch.inventory.GetCountByItemID(entry.ItemID))
+		if count == 0 || !ch.inventory.RemoveByItemIDCount(entry.ItemID, count) {
+			continue
+		}
+		position := ch.position
+		position.X -= int16(count-1) * lostItemSpacing / 2
+		for range count {
+			item, err := NewItem(entry.ItemID, 1, ch.gameWorld)
+			if err != nil {
+				log.Printf("failed to create lost item %d: %v", entry.ItemID, err)
+				break
+			}
+			if err := m.SpawnItem(item, ItemSpawn{
+				Position:   position,
+				From:       ch.position,
+				Owner:      ch.GetID(),
+				DropType:   constant.DropTypeFFA,
+				PlayerDrop: true,
+			}); err != nil {
+				log.Printf("failed to drop lost item %d: %v", entry.ItemID, err)
+			}
+			position.X += lostItemSpacing
+		}
+		ch.inventory.runItemHook("on_item_lost", entry.ItemID)
 	}
 }
 

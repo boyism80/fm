@@ -150,8 +150,9 @@ func loadConsumes(path string) (*[]*Consume, error) {
 	consumes := []*Consume{}
 	for _, v := range root.Children {
 		model := Consume{
-			ItemCore: &ItemCore{},
-			MoveTo:   -1,
+			CatchProb: 100,
+			ItemCore:  &ItemCore{},
+			MoveTo:    -1,
 		}
 
 		id, err := strconv.Atoi(v.Name)
@@ -248,6 +249,7 @@ func loadConsumes(path string) (*[]*Consume, error) {
 					model.CatchHP = int(intField.Value)
 				case "bridleMsgType":
 				case "bridleProp":
+					model.CatchProb = int(intField.Value)
 				case "bridlePropChg":
 				case "noCancelMouse":
 				}
@@ -331,6 +333,9 @@ func loadConsumes(path string) (*[]*Consume, error) {
 		}
 
 		if specEx := v.find("specEx"); specEx != nil {
+			if specEx.Int("consumeOnPickup", 0) != 0 {
+				model.Traits |= constant.ItemTraitConsumeOnPickup
+			}
 			if first := specEx.find("0"); first != nil {
 				for _, intField := range first.Ints {
 					switch intField.Name {
@@ -338,6 +343,8 @@ func loadConsumes(path string) (*[]*Consume, error) {
 						model.MobSkillID = uint32(intField.Value)
 					case "level":
 						model.MobSkillLevel = uint8(intField.Value)
+					case "target":
+						model.MobSkillOnOthers = intField.Value != 0
 					}
 				}
 			}
@@ -399,6 +406,11 @@ func loadConsumes(path string) (*[]*Consume, error) {
 						}
 					}
 					model.AvailableMaps = append(model.AvailableMaps, r)
+				}
+			}
+			if mobNode := specNode.find("mob"); mobNode != nil {
+				for _, intField := range mobNode.Ints {
+					model.BarrierMobs = append(model.BarrierMobs, uint32(intField.Value))
 				}
 			}
 			if nuffNode := specNode.find("nuffSkill"); nuffNode != nil {
@@ -573,6 +585,8 @@ func consumeSpecKeyToBuffFlag(specKey string) (constant.BuffFlag, bool) {
 		return constant.BuffFlagMesoRate, true
 	case "thaw":
 		return constant.BuffFlagHpLossGuard, true
+	case "barrier":
+		return constant.BuffFlagBarrier, true
 	default:
 		return constant.BuffFlag{}, false
 	}
@@ -2217,6 +2231,13 @@ func loadMob(path string) (*Mob, error) {
 		case "damagedBySelectedMob":
 		case "doNotRemove":
 		case "loseItem":
+			for _, entry := range iv.Children {
+				model.LostItems = append(model.LostItems, LostItem{
+					ItemID: uint32(entry.Int("id", 0)),
+					Prob:   entry.Int("prop", 0),
+					Count:  uint16(entry.Int("x", 0)),
+				})
+			}
 		case "thumbnail":
 		case "Speed":
 		case "fixDamage":

@@ -51,6 +51,7 @@ type Mob struct {
 	HasSelfDestruction    bool
 	SelfDestructionAction int8
 	SelfDestructionHP     int
+	LostItems             []LostItem
 	HpTagColor            uint8
 	HpTagBgColor          uint8
 	HpDisplay             MobHpDisplay
@@ -71,6 +72,13 @@ type Mob struct {
 	Die     time.Duration
 	Body    types.Rect[int32]
 	OriginX int32
+}
+
+// LostItem is what a character hit by the mob's attack drops: up to Count of the item, with a chance of Prob percent.
+type LostItem struct {
+	ItemID uint32
+	Prob   int
+	Count  uint16
 }
 
 func (m *Mob) BodyAt(pos types.Point[int16], left bool) types.Rect[int32] {

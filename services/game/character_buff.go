@@ -449,6 +449,16 @@ func (bc *Buffs) RemoveBuff(flags []constant.BuffFlag) {
 	bc.drop(targets)
 }
 
+// BlockHit spends the barrier that holds off one hit of the mob.
+func (bc *Buffs) BlockHit(mob *Mob) bool {
+	barrier, ok := bc.GetEntity(constant.BuffFlagBarrier).(*ItemBuff)
+	if !ok || !slices.Contains(barrier.wz.BarrierMobs, mob.wz.ID) {
+		return false
+	}
+	bc.RemoveBuff([]constant.BuffFlag{constant.BuffFlagBarrier})
+	return true
+}
+
 func (bc *Buffs) CancelBySource(buffID int32) {
 	targets := make(map[Buff]struct{})
 	for entity := range bc.entities {

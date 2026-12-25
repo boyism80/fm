@@ -120,6 +120,7 @@ type Map struct {
 	controllerTable     *ControllerTable
 	mobSpawns           map[uint32]*MobSpawn
 	summonedMobSpawns   []*MobSpawn
+	explodedMobs        map[uint32]*Mob
 	mobsRefilledAt      time.Time
 	reactorSpawns       map[uint32]*ReactorSpawn
 	blockedMobGen       map[uint32]struct{}
@@ -178,6 +179,7 @@ func NewMapWithOpts(id uint32, listener MapListener, mobListener MobListener, ma
 		sections:        newSectionGrid(),
 		controllerTable: nil,
 		mobSpawns:       make(map[uint32]*MobSpawn),
+		explodedMobs:    make(map[uint32]*Mob),
 		blockedMobGen:   make(map[uint32]struct{}),
 		listener:        listener,
 		mobListener:     mobListener,
@@ -1236,6 +1238,9 @@ func (m *Map) RemoveMob(mobID uint32, animationType constant.MobDieAnimationType
 	m.sections.remove(mob)
 	delete(m.objects[constant.ObjectTypeMob], mobID)
 	m.releaseOID(mobID)
+	if animationType.Explodes() {
+		m.rememberExplosion(mob)
+	}
 
 	mob.buffs.Clear()
 	if mob.spawn != nil {
@@ -1245,6 +1250,23 @@ func (m *Map) RemoveMob(mobID uint32, animationType constant.MobDieAnimationType
 	m.listener.OnMobRemoved(m, mob, animationType)
 
 	return nil
+}
+
+// rememberExplosion keeps the mob while its OID stays out of use: the client plays the explosion after the mob has left
+// and reports whom it hit then.
+func (m *Map) rememberExplosion(mob *Mob) {
+	oid := mob.GetOID()
+	m.explodedMobs[oid] = mob
+	m.After(oidReuseDelay, func() {
+		delete(m.explodedMobs, oid)
+	})
+}
+
+func (m *Map) attackingMob(oid uint32) *Mob {
+	if mob := m.GetMob(oid); mob != nil {
+		return mob
+	}
+	return m.explodedMobs[oid]
 }
 
 func (m *Map) KillAllMonsters(animationType constant.MobDieAnimationType) {

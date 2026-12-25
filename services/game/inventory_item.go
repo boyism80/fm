@@ -431,11 +431,11 @@ func (inv *Inventory) addItemUnchecked(item Item, allOrNothing bool) (addedItems
 		item.SetCount(item.GetCount() - addedCount)
 	}
 
-	inv.runGainHook(model.GetID())
+	inv.runItemHook("on_item_gain", model.GetID())
 	return addedItems, nil
 }
 
-func (inv *Inventory) runGainHook(itemID uint32) {
+func (inv *Inventory) runItemHook(hook string, itemID uint32) {
 	if itemID == 0 {
 		return
 	}
@@ -455,9 +455,8 @@ func (inv *Inventory) runGainHook(itemID uint32) {
 	luax.SetConfiguration(thread, luax.Configuration{
 		ActorPID: mapInstance.LogicActorPID(),
 	})
-	hook := "on_item_gain"
 	luax.CallAsync(nil, root, thread, hook, inv.owner, itemID).OnError(func(err error) {
-		log.Printf("item gain script %s: %v", hook, err)
+		log.Printf("item script %s: %v", hook, err)
 	})
 }
 

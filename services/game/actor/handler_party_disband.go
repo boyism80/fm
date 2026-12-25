@@ -24,5 +24,5 @@ func (h *PartyDisbandHandler) Handle(ctx actor.Context, a *GameLogicActor, msg *
 	if ch == nil || ch.StateMachine() == nil {
 		return
 	}
-	ch.StateMachine().CallHook("on_disband_party")
+	ch.StateMachine().CallHook("on_disband_party", ch)
 }

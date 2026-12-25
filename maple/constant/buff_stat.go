@@ -54,7 +54,7 @@ var (
 	BuffFlagEchoOfHero     = BuffFlag{0x8000, 3}
 	BuffFlagUnknown3       = BuffFlag{0x10000, 3}
 	BuffFlagGhostMorph     = BuffFlag{0x20000, 3}
-	BuffFlagAriantCossImu  = BuffFlag{0x40000, 3}
+	BuffFlagBarrier        = BuffFlag{0x40000, 3}
 	BuffFlagReverseDir     = BuffFlag{0x80000, 3}
 	BuffFlagUnknown6       = BuffFlag{0x400000, 3}
 	BuffFlagUnknown7       = BuffFlag{0x800000, 3}
@@ -138,7 +138,7 @@ func AllBuffFlags() map[string]BuffFlag {
 		"EchoOfHero":     BuffFlagEchoOfHero,
 		"Unknown3":       BuffFlagUnknown3,
 		"GhostMorph":     BuffFlagGhostMorph,
-		"AriantCossImu":  BuffFlagAriantCossImu,
+		"Barrier":        BuffFlagBarrier,
 		"ReverseDir":     BuffFlagReverseDir,
 		"Unknown6":       BuffFlagUnknown6,
 		"Unknown7":       BuffFlagUnknown7,

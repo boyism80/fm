@@ -205,6 +205,7 @@ func (ch *Character) SendSpawnSyncToViewer(viewer *Character) {
 		constant.BuffFlagMonsterRiding,
 		constant.BuffFlagEnergyCharge,
 		constant.BuffFlagDashSpeed,
+		constant.BuffFlagBarrier,
 	} {
 		entity := ch.buffs.GetEntity(flag)
 		if entity == nil {
