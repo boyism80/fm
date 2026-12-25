@@ -305,6 +305,14 @@ func (sm *StateMachine) BroadcastClock(seconds int32) {
 	}
 }
 
+func (sm *StateMachine) HideClock() {
+	for _, ch := range sm.Players() {
+		if sm.OwnsMap(ch.GetMap()) {
+			ch.listener.OnStopClock(ch)
+		}
+	}
+}
+
 func (sm *StateMachine) SyncClock(ch *Character) {
 	if sm == nil || ch == nil {
 		return

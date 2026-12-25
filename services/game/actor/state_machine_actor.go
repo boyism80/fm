@@ -125,6 +125,7 @@ func (a *StateMachineActor) Receive(ctx actor.Context) {
 		}
 		if a.StateMachine != nil {
 			a.StateMachine.SetTimeoutDeadline(time.Time{})
+			a.StateMachine.HideClock()
 		}
 		if msg.ReplyTo != nil {
 			ctx.Send(msg.ReplyTo, &game.StateMachineTimerAck{})
