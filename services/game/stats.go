@@ -31,6 +31,7 @@ type Stats struct {
 	owner             *Character
 	base              BaseStats
 	bonus             BonusStats
+	forced            ForcedStats
 	population        int16
 	populationHistory PopulationHistory
 }

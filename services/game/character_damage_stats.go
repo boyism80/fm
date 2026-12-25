@@ -92,6 +92,7 @@ func (ch *Character) damageStats() (damageStats, damageModifiers) {
 			s.ACC += float64(p.X)
 		}
 	}
+	ch.stats.forced.replaceSecondary(&s)
 	b.Mastery = float64(ch.skills.mastery(s.Weapon))
 
 	b.CriticalPercent = 100

@@ -66,6 +66,7 @@ func (ch *Character) totalStats() damageStats {
 			t.Weapon = weapon.WeaponType
 		}
 	}
+	ch.stats.forced.replaceBase(&t)
 	return t
 }
 

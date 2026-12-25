@@ -1,16 +1,21 @@
 package game
 
 import (
+	"time"
+
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/types"
 )
 
+const npcTimerLeaveKey = "npc:leave"
+
 type Npc struct {
 	objectCore
 	wz           *wz.NpcSpawn
 	runtimeSpawn bool
+	hidden       bool
 	player       *PlayerNpc
 }
 
@@ -33,14 +38,14 @@ func (n *Npc) SendSpawnSyncToViewer(viewer *Character) {
 	npcDTO := n.BuildS2C()
 	viewer.Send(&response.SpawnNpc{
 		NPC:     npcDTO,
-		Visible: true,
+		Visible: !n.hidden,
 	}, types.SEND_POLICY_ENCRYPT)
 	if n.player != nil {
 		viewer.Send(&response.PlayerNpc{NpcID: n.player.NpcID, Look: n.player.BuildS2C()}, types.SEND_POLICY_ENCRYPT)
 	}
 	viewer.Send(&response.NpcControl{
 		NPC:     npcDTO,
-		MiniMap: true,
+		MiniMap: !n.hidden,
 	}, types.SEND_POLICY_ENCRYPT)
 }
 
@@ -50,6 +55,26 @@ func (n *Npc) SendDestroySyncToViewer(viewer *Character) {
 	}
 	viewer.Send(&response.NpcRemoveControl{OID: n.oid}, types.SEND_POLICY_ENCRYPT)
 	viewer.Send(&response.RemoveNpc{OID: n.oid}, types.SEND_POLICY_ENCRYPT)
+}
+
+// LeaveAfter removes the NPC from its map after the delay and tells the whole channel. Removing it earlier cancels this.
+func (n *Npc) LeaveAfter(delay time.Duration, notice string) {
+	n.AddTimer(npcTimerLeaveKey, delay, false, func() {
+		_ = n.GetMap().RemoveNpc(n.oid)
+		n.gameWorld.Systems().Get[*NoticeSystem]().BroadcastNotice(constant.MsgNotice, notice, 0, false)
+	})
+}
+
+func (n *Npc) Hidden() bool {
+	return n.hidden
+}
+
+func (n *Npc) Show(visible bool) {
+	if n.hidden == !visible {
+		return
+	}
+	n.hidden = !visible
+	n.Broadcast(&response.ShowNpc{OID: n.oid, Visible: visible}, nil)
 }
 
 func (n *Npc) ShowEffect(action string) {

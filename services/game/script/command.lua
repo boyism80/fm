@@ -231,6 +231,73 @@ local map_tests = {
     end,
 }
 
+local function nearest_npc(me)
+    local x, y = me:position()
+    local nearest, nearest_distance
+    for _, npc in pairs(me:map():npcs()) do
+        local npc_x, npc_y = npc:position()
+        local distance = (npc_x - x) ^ 2 + (npc_y - y) ^ 2
+        if nearest == nil or distance < nearest_distance then
+            nearest, nearest_distance = npc, distance
+        end
+    end
+    return nearest
+end
+
+local function run_on_nearest_npc(me, show)
+    local npc = nearest_npc(me)
+    if npc == nil then
+        me:message("맵에 NPC가 없습니다.")
+        return
+    end
+    show(npc)
+end
+
+local scene_tests = {
+    stats = function(me, args)
+        local values = {}
+        for i = 2, #args do
+            local name, value = args[i]:match("^(%a+)=(%d+)$")
+            if name == nil then
+                me:message("사용법: /연출테스트 stats str=999 watk=500 speed=140 jump=120")
+                return
+            end
+            values[name] = tonumber(value)
+        end
+        if next(values) == nil then
+            values = { str = 999, dex = 999, int = 999, luk = 999, watk = 500, matk = 500, speed = 140, jump = 120 }
+        end
+        me:force_stats(values)
+    end,
+    release = function(me)
+        me:release_stats()
+    end,
+    lock = function(me, args)
+        local seconds = tonumber(args[2]) or 5
+        if not me:lock_screen(true) then
+            me:message("카니발 맵에서는 화면을 잠글 수 없습니다.")
+            return
+        end
+        sleep(seconds * 1000)
+        me:lock_screen(false)
+    end,
+    minimap = function(me, args)
+        for _, character in pairs(me:map():characters()) do
+            character:show_minimap(args[2] == "on")
+        end
+        me:message("운영자에게는 늘 보입니다. 같은 맵의 일반 캐릭터에서 확인하세요.")
+    end,
+    others = function(me, args)
+        me:show_others(args[2] == "on")
+        me:message("맵을 옮긴 뒤 만나는 캐릭터부터 바뀝니다.")
+    end,
+    npc = function(me)
+        run_on_nearest_npc(me, function(npc)
+            npc:show(npc:hidden())
+        end)
+    end,
+}
+
 local function run_client_test(me, name, tests, args)
     local test = tests[args[1]]
     if test == nil then
@@ -2536,6 +2603,13 @@ local command_funcs = {
         usage = "<종류> [args] - 클라이언트가 보여 주는 맵과 몬스터 연출 테스트",
         command = function(me, args)
             return run_client_test(me, "맵테스트", map_tests, args)
+        end,
+    },
+    ["연출테스트"] = {
+        privilege = ROLE.Admin,
+        usage = "<종류> [args] - 능력치 고정, 화면 잠금, 숨기기 테스트",
+        command = function(me, args)
+            return run_client_test(me, "연출테스트", scene_tests, args)
         end,
     },
     ["현재시간"] = {

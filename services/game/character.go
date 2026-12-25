@@ -45,6 +45,7 @@ type Character struct {
 	exp              uint32
 	expReachedAt     time.Time
 	stats            *Stats
+	scene            *Scene
 	points           *Points
 	mega             bool
 	random           [3]stream.RandomStream
@@ -810,7 +811,7 @@ func (ch *Character) moveTo(m *Map, pos types.Vector2[int16]) types.Vector2[int1
 }
 
 func (ch *Character) Send(p types.Packet, policy types.SendPolicy) error {
-	if ch.sendable == nil {
+	if ch.sendable == nil || ch.scene.hold(p, policy) {
 		return nil
 	}
 	return ch.sendable.Send(p, policy)

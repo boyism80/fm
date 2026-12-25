@@ -482,6 +482,8 @@ func (m *Map) RemovePlayer(playerID uint32) error {
 		character.miniRoom.Leave(character)
 	}
 	character.lieDetector.Escape()
+	character.scene.leaveMap()
+	character.stats.Release()
 
 	m.callMapLifecycleScript(nil, character, "on_map_leave")
 
@@ -554,6 +556,7 @@ func (m *Map) LogoutPlayer(ctx actor.Context, playerID uint32) error {
 		character.miniRoom.Leave(character)
 	}
 	character.lieDetector.Escape()
+	character.scene.ShowOthers(true)
 	m.Depart(character)
 	entry := character.BuildRPC(m.gameWorld.GetWorldID())
 	err := m.RemovePlayer(playerID)

@@ -11,6 +11,9 @@ import (
 )
 
 func (ch *Character) canEquip(required wz.RequiredStats) bool {
+	if len(ch.stats.forced) > 0 {
+		return false
+	}
 	total := ch.totalStats()
 	return ch.GetLevel() >= required.Level &&
 		total.STR >= float64(required.Str) &&

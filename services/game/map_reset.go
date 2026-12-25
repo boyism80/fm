@@ -23,6 +23,11 @@ func (m *Map) Reset() {
 	m.ClearBlockedMobGen()
 	m.SetReactorGenEnabled(true)
 	m.RemoveRuntimeNpcs()
+	for _, obj := range m.GetNpcs() {
+		if npc, ok := obj.(*Npc); ok {
+			npc.Show(true)
+		}
+	}
 	m.resetPortalScripts()
 	m.summonedMobSpawns = nil
 	m.mobsRefilledAt = time.Time{}

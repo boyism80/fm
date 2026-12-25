@@ -238,6 +238,19 @@ func (bc *Buffs) notifyAdded(entity Buff, now time.Time) {
 	ch.listener.OnBuffAdded(ch, entity.GetBuffID(), entity.RemainingDuration(now), entityValues)
 }
 
+// showEnergyCharge closes or opens the client's energy window. The buff itself stays.
+func (bc *Buffs) showEnergyCharge(visible bool) {
+	entity := bc.GetEntity(constant.BuffFlagEnergyCharge)
+	if entity == nil {
+		return
+	}
+	if visible {
+		bc.notifyAdded(entity, clock.Now())
+		return
+	}
+	bc.owner.listener.OnBuffRemoved(bc.owner, []constant.BuffFlag{constant.BuffFlagEnergyCharge})
+}
+
 // stackingFlags are the flags several buffs hold at once, one for each skill. Summons of different skills are out
 // together: a summon replaces only its own skill's (the original's spawnSummonAt cancelled its own source only).
 var stackingFlags = []constant.BuffFlag{constant.BuffFlagSummon}

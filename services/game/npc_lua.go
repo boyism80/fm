@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/boyism80/fm/core/luax"
 	lua "github.com/yuin/gopher-lua"
@@ -21,6 +22,21 @@ func (n *Npc) LuaBuiltinFuncs() map[string]lua.LGFunction {
 				L.Push(lua.LNumber(0))
 			}
 			return 1
+		},
+		"show": func(L *lua.LState) int {
+			npc := luax.Check[Npc](L, 1)
+			npc.Show(L.CheckBool(2))
+			return 0
+		},
+		"hidden": func(L *lua.LState) int {
+			npc := luax.Check[Npc](L, 1)
+			L.Push(lua.LBool(npc.hidden))
+			return 1
+		},
+		"leave_after": func(L *lua.LState) int {
+			npc := luax.Check[Npc](L, 1)
+			npc.LeaveAfter(time.Duration(L.CheckInt64(2))*time.Millisecond, L.CheckString(3))
+			return 0
 		},
 		"show_effect": func(L *lua.LState) int {
 			npc := luax.Check[Npc](L, 1)
