@@ -64,6 +64,10 @@ func (sb *StoreBank) Open(actx actor.Context, npcID uint32) {
 	})
 }
 
+func (sb *StoreBank) opened() bool {
+	return sb.shopIDs != nil
+}
+
 func (sb *StoreBank) unclaimed(shops []*internal.Shop) []*internal.Shop {
 	return slices.DeleteFunc(slices.Clone(shops), func(shop *internal.Shop) bool {
 		return slices.Contains(sb.claimed, shop.GetShopId())

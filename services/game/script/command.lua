@@ -347,6 +347,22 @@ local scene_tests = {
     end,
 }
 
+local content_tests = {
+    arena = function(me, args)
+        local scores = {}
+        for _, character in pairs(me:map():characters()) do
+            scores[character:name()] = tonumber(args[2]) or math.random(0, 9999)
+        end
+        for i = 1, 5 do
+            scores["참가자" .. i] = math.random(0, 9999)
+        end
+        me:map():show_arena_scores(scores)
+    end,
+    arenaresult = function(me)
+        me:map():show_arena_result()
+    end,
+}
+
 local function run_client_test(me, name, tests, args)
     local test = tests[args[1]]
     if test == nil then
@@ -2659,6 +2675,13 @@ local command_funcs = {
         usage = "<종류> [args] - 능력치 고정, 화면 잠금, 숨기기 테스트",
         command = function(me, args)
             return run_client_test(me, "연출테스트", scene_tests, args)
+        end,
+    },
+    ["콘텐츠테스트"] = {
+        privilege = ROLE.Admin,
+        usage = "<종류> [args] - 가위바위보, 투기장, 토너먼트, 운영자 상점, 신고 화면 테스트",
+        command = function(me, args)
+            return run_client_test(me, "콘텐츠테스트", content_tests, args)
         end,
     },
     ["현재시간"] = {

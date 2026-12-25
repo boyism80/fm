@@ -6,6 +6,7 @@ import (
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/types"
 	lua "github.com/yuin/gopher-lua"
 )
@@ -691,6 +692,20 @@ func (m *Map) LuaBuiltinFuncs() map[string]lua.LGFunction {
 		"object_state": func(L *lua.LState) int {
 			mapInstance := luax.Check[Map](L, 1)
 			mapInstance.SetObjectState(L.CheckString(2), int32(L.OptInt(3, int(ObjectStateReplay))))
+			return 0
+		},
+		"show_arena_scores": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			var scores []response.ArenaScore
+			L.CheckTable(2).ForEach(func(name, score lua.LValue) {
+				scores = append(scores, response.ArenaScore{Name: name.String(), Score: uint32(lua.LVAsNumber(score))})
+			})
+			mapInstance.ShowArenaScores(scores)
+			return 0
+		},
+		"show_arena_result": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.ShowArenaResult()
 			return 0
 		},
 		"lock_pulley": func(L *lua.LState) int {

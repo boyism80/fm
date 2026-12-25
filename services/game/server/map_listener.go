@@ -444,6 +444,14 @@ func (l *MapListenerImpl) OnObjectState(mapInstance *game.Map, name string, stat
 	mapInstance.Broadcast(&response.ObjectState{Name: name, State: state}, nil)
 }
 
+func (l *MapListenerImpl) OnArenaScores(mapInstance *game.Map, scores []response.ArenaScore) {
+	mapInstance.Broadcast(&response.ArenaScores{Scores: scores}, nil)
+}
+
+func (l *MapListenerImpl) OnArenaResult(mapInstance *game.Map) {
+	mapInstance.Broadcast(&response.ShowArenaResult{}, nil)
+}
+
 func (l *MapListenerImpl) OnMobControllerChange(mob *game.Mob, before *game.Character, after *game.Character, aggro bool) {
 	switch {
 	case before == nil && after != nil:

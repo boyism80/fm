@@ -57,6 +57,8 @@ type MapListener interface {
 	OnShowBack(mapInstance *Map, page uint8, visible bool, fade time.Duration)
 	OnResetBack(mapInstance *Map)
 	OnObjectState(mapInstance *Map, name string, state int32)
+	OnArenaScores(mapInstance *Map, scores []response.ArenaScore)
+	OnArenaResult(mapInstance *Map)
 	OnMobHomingRemoved(mapInstance *Map, mob *Mob, removed *Homing, causer *Character)
 	OnMobHomingSet(mapInstance *Map, mob *Mob, homing *Homing, causer *Character)
 	OnMobControllerChange(mob *Mob, before *Character, after *Character, aggro bool)
