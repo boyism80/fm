@@ -1,6 +1,7 @@
 local ex = require("script/lib/expedition")
 local channel_event = require("script/lib/channel_event")
 local rock_paper_scissors = require("script/lib/rock_paper_scissors")
+local operator_shop = require("script/lib/operator_shop")
 local ariant_coliseum = require("script/lib/ariant_coliseum")
 
 local function string_split(s, sep)
@@ -361,6 +362,66 @@ local scene_tests = {
     end,
 }
 
+local function tournament_rounds(id, count)
+    local players = {}
+    for i = 1, 32 do
+        players[i] = id + i - 1
+    end
+    local rounds = { players }
+    for round = 2, count do
+        local winners = {}
+        for i = 1, #rounds[round - 1], 2 do
+            table.insert(winners, rounds[round - 1][i + math.random(0, 1)])
+        end
+        rounds[round] = winners
+    end
+    return rounds
+end
+
+local tournament_tests = {
+    table = function(me, args)
+        local rounds = tournament_rounds(me:id(), tonumber(args[3]) or 6)
+        local names = {}
+        for i, id in ipairs(rounds[1]) do
+            names[id] = "참가자" .. i
+        end
+        names[me:id()] = me:name()
+        me:map():show_tournament_table(rounds, names)
+    end,
+    match = function(me, args)
+        for _, character in pairs(me:map():characters()) do
+            if character:name() == args[3] then
+                if not me:map():seat_match(me, character, args[4] or "omok", 0, tonumber(args[5]) or 8, 1) then
+                    me:message("두 사람 가운데 다른 창이 열려 있는 사람이 있습니다.")
+                end
+                return
+            end
+        end
+        me:message("사용법: /콘텐츠테스트 tournament match <같은 맵의 상대> [omok|match_card] [강], 시작은 tournament start")
+    end,
+    start = function(me)
+        me:map():start_matches()
+    end,
+    draw = function(me)
+        me:map():draw_matches()
+    end,
+    round = function(me, args)
+        me:tournament_round(tonumber(args[3]) or 1)
+    end,
+    walkover = function(me, args)
+        me:tournament_walkover(tonumber(args[3]) or 4)
+    end,
+    prize = function(me, args)
+        me:map():show_tournament_prize(tonumber(args[3]) or 4031332, tonumber(args[4]) or 2000000)
+    end,
+    saved = function(me, args)
+        me:tournament_prize_saved(args[3] ~= "no")
+    end,
+    refused = function(me, args)
+        me:tournament_refused(args[3] or "players")
+    end,
+}
+
 local claim_tests = {
     on = function(me, args)
         open_claims(tonumber(args[3]) or 0, tonumber(args[4]) or 24, tonumber(args[5]) or 5)
@@ -420,8 +481,31 @@ local content_tests = {
     arenaresult = function(me)
         me:map():show_arena_result()
     end,
+    tournament = function(me, args)
+        run_sub_test(me, args, "tournament", tournament_tests)
+    end,
     claim = function(me, args)
         run_sub_test(me, args, "claim", claim_tests)
+    end,
+    adminshop = function(me, args)
+        local goods = {
+            { item = 2000000, price = 50, count = 100 },
+            { item = 2000003, price = 200, count = 10, closed = true },
+            { item = 1002001, price = 1000 },
+            { item = 4000000, price = -3, count = 200 },
+        }
+        if args[2] == "empty" then
+            goods = {}
+        end
+        if args[2] == "trade" then
+            if not me:open_admin_shop(9000019, goods) then
+                me:message("다른 창이나 대화가 열려 있어 운영자 상점을 열 수 없습니다.")
+            end
+            return
+        end
+        if not me:open_admin_shop(9000019, goods, true, tonumber(args[2]) or 10) then
+            me:message("다른 창이나 대화가 열려 있어 운영자 상점을 열 수 없습니다.")
+        end
     end,
     bonusexp = function(me, args)
         local minutes = tonumber(args[2])
@@ -2873,9 +2957,9 @@ local command_funcs = {
     },
     ["일정이벤트"] = {
         privilege = ROLE.Admin,
-        usage = "<OX|OLA|FITNESS|COCONUT|COKE|SNOWBALL> - 이 채널에서 이벤트 참가 모집 시작",
+        usage = "<OX|OLA|FITNESS|COCONUT|COKE|SNOWBALL|TOURNAMENT> - 이 채널에서 이벤트 참가 모집 시작",
         command = function(me, args)
-            local ok, err = channel_event.schedule(args[1])
+            local ok, err = channel_event.schedule(args)
             if ok then
                 me:message("이벤트를 준비합니다. 준비가 끝나면 월드 공지와 함께 모집이 시작됩니다.")
             else
@@ -2926,6 +3010,28 @@ local command_funcs = {
                 return true
             end
             me:message("사용법: /가위바위보이벤트 <시작 [분]|종료>")
+            return true
+        end,
+    },
+    ["한정상점"] = {
+        privilege = ROLE.Admin,
+        usage = "<시작 [분]|종료> - 이 채널의 리스항구에 한정 상점을 열거나 닫음",
+        command = function(me, args)
+            local minutes = tonumber(args[2] or 0)
+            if args[1] == "시작" and minutes ~= nil and minutes >= 0 then
+                local ok, problem = operator_shop.start(math.floor(minutes))
+                if not ok then
+                    me:message(problem)
+                end
+                return true
+            end
+            if args[1] == "종료" then
+                if not operator_shop.stop() then
+                    me:message("열려 있는 한정 상점이 없습니다.")
+                end
+                return true
+            end
+            me:message("사용법: /한정상점 <시작 [분]|종료>")
             return true
         end,
     },

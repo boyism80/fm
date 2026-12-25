@@ -59,6 +59,8 @@ type MapListener interface {
 	OnObjectState(mapInstance *Map, name string, state int32)
 	OnArenaScores(mapInstance *Map, scores []response.ArenaScore)
 	OnArenaResult(mapInstance *Map)
+	OnTournamentTable(mapInstance *Map, table *response.TournamentTable)
+	OnTournamentPrize(mapInstance *Map, first uint32, second uint32)
 	OnMobHomingRemoved(mapInstance *Map, mob *Mob, removed *Homing, causer *Character)
 	OnMobHomingSet(mapInstance *Map, mob *Mob, homing *Homing, causer *Character)
 	OnMobControllerChange(mob *Mob, before *Character, after *Character, aggro bool)

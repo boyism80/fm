@@ -33,6 +33,7 @@ type Dialog struct {
 	waiting bool
 	shop    *wz.Shop
 
+	adminShop         *AdminShop
 	rockPaperScissors *RockPaperScissors
 }
 
@@ -47,7 +48,7 @@ func (d *Dialog) Thread() *lua.LState {
 }
 
 func (d *Dialog) Busy() bool {
-	return d.Thread() != nil || d.shop != nil || d.rockPaperScissors != nil
+	return d.Thread() != nil || d.shop != nil || d.adminShop.opened() || d.rockPaperScissors != nil
 }
 
 // canOpenWindow reports whether the client can take a window of the kind it holds only one of. Opening a second one
@@ -56,7 +57,7 @@ func (d *Dialog) canOpenWindow(thread *lua.LState) bool {
 	if running := d.Thread(); running != nil && running != thread {
 		return false
 	}
-	return d.shop == nil && d.rockPaperScissors == nil &&
+	return d.shop == nil && !d.adminShop.opened() && d.rockPaperScissors == nil &&
 		!d.owner.account.storage.opened && !d.owner.storeBank.opened() &&
 		d.owner.duey.window == DueyWindowClosed && d.owner.miniRoom == nil
 }
@@ -117,6 +118,7 @@ func (d *Dialog) Reset() {
 func (d *Dialog) Close() {
 	d.owner.account.storage.Close()
 	d.shop = nil
+	d.adminShop = nil
 	d.leaveRockPaperScissors()
 	thread := d.Thread()
 	if thread == nil {

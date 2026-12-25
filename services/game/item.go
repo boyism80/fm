@@ -268,6 +268,10 @@ func (fp *FieldPlacement) RegisterExpire(duration time.Duration) {
 func (fp *FieldPlacement) RegisterFFA(duration time.Duration) {
 	fp.nextFFA = clock.Now().Add(duration)
 }
+func (fp *FieldPlacement) KeepForOwner(duration time.Duration) {
+	fp.RegisterExpire(duration)
+	fp.RegisterFFA(duration)
+}
 func (fp *FieldPlacement) ShouldExpire(now time.Time) bool {
 	return !fp.nextExpiry.IsZero() && now.After(fp.nextExpiry)
 }

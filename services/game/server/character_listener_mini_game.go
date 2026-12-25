@@ -14,6 +14,7 @@ func (l *CharacterListenerImpl) OnMiniGameEntered(ch *game.Character, g *game.Mi
 		MySlot: slot,
 		Title:  g.Title(),
 		Piece:  g.Piece(),
+		Round:  g.Round(),
 	}
 	for _, member := range g.Members() {
 		memberSlot, _ := g.SlotOf(member)

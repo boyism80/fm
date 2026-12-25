@@ -455,6 +455,14 @@ func (l *MapListenerImpl) OnArenaResult(mapInstance *game.Map) {
 	mapInstance.Broadcast(&response.ShowArenaResult{}, nil)
 }
 
+func (l *MapListenerImpl) OnTournamentTable(mapInstance *game.Map, table *response.TournamentTable) {
+	mapInstance.Broadcast(table, nil)
+}
+
+func (l *MapListenerImpl) OnTournamentPrize(mapInstance *game.Map, first uint32, second uint32) {
+	mapInstance.Broadcast(&response.TournamentPrize{Saved: true, Shown: true, First: first, Second: second}, nil)
+}
+
 func (l *MapListenerImpl) OnMobControllerChange(mob *game.Mob, before *game.Character, after *game.Character, aggro bool) {
 	switch {
 	case before == nil && after != nil:

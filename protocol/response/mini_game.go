@@ -35,12 +35,14 @@ type MiniGameMember struct {
 	Record MiniGameRecord
 }
 
+// MiniGameEnter with a Round is a tournament match: the client shows the round and leaves the start to the server.
 type MiniGameEnter struct {
 	Type    uint8
 	MySlot  uint8
 	Members []MiniGameMember
 	Title   string
 	Piece   uint8
+	Round   uint8
 }
 
 func (p *MiniGameEnter) Opcode() uint16 {
@@ -64,7 +66,11 @@ func (p *MiniGameEnter) Serialize(writer *stream.StreamWriter) error {
 	}
 	writer.WriteU8(0xFF)
 	writer.WriteStr16(p.Title)
-	writer.WriteU16(uint16(p.Piece))
+	writer.WriteU8(p.Piece)
+	writer.WriteBoolean(p.Round > 0)
+	if p.Round > 0 {
+		writer.WriteU8(p.Round)
+	}
 	return nil
 }
 
@@ -87,7 +93,10 @@ func (p *MiniGameEnter) Deserialize(reader *stream.StreamReader) {
 		}
 	}
 	p.Title = reader.ReadStr16()
-	p.Piece = uint8(reader.ReadU16())
+	p.Piece = reader.ReadU8()
+	if reader.ReadBool() {
+		p.Round = reader.ReadU8()
+	}
 }
 
 type MiniGameVisited struct {

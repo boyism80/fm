@@ -1,6 +1,8 @@
 package game
 
 import (
+	"time"
+
 	"github.com/boyism80/fm/core/luax"
 	lua "github.com/yuin/gopher-lua"
 )
@@ -41,6 +43,16 @@ func (c *ItemCore) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			}
 			L.Push(lua.LNumber(item.GetCount()))
 			return 1
+		},
+		"keep_for_owner": func(L *lua.LState) int {
+			ud := L.CheckUserData(1)
+			item, ok := ud.Value.(Item)
+			if !ok {
+				L.ArgError(1, "Item expected")
+				return 0
+			}
+			item.GetFieldPlacement().KeepForOwner(time.Duration(L.CheckInt64(2)) * time.Millisecond)
+			return 0
 		},
 		"field_placement": fieldPlacementGetter,
 		"drop":            fieldPlacementGetter,

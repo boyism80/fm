@@ -3,7 +3,9 @@ package game
 import (
 	"fmt"
 	"math/rand"
+	"time"
 
+	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/maple/constant"
 	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/response"
@@ -17,6 +19,14 @@ const (
 	miniGameOmokLine     = 5
 )
 
+const (
+	miniGameOmokTurnTime = 30 * time.Second
+	miniGameCardTurnTime = 10 * time.Second
+	miniGameCardFlipTime = 1600 * time.Millisecond
+	miniGameCardOpenTime = 11500 * time.Millisecond
+	miniGameCardDealTime = 200 * time.Millisecond
+)
+
 var miniGameCardPairs = []int{6, 10, 15}
 
 type MiniGame struct {
@@ -25,7 +35,10 @@ type MiniGame struct {
 	title     string
 	password  string
 	piece     uint8
+	round     uint8
+	match     int
 	turn      uint8
+	turnEnds  time.Time
 	cards     []uint32
 	owner     *Character
 	visitor   *Character
@@ -208,7 +221,7 @@ func (g *MiniGame) Leave(ch *Character) {
 	if !ok {
 		return
 	}
-	if g.playing {
+	if g.playing || g.round > 0 {
 		g.finish(pconst.MiniGameGiveUp, 1-slot)
 	}
 	if ch.miniRoom == nil {
@@ -247,7 +260,7 @@ func (g *MiniGame) close() {
 }
 
 func (g *MiniGame) Ready(ch *Character, ready bool) error {
-	if ch != g.visitor || g.playing {
+	if ch != g.visitor || g.playing || g.round > 0 {
 		return ErrMiniRoomInvalid
 	}
 
@@ -259,7 +272,7 @@ func (g *MiniGame) Ready(ch *Character, ready bool) error {
 }
 
 func (g *MiniGame) Expel(ch *Character) error {
-	if ch != g.owner || g.visitor == nil || g.playing {
+	if ch != g.owner || g.visitor == nil || g.playing || g.round > 0 {
 		return ErrMiniRoomInvalid
 	}
 
@@ -274,6 +287,11 @@ func (g *MiniGame) Start(ch *Character) error {
 		return ErrMiniRoomInvalid
 	}
 
+	g.begin()
+	return nil
+}
+
+func (g *MiniGame) begin() {
 	g.playing = true
 	g.ready = false
 	g.tieAsked = false
@@ -300,7 +318,17 @@ func (g *MiniGame) Start(ch *Character) error {
 		member.listener.OnMiniGameStarted(member, g)
 	}
 	g.updateBalloon()
-	return nil
+
+	if g.kind == pconst.MiniRoomTypeMatchCard {
+		g.passTurn(g.turn, miniGameCardOpenTime+time.Duration(len(g.cards))*miniGameCardDealTime)
+		return
+	}
+	g.passTurn(g.turn, miniGameOmokTurnTime)
+}
+
+func (g *MiniGame) passTurn(slot uint8, turnTime time.Duration) {
+	g.turn = slot
+	g.turnEnds = clock.Now().Add(turnTime)
 }
 
 func (g *MiniGame) turnOf(ch *Character) (uint8, error) {
@@ -342,7 +370,7 @@ func (g *MiniGame) MoveOmok(ch *Character, x int32, y int32, stone uint8) error 
 	case g.placed == miniGameOmokSize*miniGameOmokSize:
 		g.finish(pconst.MiniGameTie, 0)
 	default:
-		g.turn = 1 - slot
+		g.passTurn(1-slot, miniGameOmokTurnTime)
 	}
 	return nil
 }
@@ -395,8 +423,9 @@ func (g *MiniGame) SelectCard(ch *Character, firstPick bool, card uint8) error {
 		g.matched[card] = true
 		g.points[slot]++
 		result += 2
+		g.passTurn(slot, miniGameCardTurnTime)
 	} else {
-		g.turn = 1 - slot
+		g.passTurn(1-slot, miniGameCardTurnTime+miniGameCardFlipTime)
 	}
 	for _, member := range g.Members() {
 		member.listener.OnMiniGameCardSelected(member, false, card, first, result)
@@ -416,14 +445,18 @@ func (g *MiniGame) SelectCard(ch *Character, firstPick bool, card uint8) error {
 	return nil
 }
 
+// Skip is reported by the clients of both players when a turn runs out, so the one that comes second finds a new turn.
 func (g *MiniGame) Skip(ch *Character) error {
-	slot, err := g.turnOf(ch)
-	if err != nil {
-		return err
+	if _, ok := g.SlotOf(ch); !ok || !g.playing || clock.Now().Before(g.turnEnds) {
+		return ErrMiniRoomInvalid
 	}
 
 	g.picked = false
-	g.turn = 1 - slot
+	turnTime := miniGameOmokTurnTime
+	if g.kind == pconst.MiniRoomTypeMatchCard {
+		turnTime = miniGameCardTurnTime
+	}
+	g.passTurn(1-g.turn, turnTime)
 	for _, member := range g.Members() {
 		member.listener.OnMiniGameSkipped(member, g.turn)
 	}
@@ -485,6 +518,10 @@ func (g *MiniGame) finish(outcome pconst.MiniGameOutcome, winner uint8) {
 	g.tieAsked = false
 	g.picked = false
 
+	if g.round > 0 {
+		g.finishMatch(outcome, winner)
+		return
+	}
 	reset := RecordReset{}
 	switch outcome {
 	case pconst.MiniGameTie:

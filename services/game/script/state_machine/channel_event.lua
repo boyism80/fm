@@ -7,6 +7,7 @@ local GAMES = {
     coconut = require("script/lib/event/coconut"),
     coke_play = require("script/lib/event/coke_play"),
     snowball = require("script/lib/event/snowball"),
+    tournament = require("script/lib/event/tournament"),
 }
 
 local WINNER_MAP = 109050000
@@ -31,7 +32,7 @@ local function phase(sm)
 end
 
 local function set_rules(sm, on)
-    for _, rule in ipairs(RULES) do
+    for _, rule in ipairs(game(sm).RULES or RULES) do
         sm:set_property("forbid_" .. rule, tostring(on))
     end
 end
@@ -95,7 +96,7 @@ local hooks = {
             player:event_instructions()
         end
         player:map(sm:map(game(sm).MAPS[1]), game(sm).ENTRY or "join00", { callback = on_arrive })
-        if #sm:players() >= MAX_PLAYERS then
+        if #sm:players() >= (game(sm).MAX_PLAYERS or MAX_PLAYERS) then
             close(sm)
         end
     end,

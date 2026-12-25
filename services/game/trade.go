@@ -71,6 +71,9 @@ func NewTrade(owner *Character) (*Trade, error) {
 	if owner.GetMap() == nil || owner.miniRoom != nil {
 		return nil, ErrMiniRoomInvalid
 	}
+	if owner.Forbidden("trade") {
+		return nil, &MiniRoomEnterError{Code: pconst.MiniRoomEnterCannotOpen}
+	}
 
 	t := &Trade{}
 	t.sides[0] = &tradeSide{ch: owner}

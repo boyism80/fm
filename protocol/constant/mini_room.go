@@ -120,6 +120,7 @@ type MiniRoomLeaveReason uint8
 const (
 	MiniRoomLeaveExit        MiniRoomLeaveReason = 0
 	MiniRoomLeaveTradeCancel MiniRoomLeaveReason = 2
+	MiniRoomLeaveMatchOver   MiniRoomLeaveReason = 2
 	MiniRoomLeaveShopClosed  MiniRoomLeaveReason = 3
 	MiniRoomLeaveKicked      MiniRoomLeaveReason = 5
 	MiniRoomLeaveTradeDone   MiniRoomLeaveReason = 6

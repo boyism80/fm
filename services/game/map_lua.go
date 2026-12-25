@@ -6,6 +6,7 @@ import (
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/types"
 	lua "github.com/yuin/gopher-lua"
@@ -706,6 +707,56 @@ func (m *Map) LuaBuiltinFuncs() map[string]lua.LGFunction {
 		"show_arena_result": func(L *lua.LState) int {
 			mapInstance := luax.Check[Map](L, 1)
 			mapInstance.ShowArenaResult()
+			return 0
+		},
+		"show_tournament_table": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			var rounds [][]uint32
+			L.CheckTable(2).ForEach(func(_, column lua.LValue) {
+				var ids []uint32
+				if players, ok := column.(*lua.LTable); ok {
+					players.ForEach(func(_, id lua.LValue) {
+						ids = append(ids, uint32(lua.LVAsNumber(id)))
+					})
+				}
+				rounds = append(rounds, ids)
+			})
+			names := make(map[uint32]string)
+			L.OptTable(3, L.NewTable()).ForEach(func(id, name lua.LValue) {
+				names[uint32(lua.LVAsNumber(id))] = name.String()
+			})
+			if err := mapInstance.ShowTournamentTable(rounds, names); err != nil {
+				L.ArgError(2, err.Error())
+			}
+			return 0
+		},
+		"seat_match": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			kind := pconst.MiniRoomTypeOmok
+			if L.CheckString(4) == "match_card" {
+				kind = pconst.MiniRoomTypeMatchCard
+			}
+			L.Push(lua.LBool(mapInstance.SeatMatch(luax.Check[Character](L, 2), luax.Check[Character](L, 3), TournamentMatch{
+				Kind:  kind,
+				Piece: uint8(L.CheckInt(5)),
+				Round: uint8(L.CheckInt(6)),
+				Match: L.CheckInt(7),
+			}) == nil))
+			return 1
+		},
+		"start_matches": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.StartMatches()
+			return 0
+		},
+		"draw_matches": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.DrawMatches()
+			return 0
+		},
+		"show_tournament_prize": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.ShowTournamentPrize(uint32(L.CheckInt(2)), uint32(L.CheckInt(3)))
 			return 0
 		},
 		"lock_pulley": func(L *lua.LState) int {
