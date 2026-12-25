@@ -16,7 +16,7 @@ return {
 
         map:music('Bgm06/FinalFight')
         local zakum = map:spawn_mob(8800000, -10, -215, -2)
-        zakum:fake(true)
+        zakum:suspend()
         for _, mob_id in ipairs(zakum_arm_ids) do
             map:spawn_mob(mob_id, -10, -215, -2)
         end

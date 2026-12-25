@@ -172,6 +172,63 @@ local notice_tests = {
         end)
         mobs[1]:show_attacked_by(mobs[2], tonumber(args[2]) or 1234)
     end,
+    altar = function(me, args)
+        me:show_altar_time(tonumber(args[2]) or 5, args[3] == "summoned")
+    end,
+}
+
+local function nearest_mob(me)
+    local x, y = me:position()
+    local nearest, nearest_distance
+    for _, mob in pairs(me:map():mobs()) do
+        local mob_x, mob_y = mob:position()
+        local distance = (mob_x - x) ^ 2 + (mob_y - y) ^ 2
+        if nearest == nil or distance < nearest_distance then
+            nearest, nearest_distance = mob, distance
+        end
+    end
+    return nearest
+end
+
+local function run_on_nearest_mob(me, show)
+    local mob = nearest_mob(me)
+    if mob == nil then
+        me:message("맵에 몬스터가 없습니다.")
+        return
+    end
+    show(mob)
+end
+
+local map_tests = {
+    back = function(me, args)
+        me:map():show_back(tonumber(args[3]) or 2, args[2] == "on", tonumber(args[4]) or 1000)
+    end,
+    backreset = function(me)
+        me:map():reset_back()
+    end,
+    object = function(me, args)
+        me:map():object_state(args[2] or "gate", tonumber(args[3]) or -1)
+    end,
+    hide = function(me, args)
+        local x, y = me:position()
+        me:map():spawn_mob(tonumber(args[2]) or 100100, x, y, MobSpawnType.Suspended)
+        me:message("숨은 몬스터를 만들었습니다. release를 쓰면 나타납니다.")
+    end,
+    release = function(me)
+        for _, mob in pairs(me:map():mobs()) do
+            mob:release()
+        end
+    end,
+    mobskill = function(me, args)
+        run_on_nearest_mob(me, function(mob)
+            mob:show_skill_effect(tonumber(args[2]) or 4121004, tonumber(args[3]) or 0)
+        end)
+    end,
+    mobspecial = function(me, args)
+        run_on_nearest_mob(me, function(mob)
+            mob:show_skill_special(tonumber(args[2]) or 5201002)
+        end)
+    end,
 }
 
 local function run_client_test(me, name, tests, args)
@@ -2472,6 +2529,13 @@ local command_funcs = {
         usage = "<종류> [args] - 클라이언트가 보여 주는 알림 테스트",
         command = function(me, args)
             return run_client_test(me, "알림테스트", notice_tests, args)
+        end,
+    },
+    ["맵테스트"] = {
+        privilege = ROLE.Admin,
+        usage = "<종류> [args] - 클라이언트가 보여 주는 맵과 몬스터 연출 테스트",
+        command = function(me, args)
+            return run_client_test(me, "맵테스트", map_tests, args)
         end,
     },
     ["현재시간"] = {

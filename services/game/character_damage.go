@@ -507,10 +507,10 @@ func (ch *Character) TakeHit(actx actor.Context, hit Hit) {
 	wasAlive := ch.IsAlive()
 
 	var attack *wz.MobAttack
-	if index, ok := hit.Type.MobAttackIndex(); ok && mob != nil && !mob.fake && hit.Damage > 0 {
+	if index, ok := hit.Type.MobAttackIndex(); ok && mob != nil && !mob.suspended && hit.Damage > 0 {
 		attack = mob.wz.Attack(index)
 	}
-	banish := hit.Type == constant.IncomingHitCollide && hit.Damage >= 0 && mob != nil && !mob.fake && mob.wz.Banish != nil && mob.wz.Banish.OnTouch
+	banish := hit.Type == constant.IncomingHitCollide && hit.Damage >= 0 && mob != nil && !mob.suspended && mob.wz.Banish != nil && mob.wz.Banish.OnTouch
 	switch {
 	case attack != nil:
 		if attack.DiseaseSkill != 0 {
@@ -550,9 +550,9 @@ func (ch *Character) TakeHit(actx actor.Context, hit Hit) {
 }
 
 // showHit shows the others the hit as the client reported it, before guards; a hidden or already dead character and a
-// hit from a fake or missing mob show nothing. The mob id is the server's, not the client's.
+// hit from a suspended or missing mob show nothing. The mob id is the server's, not the client's.
 func (ch *Character) showHit(hit Hit, mob *Mob, wasAlive bool) {
-	if !wasAlive || ch.IsHidden() || (hit.MobOID != 0 && (mob == nil || mob.fake)) {
+	if !wasAlive || ch.IsHidden() || (hit.MobOID != 0 && (mob == nil || mob.suspended)) {
 		return
 	}
 	mobID := uint32(0)
@@ -574,7 +574,7 @@ func (ch *Character) hitDamage(hit Hit, mob *Mob, attack *wz.MobAttack) int32 {
 	if m == nil {
 		return hit.Damage
 	}
-	if mob != nil && mob.fake {
+	if mob != nil && mob.suspended {
 		return 0
 	}
 	// Smoke Bomb keeps all damage off, so no guard spends MP or meso either.

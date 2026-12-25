@@ -18,6 +18,7 @@ func (m *Map) Reset() {
 	}
 	m.song = mapSong{}
 	m.weather = mapWeather{}
+	m.scenery = mapScenery{}
 	m.ClearProperties()
 	m.ClearBlockedMobGen()
 	m.SetReactorGenEnabled(true)

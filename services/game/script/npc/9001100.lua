@@ -36,7 +36,7 @@ return {
         end
         local zakum = map:spawn_mob(8800000, -10, -215, -2)
         if zakum ~= nil then
-            zakum:fake(true)
+            zakum:suspend()
         end
         for _, mob_id in ipairs(ZAKUM_ARMS) do
             map:spawn_mob(mob_id, -10, -215, -2)

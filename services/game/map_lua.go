@@ -1,6 +1,8 @@
 package game
 
 import (
+	"time"
+
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
@@ -674,6 +676,21 @@ func (m *Map) LuaBuiltinFuncs() map[string]lua.LGFunction {
 		"show_reward_roulette": func(L *lua.LState) int {
 			mapInstance := luax.Check[Map](L, 1)
 			mapInstance.ShowRewardRoulette([3]uint32{uint32(L.CheckInt(2)), uint32(L.CheckInt(3)), uint32(L.CheckInt(4))})
+			return 0
+		},
+		"show_back": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.ShowBack(uint8(L.CheckInt(2)), L.CheckBool(3), time.Duration(L.OptInt(4, 0))*time.Millisecond)
+			return 0
+		},
+		"reset_back": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.ResetBack()
+			return 0
+		},
+		"object_state": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.SetObjectState(L.CheckString(2), int32(L.OptInt(3, int(ObjectStateReplay))))
 			return 0
 		},
 		"players_in_area": func(L *lua.LState) int {

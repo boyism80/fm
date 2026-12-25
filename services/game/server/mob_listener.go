@@ -170,3 +170,19 @@ func bossHp(mob *game.Mob, clear bool) *response.ShowBossHp {
 		TagBgColor: tagBgColor,
 	}
 }
+
+func (l *MobListenerImpl) OnMobReleased(mob *game.Mob) {
+	mob.Broadcast(&response.ReleaseMob{OID: mob.GetOID()}, nil)
+}
+
+func (l *MobListenerImpl) OnShowMobSkillEffect(mob *game.Mob, skill uint32, delay time.Duration) {
+	mob.Broadcast(&response.ShowMobSkillEffect{
+		OID:   mob.GetOID(),
+		Skill: skill,
+		Delay: uint16(delay / time.Millisecond),
+	}, nil)
+}
+
+func (l *MobListenerImpl) OnShowMobSkillSpecial(mob *game.Mob, skill uint32) {
+	mob.Broadcast(&response.ShowMobSkillSpecial{OID: mob.GetOID(), Skill: skill}, nil)
+}

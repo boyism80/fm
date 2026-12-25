@@ -42,8 +42,8 @@ func (m *Mob) BuildS2C() *dto.Mob {
 	}
 
 	appear := constant.MobSpawnTypeNone
-	if m.fake {
-		appear = constant.MobSpawnTypeFake
+	if m.suspended {
+		appear = constant.MobSpawnTypeSuspended
 	}
 	return &dto.Mob{
 		OID:          m.oid,

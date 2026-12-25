@@ -243,6 +243,7 @@ type CharacterListener interface {
 	OnPetCommand(ch *Character, index uint8, success bool)
 	OnPetFood(ch *Character, success bool)
 	OnPetFoodRefused(ch *Character)
+	OnAltarTime(ch *Character, minutes uint32, summoned bool)
 	OnLieDetectorStarted(ch *Character, target string)
 	OnLieDetectorQuestion(ch *Character, image []byte, skill bool)
 	OnLieDetectorResult(ch *Character, result pconst.LieDetectorResult, skill bool)
@@ -299,4 +300,7 @@ type MobListener interface {
 	OnMobAttackedByMob(mob *Mob, attacker *Mob, controller *Character, attack int8, damage uint32, left bool)
 	OnShowBossHp(mob *Mob, clear bool)
 	OnShowNearBossHp(mob *Mob, clear bool)
+	OnMobReleased(mob *Mob)
+	OnShowMobSkillEffect(mob *Mob, skill uint32, delay time.Duration)
+	OnShowMobSkillSpecial(mob *Mob, skill uint32)
 }

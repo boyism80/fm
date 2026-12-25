@@ -53,6 +53,9 @@ type MapListener interface {
 	OnTremble(mapInstance *Map, typ uint8, delay int32)
 	OnShowSummonEffect(mapInstance *Map, effect uint8, at types.Point[int32])
 	OnShowRewardRoulette(mapInstance *Map, rings [3]uint32)
+	OnShowBack(mapInstance *Map, page uint8, visible bool, fade time.Duration)
+	OnResetBack(mapInstance *Map)
+	OnObjectState(mapInstance *Map, name string, state int32)
 	OnMobHomingRemoved(mapInstance *Map, mob *Mob, removed *Homing, causer *Character)
 	OnMobHomingSet(mapInstance *Map, mob *Mob, homing *Homing, causer *Character)
 	OnMobControllerChange(mob *Mob, before *Character, after *Character, aggro bool)
@@ -134,6 +137,7 @@ type Map struct {
 	song                mapSong
 	weather             mapWeather
 	healer              mapHealer
+	scenery             mapScenery
 	nextTeam            constant.CarnivalTeam
 	nextEnvironmentHurt time.Time
 }
@@ -1180,8 +1184,8 @@ func (m *Map) SpawnMob(mobId uint32, position types.Point[int16], mobSpawn *MobS
 	mob.buffs = NewMobBuffs(mob)
 	mob.lifeCore.objectCore.self = mob
 	mob.initTimers()
-	if spawnType == constant.MobSpawnTypeFake {
-		mob.fake = true
+	if spawnType == constant.MobSpawnTypeSuspended {
+		mob.suspended = true
 	}
 
 	if m.objects[constant.ObjectTypeMob] == nil {

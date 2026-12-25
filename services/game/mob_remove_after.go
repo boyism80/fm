@@ -13,7 +13,7 @@ func (m *Mob) scheduleRemoveAfter(origin *Mob) {
 	if m == nil || m.wz == nil {
 		return
 	}
-	if m.fake {
+	if m.suspended {
 		return
 	}
 	removeAfter := m.wz.RemoveAfter

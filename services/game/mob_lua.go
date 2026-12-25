@@ -70,18 +70,17 @@ func (m *Mob) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			L.Push(tbl)
 			return 1
 		},
-		"fake": func(L *lua.LState) int {
+		"suspended": func(L *lua.LState) int {
 			mob := luax.Check[Mob](L, 1)
-			argc := L.GetTop()
-			if argc == 1 {
-				L.Push(lua.LBool(mob.fake))
-				return 1
-			}
-			if argc == 2 {
-				mob.SetFake(lua.LVAsBool(L.Get(2)))
-				return 0
-			}
-			L.ArgError(2, "fake() get or set one value")
+			L.Push(lua.LBool(mob.suspended))
+			return 1
+		},
+		"suspend": func(L *lua.LState) int {
+			luax.Check[Mob](L, 1).Suspend()
+			return 0
+		},
+		"release": func(L *lua.LState) int {
+			luax.Check[Mob](L, 1).Release()
 			return 0
 		},
 		"parent": func(L *lua.LState) int {
@@ -189,6 +188,16 @@ func (m *Mob) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			mob := luax.Check[Mob](L, 1)
 			attacker := luax.Check[Mob](L, 2)
 			mob.listener.OnMobAttackedByMob(mob, attacker, nil, int8(L.OptInt(4, -1)), uint32(L.CheckInt(3)), attacker.position.X > mob.position.X)
+			return 0
+		},
+		"show_skill_effect": func(L *lua.LState) int {
+			mob := luax.Check[Mob](L, 1)
+			mob.listener.OnShowMobSkillEffect(mob, uint32(L.CheckInt(2)), time.Duration(L.OptInt(3, 0))*time.Millisecond)
+			return 0
+		},
+		"show_skill_special": func(L *lua.LState) int {
+			mob := luax.Check[Mob](L, 1)
+			mob.listener.OnShowMobSkillSpecial(mob, uint32(L.CheckInt(2)))
 			return 0
 		},
 		"kill": func(L *lua.LState) int {

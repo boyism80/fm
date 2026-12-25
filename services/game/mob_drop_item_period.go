@@ -24,7 +24,7 @@ func (m *Mob) MarkHit() {
 }
 
 func (m *Mob) startTimedDrop() {
-	if m == nil || m.wz == nil || m.fake {
+	if m == nil || m.wz == nil || m.suspended {
 		return
 	}
 	period := m.wz.DropItemPeriod

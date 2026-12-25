@@ -47,6 +47,11 @@ func (ch *Character) luaNoticeFuncs() map[string]lua.LGFunction {
 			})
 			return 0
 		},
+		"show_altar_time": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnAltarTime(ch, uint32(L.CheckInt(2)), L.OptBool(3, false))
+			return 0
+		},
 		"carnival_died": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			ch.listener.OnCarnivalDied(ch, constant.CarnivalTeam(L.CheckInt(2)), L.CheckString(3), uint8(L.CheckInt(4)))

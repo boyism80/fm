@@ -27,7 +27,7 @@ type Mob struct {
 	lifeCore
 	listener      MobListener
 	wz            *wz.Mob
-	fake          bool
+	suspended     bool
 	foothold      int16
 	homeFoothold  int16
 	spawn         *MobSpawn
@@ -178,26 +178,36 @@ func (m *Mob) RecoverMp() {
 	}
 }
 
-func (m *Mob) SetFake(fake bool) {
-	if m == nil || m.fake == fake {
+// Suspend holds the mob back: the client neither shows nor moves it and lets nobody touch it until it is released.
+// A mob with an appearance animation is shown while held.
+func (m *Mob) Suspend() {
+	if m.suspended {
 		return
 	}
-	m.fake = fake
-	if !fake {
+	m.suspended = true
+	m.RemoveTimer(mobTimerRemoveAfterKey)
+	m.RemoveTimer(mobTimerDropItemPeriodKey)
+	m.onMap.listener.OnMobSpawned(m.onMap, m, constant.MobSpawnTypeSuspended, 0)
+}
+
+func (m *Mob) Release() {
+	if !m.suspended {
 		return
 	}
-	mapInstance := m.GetMap()
-	if mapInstance == nil || mapInstance.listener == nil {
-		return
-	}
-	mapInstance.listener.OnMobSpawned(mapInstance, m, m.BuildS2C().Appear, 0)
+	m.suspended = false
+	m.scheduleRemoveAfter(nil)
+	m.startTimedDrop()
+	m.listener.OnMobReleased(m)
 }
 
 func (m *Mob) canReceiveMobBuff(flag constant.MobBuffFlag, skillWz *wz.Skill) bool {
 	if skillWz != nil && skillWz.MobSkill {
 		return true
 	}
-	if m.fake || (m.wz != nil && m.wz.DamagedByMob) {
+	if m.suspended {
+		return false
+	}
+	if m.wz != nil && m.wz.DamagedByMob {
 		switch flag {
 		case constant.MobBuffStun, constant.MobBuffSpeed, constant.MobBuffPoison, constant.MobBuffVenom:
 			return false
@@ -486,7 +496,7 @@ func (m *Mob) Banish(actx actor.Context, ch *Character) bool {
 // TakeDamage lands a hit of amount on the mob and reports whether it killed it. A hit of 0 landed and took nothing:
 // the mob still counts the attacker, turns to it and shows its HP, as the original server's damage call did.
 func (m *Mob) TakeDamage(attacker *Character, amount uint32) bool {
-	if m.GetHp() == 0 {
+	if m.GetHp() == 0 || m.suspended {
 		return false
 	}
 	if attacker != nil && m.carnivalTeam != constant.CarnivalTeamNone {
@@ -627,11 +637,11 @@ func (m *Mob) onDead(attacker *Character, dieAnim constant.MobDieAnimationType, 
 
 	pos := m.position
 	revives := []uint32(nil)
-	if !m.fake && m.wz != nil && len(m.wz.Revives) > 0 {
+	if !m.suspended && m.wz != nil && len(m.wz.Revives) > 0 {
 		revives = m.wz.Revives
 	}
 
-	if !m.fake && m.wz != nil && m.wz.Buff != 0 {
+	if !m.suspended && m.wz != nil && m.wz.Buff != 0 {
 		for _, obj := range mapInstance.GetAllPlayers() {
 			if ch, ok := obj.(*Character); ok && ch.IsAlive() {
 				ch.UseItemEffect(m.wz.Buff)

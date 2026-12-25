@@ -1,6 +1,8 @@
 package server
 
 import (
+	"time"
+
 	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/protocol/dto"
@@ -42,7 +44,7 @@ func (l *MapListenerImpl) OnPlayerAdded(mapInstance *game.Map, character *game.C
 		characterDTO.SpawnPoint = spawnPoint
 		warpPacket := &response.Warp{
 			Character: characterDTO,
-			Channel:   0,
+			Channel:   l.gs.config.ChannelId,
 			FieldKey:  character.FieldKey(),
 		}
 		character.Send(warpPacket, types.SEND_POLICY_ENCRYPT)
@@ -82,6 +84,12 @@ func (l *MapListenerImpl) OnPlayerAdded(mapInstance *game.Map, character *game.C
 	}
 	if y, ok := mapInstance.HealerY(); ok {
 		character.Send(&response.HealerMove{Y: y}, types.SEND_POLICY_ENCRYPT)
+	}
+	for _, page := range mapInstance.HiddenBacks() {
+		character.Send(showBack(mapInstance, page, false, 0), types.SEND_POLICY_ENCRYPT)
+	}
+	for name, state := range mapInstance.ObjectStates() {
+		character.Send(&response.ObjectState{Name: name, State: state}, types.SEND_POLICY_ENCRYPT)
 	}
 
 	for _, obj := range mapInstance.GetObjectsNear(character.GetPosition(), constant.ObjectTypeCharacter, &game.SearchOption{IncludeHidden: true}) {
@@ -404,6 +412,27 @@ func (l *MapListenerImpl) OnShowSummonEffect(mapInstance *game.Map, effect uint8
 
 func (l *MapListenerImpl) OnShowRewardRoulette(mapInstance *game.Map, rings [3]uint32) {
 	mapInstance.Broadcast(&response.ShowRewardRoulette{Rings: rings}, nil)
+}
+
+func (l *MapListenerImpl) OnShowBack(mapInstance *game.Map, page uint8, visible bool, fade time.Duration) {
+	mapInstance.Broadcast(showBack(mapInstance, page, visible, fade), nil)
+}
+
+func showBack(mapInstance *game.Map, page uint8, visible bool, fade time.Duration) *response.ShowBack {
+	return &response.ShowBack{
+		Hidden:   !visible,
+		MapID:    mapInstance.GetMapID(),
+		Page:     page,
+		Duration: uint32(fade / time.Millisecond),
+	}
+}
+
+func (l *MapListenerImpl) OnResetBack(mapInstance *game.Map) {
+	mapInstance.Broadcast(&response.ResetBack{}, nil)
+}
+
+func (l *MapListenerImpl) OnObjectState(mapInstance *game.Map, name string, state int32) {
+	mapInstance.Broadcast(&response.ObjectState{Name: name, State: state}, nil)
 }
 
 func (l *MapListenerImpl) OnMobControllerChange(mob *game.Mob, before *game.Character, after *game.Character, aggro bool) {
