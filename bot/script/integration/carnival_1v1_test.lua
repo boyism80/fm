@@ -111,12 +111,11 @@ local function earn_cp(ctx, bot, enemy, need)
             end
         end
         if mob == nil then
-            local spawn = bot:request(resp.spawn_mob, nil, function(p)
-                return p.mob.carnival_team == enemy
-            end, 30000)
-            if spawn == false then
-                return ctx:fail("상대팀 몹 재생성 대기 시간 초과")
+            -- Only this team hunts here, so its own mobs would fill the field; the command puts out the enemy's.
+            if pq.command(bot, "/리젠", "리젠 ") == false then
+                return ctx:fail("상대팀 몹 채우기 실패")
             end
+            ctx:sleep(300)
         elseif bot:kill(mob.oid) == false then
             return ctx:fail("상대팀 몹 처치 실패: " .. mob.id)
         else

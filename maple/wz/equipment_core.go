@@ -123,3 +123,4 @@ func (core *EquipmentCore) GetRequired() RequiredStats {
 	return core.Required
 }
 func (core *EquipmentCore) GetAbility() AbilityStats { return core.Ability }
+func (core *EquipmentCore) GetTamingMob() uint32     { return core.TamingMob }

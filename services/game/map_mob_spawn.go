@@ -60,16 +60,15 @@ func (m *Map) TickMobSpawns() {
 	rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 	monsters := m.gameWorld.GetResources().Monsters
 	for _, mobSpawn := range order {
-		if quota <= 0 {
-			break
+		mob, ok := monsters[mobSpawn.Wz.ID]
+		if !ok || !m.wz.SpawnPointsUnlimited && !mobSpawn.ready(now, mob.Mobile) {
+			continue
 		}
-		if !m.wz.SpawnPointsUnlimited {
-			mob, ok := monsters[mobSpawn.Wz.ID]
-			if !ok || !mobSpawn.ready(now, mob.Mobile) {
-				continue
-			}
+		if mob.Boss && !m.wz.SpawnPointsUnlimited {
+			m.spawnFrom(mobSpawn)
+			continue
 		}
-		if m.spawnFrom(mobSpawn) {
+		if quota > 0 && m.spawnFrom(mobSpawn) {
 			quota--
 		}
 	}

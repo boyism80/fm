@@ -113,7 +113,7 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 	if shadow > 0 {
 		hits *= 2
 	}
-	header := dto.AttackHeader{Targets: uint8(len(st.pairs)), Hits: uint8(hits), Skill: skill, Charge: charge, Unk: code, WeaponAttack: uint8(s.weaponAttack), Display: uint8(s.degree(skill)), LastTick: a.tick32()}
+	header := dto.AttackHeader{Targets: uint8(len(st.pairs)), Hits: uint8(hits), Skill: skill, Charge: charge, Action: code &^ 0x80, Left: code&0x80 != 0, WeaponAttack: uint8(s.weaponAttack), Display: uint8(s.degree(skill)), LastTick: a.tick32()}
 	// A melee hit pushes hard on the weapon's knockback roll, which Power Knock-Back raises by its prop
 	// (UserLocal_TryNormalAttack 0x7A8A62); a shot or a spell never does.
 	if !magic && !a.needsProjectile(skill) {

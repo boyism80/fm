@@ -7,7 +7,9 @@ import (
 
 type TriggerReactor struct {
 	Reactor *dto.Reactor
-	Stance  int32
+	Delay   int16
+	Event   uint8
+	End     uint8
 }
 
 func (p *TriggerReactor) Opcode() uint16 {
@@ -19,7 +21,9 @@ func (p *TriggerReactor) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU8(p.Reactor.State)
 	writer.Write16(p.Reactor.Position.X)
 	writer.Write16(p.Reactor.Position.Y)
-	writer.Write32(p.Stance)
+	writer.Write16(p.Delay)
+	writer.WriteU8(p.Event)
+	writer.WriteU8(p.End)
 	return nil
 }
 
@@ -27,5 +31,7 @@ func (p *TriggerReactor) Deserialize(reader *stream.StreamReader) {
 	p.Reactor = &dto.Reactor{OID: reader.ReadU32(), State: reader.ReadU8()}
 	p.Reactor.Position.X = reader.Read16()
 	p.Reactor.Position.Y = reader.Read16()
-	p.Stance = reader.Read32()
+	p.Delay = reader.Read16()
+	p.Event = reader.ReadU8()
+	p.End = reader.ReadU8()
 }

@@ -531,7 +531,7 @@ func (s *tapeStudy) attacked(at time.Time, kind string, info dto.AttackInfo) {
 		targets = append(targets, t)
 	}
 	delay := 600
-	if action := info.Unk &^ 0x80; int(action) < len(actionNames) {
+	if action := info.Action; int(action) < len(actionNames) {
 		if d := s.wz.Actions[actionNames[action]].Delay; d > 0 {
 			delay = d
 		}
@@ -677,7 +677,7 @@ func (s *tapeStudy) writeTimeline(w io.Writer) {
 			}
 			me, placed := s.position(a.at, a.mapID)
 			text = fmt.Sprintf("attack %s skill %d %s targets %d hits %d damage %d action %d speed %d | %s",
-				a.kind, a.info.Skill, place, len(a.info.Damages), a.info.Hits, damage, a.info.Unk&^0x80, a.info.WeaponAttack, s.targetsText(a, me, placed))
+				a.kind, a.info.Skill, place, len(a.info.Damages), a.info.Hits, damage, a.info.Action, a.info.WeaponAttack, s.targetsText(a, me, placed))
 		}
 		pos := "(?)"
 		if p, ok := s.position(e.at, e.mapID); ok {

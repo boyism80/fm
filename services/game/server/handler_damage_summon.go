@@ -24,6 +24,6 @@ func (h *DamageSummon) Handle(ctx *core.ClientContext, req *request.DamageSummon
 	if summon == nil {
 		return nil
 	}
-	summon.TakeDamage(req.Unknown, req.Damage, req.MonsterIdFrom)
+	summon.TakeDamage(req.Attack, req.Damage, req.MonsterIdFrom, req.PushedLeft)
 	return nil
 }

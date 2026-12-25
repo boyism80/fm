@@ -112,7 +112,7 @@ func (r *Reactor) ForceHitState(state byte) {
 	r.onMap.listener.OnReactorTriggered(r.onMap, r, 0)
 }
 
-func (r *Reactor) Hit(trigger *Character, hitSide constant.ReactorHitSide, stance int32) {
+func (r *Reactor) Hit(trigger *Character, hitSide constant.ReactorHitSide, delay int16) {
 	if r == nil || r.wz == nil || r.onMap == nil {
 		return
 	}
@@ -144,12 +144,12 @@ func (r *Reactor) Hit(trigger *Character, hitSide constant.ReactorHitSide, stanc
 		if r.onMap.GetReactor(r.oid) != r {
 			return
 		}
-		r.onMap.listener.OnReactorTriggered(r.onMap, r, stance)
+		r.onMap.listener.OnReactorTriggered(r.onMap, r, delay)
 		return
 	}
 
 	done := false
-	r.onMap.listener.OnReactorTriggered(r.onMap, r, stance)
+	r.onMap.listener.OnReactorTriggered(r.onMap, r, delay)
 	r.callScript("on_state")
 	newEvent := r.eventAt(newState)
 	if newEvent.NextState == newState {
@@ -167,7 +167,7 @@ func (r *Reactor) Hit(trigger *Character, hitSide constant.ReactorHitSide, stanc
 		return
 	}
 	if newEvent.Type == constant.ReactorEventTypeHit || newEvent.Type == constant.ReactorEventTypeDirectionalHit {
-		r.Hit(trigger, hitSide, stance)
+		r.Hit(trigger, hitSide, delay)
 	}
 }
 

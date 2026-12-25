@@ -5,6 +5,7 @@ local HIT_ENV = -3
 local HP = 0x400
 local WARRIOR = 100
 local SAFETY_CHARM = 5130000
+local WHEEL = 5510000
 local START_EXP = 10000
 -- Level 30 needs 95700 EXP, and a warrior with 20 LUK loses 0.2 / 20 + 5% of it on a field.
 local FIELD_LOSS = 5742
@@ -75,12 +76,42 @@ local function safety_charm(ctx)
     return revive(ctx, bot)
 end
 
+local function wheel_of_destiny(ctx)
+    local bot, observer = ctx:bot(0), ctx:bot(1)
+    if setup(ctx, bot, WHEEL .. ":2") == false or observer:instance_move(HUNTING_GROUND) == false then
+        return ctx:fail("수레바퀴 준비 실패")
+    end
+    local full = bot:hp()
+    if die(ctx, bot) == false then
+        return false
+    end
+    local at = { x = 100, y = 200 }
+    local shown = bot:request_on(observer, resp.show_wheel_of_destiny,
+        req.wheel_of_destiny { item_id = WHEEL, position = at }, function(p)
+            return p.character_id == bot:id()
+        end, 3000)
+    if check(ctx, shown ~= false and shown.item_id == WHEEL and shown.position.x == at.x and shown.position.y == at.y,
+            "다른 유저에게 수레바퀴가 보이지 않음") == false then
+        return false
+    end
+    local back = bot:request(resp.warp,
+        req.warp { field_key = bot:field_key(), target = 0, portal_name = "", wheel = true }, nil, 5000)
+    if check(ctx, back ~= false, "수레바퀴로 부활하지 못함") == false then
+        return false
+    end
+    ctx:sleep(500)
+    local wheels, hp = bot:items()[WHEEL] or 0, bot:hp()
+    return check(ctx, bot:map() == HUNTING_GROUND and wheels == 1 and hp == math.floor(full * 0.4),
+        string.format("수레바퀴 부활 결과가 다름: 맵 %d 수레바퀴 %d HP %d/%d", bot:map(), wheels, hp, full))
+end
+
 test_suite {
-    name = "Death: 사망 경험치·호신부적",
-    bot_count = 1,
+    name = "Death: 사망 경험치·호신부적·운명의 수레바퀴",
+    bot_count = 2,
 
     scenarios = {
         field_loss,
         safety_charm,
+        wheel_of_destiny,
     },
 }

@@ -23,7 +23,7 @@ func (h *EnhanceEquipment) Handle(ctx *core.ClientContext, req *request.EnhanceE
 		return nil
 	}
 
-	if err := ch.Scroll(ctx.ActorContext, req.ScrollSlot, req.TargetSlot); err != nil {
+	if err := ch.Scroll(ctx.ActorContext, req.ScrollSlot, req.TargetSlot, req.LegendarySpirit); err != nil {
 		ch.Listener().OnUpdateStats(ch, nil, true)
 	}
 	return nil

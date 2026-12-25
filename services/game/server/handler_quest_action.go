@@ -47,13 +47,10 @@ func (h *QuestAction) Handle(ctx *core.ClientContext, req *request.QuestAction) 
 
 	switch req.Mode {
 	case request.QuestActionRestoreLostItem:
-		if !quest.CanRestoreLostItem(character, req.ItemID) {
-			character.Listener().OnUnlockAction(character)
-			return nil
-		}
-		if err := quest.RestoreLostItem(character, req.ItemID); err != nil {
-			character.Listener().OnUnlockAction(character)
-			return nil
+		for _, itemID := range req.ItemIDs {
+			if quest.RestoreLostItem(character, itemID) != nil {
+				break
+			}
 		}
 		character.Listener().OnUnlockAction(character)
 

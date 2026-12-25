@@ -35,6 +35,10 @@ const (
 
 type CashShopFailure uint8
 
+func (f CashShopFailure) NamesCommodity() bool {
+	return f == CashShopFailureNotPurchasableNow || f == CashShopFailureNotOnSale
+}
+
 const (
 	CashShopFailureUnknown           CashShopFailure = 0
 	CashShopFailureNotEnoughCash     CashShopFailure = 122
@@ -49,5 +53,6 @@ const (
 	CashShopFailureNotEnoughSlots    CashShopFailure = 141
 	CashShopFailureRing              CashShopFailure = 143
 	CashShopFailureNotPurchasableNow CashShopFailure = 145
+	CashShopFailureNotOnSale         CashShopFailure = 146
 	CashShopFailureNotEnoughMeso     CashShopFailure = 148
 )

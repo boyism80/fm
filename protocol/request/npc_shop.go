@@ -14,7 +14,7 @@ type NpcShop struct {
 }
 
 type BuyTransaction struct {
-	Unknown  int16
+	Line     int16
 	ItemID   uint32
 	Quantity uint16
 }
@@ -24,13 +24,13 @@ func (t *BuyTransaction) GetMode() byte {
 }
 
 func (t *BuyTransaction) Serialize(writer *stream.StreamWriter) {
-	writer.Write16(t.Unknown)
+	writer.Write16(t.Line)
 	writer.WriteU32(t.ItemID)
 	writer.WriteU16(t.Quantity)
 }
 
 func (t *BuyTransaction) Deserialize(reader *stream.StreamReader) {
-	t.Unknown = reader.Read16()
+	t.Line = reader.Read16()
 	t.ItemID = reader.ReadU32()
 	t.Quantity = reader.ReadU16()
 

@@ -64,20 +64,26 @@ type Mob struct {
 	CP                    int
 	Point                 int
 
-	Mobile bool
-	Fly    bool
-	Hits   []int
-	Die    time.Duration
-	Body   types.Rect[int32]
-	// OriginX is how far the image of that frame reaches behind the mob's position: its origin's x
-	// (Mob_GetFrameOriginX 0x5A8B74).
+	Mobile  bool
+	Fly     bool
+	NoFlip  bool
+	Hits    []int
+	Die     time.Duration
+	Body    types.Rect[int32]
 	OriginX int32
 }
 
 func (m *Mob) BodyAt(pos types.Point[int16], left bool) types.Rect[int32] {
-	x, y := int32(pos.X), int32(pos.Y)
-	if left {
-		return types.Rect[int32]{Left: x + m.Body.Left, Top: y + m.Body.Top, Right: x + m.Body.Right, Bottom: y + m.Body.Bottom}
+	return faced(m.Body, pos, left)
+}
+
+// TouchAt is the box a mob at pos touches a character by: its body drawn in 25 px on each side, 30 from the top and 10
+// from the bottom, as far as its middle (MobPool_FindTouching 0x5B8B11).
+func (m *Mob) TouchAt(pos types.Point[int16], left bool) types.Rect[int32] {
+	r := m.BodyAt(pos, left)
+	if r.Left >= r.Right || r.Top >= r.Bottom {
+		return types.Rect[int32]{}
 	}
-	return types.Rect[int32]{Left: x - m.Body.Right, Top: y + m.Body.Top, Right: x - m.Body.Left, Bottom: y + m.Body.Bottom}
+	x, y := (r.Left+r.Right)/2, (r.Top+r.Bottom)/2
+	return types.Rect[int32]{Left: min(r.Left+25, x-1), Top: min(r.Top+30, y-1), Right: max(r.Right-25, x+1), Bottom: max(r.Bottom-10, y+1)}
 }

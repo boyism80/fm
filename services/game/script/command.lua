@@ -87,29 +87,8 @@ local function effect_show_reward_item_animation(me, item_id, effect_text)
     return true
 end
 
-local function effect_show_item_maker_success(me)
-    me:show_item_maker_success_effect()
-    return true
-end
-
-local function effect_show_crafting(me, effect_text, time_value, mode_value)
-    if effect_text == nil or effect_text == "" then
-        effect_text = "Effect/BasicEff.img/LevelUp"
-    end
-    time_value = tonumber(time_value) or 0
-    mode_value = tonumber(mode_value) or 0
-    me:show_crafting_effect(effect_text, time_value, mode_value)
-    return true
-end
-
-local function effect_show_dice(me, effect_id, skill_arg)
-    local skill, err = resolve_skill_entry(me, skill_arg)
-    if skill == nil then
-        me:message(err)
-        return true
-    end
-    effect_id = tonumber(effect_id) or 1
-    me:show_dice_effect(effect_id, skill)
+local function effect_show_item_maker(me)
+    me:show_item_maker_effect()
     return true
 end
 
@@ -2394,11 +2373,11 @@ local command_funcs = {
     },
     ["이펙트테스트"] = {
         privilege = ROLE.Admin,
-        usage = "<종류> [args] - 이펙트 패킷 테스트 (종류: skill, basic, dragon, hp, reward, maker, crafting, dice)",
+        usage = "<종류> [args] - 이펙트 패킷 테스트 (종류: skill, basic, dragon, hp, reward, maker)",
         command = function(me, args)
             local kind = args[1]
             if kind == nil or kind == "" then
-                me:message("사용법: /이펙트테스트 <skill|basic|dragon|hp|reward|maker|crafting|dice> ...")
+                me:message("사용법: /이펙트테스트 <skill|basic|dragon|hp|reward|maker> ...")
                 return true
             end
             if kind == "skill" then
@@ -2420,15 +2399,9 @@ local command_funcs = {
                 return effect_show_reward_item_animation(me, args[2], args[3])
             end
             if kind == "maker" then
-                return effect_show_item_maker_success(me)
+                return effect_show_item_maker(me)
             end
-            if kind == "crafting" then
-                return effect_show_crafting(me, args[2], args[3], args[4])
-            end
-            if kind == "dice" then
-                return effect_show_dice(me, args[2], args[3])
-            end
-            me:message("알 수 없는 종류입니다. skill, basic, dragon, hp, reward, maker, crafting, dice 중에서 선택하세요.")
+            me:message("알 수 없는 종류입니다. skill, basic, dragon, hp, reward, maker 중에서 선택하세요.")
             return true
         end,
     },

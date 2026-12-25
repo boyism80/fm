@@ -36,9 +36,6 @@ func registerCarnivalConstants(L *lua.LState) {
 
 	summonTable := L.NewTable()
 	summonTable.RawSetString("SUCCESS", lua.LNumber(CarnivalSummonSuccess))
-	summonTable.RawSetString("LACK_CP", lua.LNumber(CarnivalSummonLackCP))
-	summonTable.RawSetString("NO_SLOT", lua.LNumber(CarnivalSummonNoSlot))
-	summonTable.RawSetString("FAILED", lua.LNumber(CarnivalSummonFailed))
 	L.SetGlobal("CARNIVAL_SUMMON_RESULT", summonTable)
 }
 

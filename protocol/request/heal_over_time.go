@@ -4,8 +4,10 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
+// healOverTimeHead is what the client puts first in the packet (SendHealOverTime 0x84C300).
+const healOverTimeHead = 0x1400
+
 type HealOverTime struct {
-	Tick   uint32
 	HealHP uint16
 	HealMP uint16
 	PRate  uint8
@@ -14,7 +16,7 @@ type HealOverTime struct {
 func (*HealOverTime) Opcode() byte { return 0x48 }
 
 func (p *HealOverTime) Serialize(writer *stream.StreamWriter) error {
-	writer.WriteU32(p.Tick)
+	writer.WriteU32(healOverTimeHead)
 	writer.WriteU16(p.HealHP)
 	writer.WriteU16(p.HealMP)
 	writer.WriteU8(p.PRate)

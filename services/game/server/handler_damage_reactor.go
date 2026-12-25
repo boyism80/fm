@@ -35,6 +35,6 @@ func (h *DamageReactor) Handle(ctx *core.ClientContext, req *request.DamageReact
 		return nil
 	}
 
-	reactor.Hit(character, req.HitSide, int32(req.Stance))
+	reactor.Hit(character, req.HitSide, req.Delay)
 	return nil
 }

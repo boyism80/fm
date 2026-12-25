@@ -284,7 +284,7 @@ func (e *huntExec) ambush(a *BotActor, skill uint32, action uint8, targets []uin
 	}
 	delay := a.actionDelay(skill, action, a.stats())
 	tick := a.tick32()
-	pkt := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill]), Mobs: targets, Delay: uint16(delay.Milliseconds())}
+	pkt := &request.ActiveSkill{Tick: uint32(tick), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill]), Mobs: targets, Delay: uint16(delay.Milliseconds())}
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}

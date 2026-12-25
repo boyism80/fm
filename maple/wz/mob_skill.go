@@ -32,6 +32,12 @@ type MobAttack struct {
 	RangeBounds  types.Rect[int32]
 	HasRange     bool
 	Duration     int
+
+	Form                            MobAttackForm
+	GroundOnly                      bool
+	BallSpeed                       int
+	MuzzleOffset                    types.Point[int32]
+	AreaStart, AreaCount, AreaPicks int
 }
 
 type MobSkillLevelData struct {
@@ -116,6 +122,9 @@ func parseMobAttackInfo(attackIndex int, info *node) *MobAttack {
 		MADamage:     info.Int("MADamage", 0),
 		Magic:        info.Int("magic", 0) > 0,
 		Knockback:    info.Int("knockback", 0) != 0,
+		Form:         MobAttackForm(info.Int("type", 0)),
+		GroundOnly:   info.Int("jumpAttack", 0) != 0,
+		BallSpeed:    info.Int("bulletSpeed", 100),
 	}
 	if _, ok := info.IntOK("deadlyAttack"); ok || info.find("deadlyAttack") != nil {
 		attack.DeadlyAttack = true
@@ -124,6 +133,14 @@ func parseMobAttackInfo(attackIndex int, info *node) *MobAttack {
 	if rangeNode != nil {
 		attack.RangeR = rangeNode.Int("r", 0)
 		attack.RangeBounds = GetRectFromWzNode(rangeNode)
+		attack.AreaStart = rangeNode.Int("start", 0)
+		attack.AreaCount = min(rangeNode.Int("areaCount", 0), mobSpotsMost)
+		attack.AreaPicks = rangeNode.Int("attackCount", 0)
+		for _, v := range rangeNode.Vectors {
+			if v.Name == "sp" {
+				attack.MuzzleOffset = types.Point[int32]{X: int32(v.X), Y: int32(v.Y)}
+			}
+		}
 		attack.HasRange = attack.RangeR > 0 || attack.RangeBounds != (types.Rect[int32]{})
 	}
 	return attack

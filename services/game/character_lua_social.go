@@ -219,6 +219,11 @@ func (ch *Character) luaSocialFuncs() map[string]lua.LGFunction {
 			ch.listener.OnCarnivalSummon(ch, constant.CarnivalTab(L.CheckInt(2)), uint8(L.CheckInt(3)), ch.GetName())
 			return 0
 		},
+		"carnival_summon_failed": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnCarnivalSummonFailed(ch, CarnivalSummonResult(L.CheckInt(2)))
+			return 0
+		},
 		"save_location": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			ch.savedLocations.Save(L.CheckString(2))

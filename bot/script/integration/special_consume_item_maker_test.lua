@@ -128,7 +128,7 @@ local function item_maker(ctx)
     if pq.command(bot, "/스킬레벨 1007 1 3", "스킬레벨 설정") == false then
         return ctx:fail("메이커 스킬 설정 실패")
     end
-    local effect = bot:request(resp.show_self_item_maker_success_effect, req.item_maker {
+    local effect = bot:request(resp.show_self_item_maker_effect, req.item_maker {
         type = 1,
         item_id = MAKER_RECIPE,
         catalyst = false,
@@ -206,14 +206,14 @@ local function make_crystal(ctx)
     if setup(ctx, bot, 112, 0, CRYSTAL_SOURCE .. ":100," .. LOW_CRYSTAL_SOURCE .. ":100") == false then
         return false
     end
-    local rejected = bot:request(resp.show_self_item_maker_success_effect, req.item_maker {
+    local rejected = bot:request(resp.show_self_item_maker_effect, req.item_maker {
         type = 3,
         item_id = LOW_CRYSTAL_SOURCE,
     }, nil, 1000)
     if rejected ~= false or (bot:items()[LOW_CRYSTAL_SOURCE] or 0) ~= 100 then
         return ctx:fail("레벨 31 미만 재료로 결정이 만들어짐")
     end
-    local effect = bot:request(resp.show_self_item_maker_success_effect, req.item_maker {
+    local effect = bot:request(resp.show_self_item_maker_effect, req.item_maker {
         type = 3,
         item_id = CRYSTAL_SOURCE,
     }, nil, 3000)
@@ -231,7 +231,7 @@ local function disassemble(ctx)
     if setup(ctx, bot, 112, 100000, DISASSEMBLE_WEAPON .. ":1") == false then
         return false
     end
-    local effect = bot:request(resp.show_self_item_maker_success_effect, req.item_maker {
+    local effect = bot:request(resp.show_self_item_maker_effect, req.item_maker {
         type = 4,
         item_id = DISASSEMBLE_WEAPON,
         slot = bot:slot(DISASSEMBLE_WEAPON) or 0,

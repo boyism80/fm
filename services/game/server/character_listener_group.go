@@ -596,6 +596,10 @@ func (l *CharacterListenerImpl) OnCarnivalSummon(ch *game.Character, tab constan
 	}, &game.ObjectBroadcastOption{WithMe: true})
 }
 
+func (l *CharacterListenerImpl) OnCarnivalSummonFailed(ch *game.Character, result game.CarnivalSummonResult) {
+	ch.Send(&response.CarnivalSummonFailed{Reason: uint8(result)}, types.SEND_POLICY_ENCRYPT)
+}
+
 func (l *CharacterListenerImpl) OnCarnivalDied(ch *game.Character, team constant.CarnivalTeam, name string, lostCP uint8) {
 	ch.Send(&response.CarnivalDied{
 		Team:   team,

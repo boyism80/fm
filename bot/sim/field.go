@@ -115,16 +115,15 @@ func (f *field) refill() {
 	order := slices.Clone(f.spawns)
 	f.w.rng.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 	for _, s := range order {
-		if quota <= 0 {
-			break
+		model, ok := f.w.wz.Monsters[s.wz.ID]
+		if !ok || !f.wz.SpawnPointsUnlimited && !s.ready(f.w.now, model.Mobile) {
+			continue
 		}
-		if !f.wz.SpawnPointsUnlimited {
-			model, ok := f.w.wz.Monsters[s.wz.ID]
-			if !ok || !s.ready(f.w.now, model.Mobile) {
-				continue
-			}
+		if model.Boss && !f.wz.SpawnPointsUnlimited {
+			f.spawnFrom(s)
+			continue
 		}
-		if f.spawnFrom(s) {
+		if quota > 0 && f.spawnFrom(s) {
 			quota--
 		}
 	}

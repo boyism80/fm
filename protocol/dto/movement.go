@@ -47,6 +47,12 @@ type JumpDownMovement struct {
 	FallFoothold int16
 }
 
+type PathMovement interface {
+	MoveFragment
+	Path() AbsoluteLifeMovement
+	Upto(ms int16, pos, vel types.Vector2[int16]) PathMovement
+}
+
 type NoneMovement struct {
 	*BasicMovement
 }
@@ -70,6 +76,26 @@ func (m *BasicMovement) GetCommand() uint8 {
 
 func (m *BasicMovement) GetStance() uint8 {
 	return m.Stance
+}
+
+func (m *AbsoluteLifeMovement) Path() AbsoluteLifeMovement {
+	return *m
+}
+
+func (m *AbsoluteLifeMovement) Upto(ms int16, pos, vel types.Vector2[int16]) PathMovement {
+	part := *m
+	part.Duration, part.Position, part.Velocity = ms, pos, vel
+	return &part
+}
+
+func (m *JumpDownMovement) Path() AbsoluteLifeMovement {
+	return AbsoluteLifeMovement{BasicMovement: m.BasicMovement, Position: m.Position, Duration: m.Duration, Velocity: m.Velocity, Foothold: m.Foothold}
+}
+
+func (m *JumpDownMovement) Upto(ms int16, pos, vel types.Vector2[int16]) PathMovement {
+	part := *m
+	part.Duration, part.Position, part.Velocity = ms, pos, vel
+	return &part
 }
 
 func (m *AbsoluteLifeMovement) Serialize(writer *stream.StreamWriter) {

@@ -5,11 +5,29 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-func (inv *Inventory) Merge(inventoryType constant.InventoryType) {
+func (inv *Inventory) Gather(inventoryType constant.InventoryType) {
 	inven := inv.tabs[inventoryType]
 	if inven == nil {
 		return
 	}
+	inv.joinStacks(inventoryType, inven)
+
+	next := int16(1)
+	for slot := int16(1); slot <= int16(inven.slotLimit); slot++ {
+		item := inven.items[slot]
+		if item == nil {
+			continue
+		}
+		if slot != next {
+			delete(inven.items, slot)
+			inven.items[next] = item
+			inv.owner.listener.OnSwapInventorySlot(inv.owner, inventoryType, slot, next, 0)
+		}
+		next++
+	}
+}
+
+func (inv *Inventory) joinStacks(inventoryType constant.InventoryType, inven *InventoryTab) {
 	type stack struct {
 		model      wz.Item
 		expiration int64

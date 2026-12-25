@@ -16,7 +16,7 @@ func (p *ShowRewardItemAnimation) Opcode() uint16 {
 
 func (p *ShowRewardItemAnimation) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU32(p.CharacterID)
-	writer.WriteU8(0x11)
+	writer.WriteU8(0x0E)
 	writer.WriteU32(p.ItemID)
 	if p.Effect == "" {
 		writer.WriteU8(0)

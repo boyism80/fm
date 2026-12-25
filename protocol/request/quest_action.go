@@ -1,6 +1,10 @@
 package request
 
-import "github.com/boyism80/fm/stream"
+import (
+	"fmt"
+
+	"github.com/boyism80/fm/stream"
+)
 
 type QuestActionMode uint8
 
@@ -17,7 +21,7 @@ type QuestAction struct {
 	Mode      QuestActionMode
 	QuestID   uint16
 	NPCID     uint32
-	ItemID    uint32
+	ItemIDs   []uint32
 	Selection *uint32
 }
 
@@ -29,8 +33,10 @@ func (p *QuestAction) Serialize(writer *stream.StreamWriter) error {
 
 	switch p.Mode {
 	case QuestActionRestoreLostItem:
-		writer.WriteU32(0)
-		writer.WriteU32(p.ItemID)
+		writer.WriteU32(uint32(len(p.ItemIDs)))
+		for _, id := range p.ItemIDs {
+			writer.WriteU32(id)
+		}
 
 	case QuestActionStart, QuestActionScriptedStart, QuestActionScriptedEnd:
 		writer.WriteU32(p.NPCID)
@@ -53,8 +59,13 @@ func (p *QuestAction) Deserialize(reader *stream.StreamReader) {
 
 	switch p.Mode {
 	case QuestActionRestoreLostItem:
-		reader.ReadU32()
-		p.ItemID = reader.ReadU32()
+		count := reader.ReadU32()
+		if uint64(count)*4 > uint64(reader.Remaining()) {
+			panic(fmt.Errorf("quest_action: lost item count %d exceeds payload", count))
+		}
+		for range count {
+			p.ItemIDs = append(p.ItemIDs, reader.ReadU32())
+		}
 
 	case QuestActionStart, QuestActionScriptedStart, QuestActionScriptedEnd:
 		p.NPCID = reader.ReadU32()

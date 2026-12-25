@@ -16,6 +16,11 @@ local SHADOW_WEB = 4111003
 local SNAIL = 100100
 local CLAW = 1472000
 local STAR = 2070000
+local OTHER_STAR = 2070001
+local NIGHT_LORD = 412
+local SPIRIT_CLAW = 4121006
+local OUTLAW = 521
+local GRENADE = 5201002
 local LUCKY_SEVEN = 4001344
 local POISON_MIST = 2111003
 local MOB_POISON = 0x200
@@ -135,27 +140,16 @@ local function cast(ctx, bot, skill_id)
 end
 
 local function kill_exp(ctx, bot)
-    local before = {}
-    for _, mob in ipairs(bot:mobs(STONE_GOLEM)) do
-        before[mob.oid] = true
-    end
-    if bot:request(resp.spawn_mob, req.normal_chat { message = "/몬스터생성 " .. STONE_GOLEM }) == false then
+    local spawned = bot:request(resp.spawn_mob, req.normal_chat { message = "/몬스터생성 " .. STONE_GOLEM }, function(p)
+        return p.mob.mob_id == STONE_GOLEM
+    end)
+    if spawned == false then
         ctx:fail("스톤골렘 생성 응답 없음")
-        return nil
-    end
-    local oid = nil
-    for _, mob in ipairs(bot:mobs(STONE_GOLEM)) do
-        if before[mob.oid] == nil then
-            oid = mob.oid
-        end
-    end
-    if oid == nil then
-        ctx:fail("생성한 스톤골렘을 찾지 못함")
         return nil
     end
 
     local exp = bot:exp()
-    if bot:kill(oid) == false then
+    if bot:kill(spawned.mob.oid) == false then
         ctx:fail("스톤골렘 처치 실패")
         return nil
     end
@@ -1325,6 +1319,45 @@ local function berserk_aura(ctx)
     return true
 end
 
+-- The others see a thrown bomb, and only of a skill the thrower has.
+local function thrown_bomb(ctx)
+    local bot, observer = ctx:bot(0), ctx:bot(1)
+    if pq.command(bot, "/봇초기화 70 " .. OUTLAW .. " 0 -", "봇초기화 완료") == false
+        or pq.command(bot, "/스킬레벨 " .. GRENADE .. " 1", "스킬레벨 설정") == false then
+        return ctx:fail("폭탄 준비 실패")
+    end
+    if bot:instance_move(HUNTING_GROUND) == false or observer:instance_move(HUNTING_GROUND) == false then
+        return ctx:fail("사냥터 이동 실패")
+    end
+    local function throw(skill, timeout)
+        return bot:request_on(observer, resp.show_thrown_bomb,
+            req.throw_bomb { position = { x = 10, y = -20 }, held = 700, skill_id = skill }, nil, timeout)
+    end
+    if check(ctx, throw(POISON_BOMB, QUIET_MS) == false, "배우지 않은 폭탄이 보임") == false then
+        return false
+    end
+    local p = throw(GRENADE, 3000)
+    return check(ctx,
+        p ~= false and p.character_id == bot:id() and p.position.x == 10 and p.position.y == -20 and p.held == 700,
+        "던진 폭탄이 다른 유저에게 보이지 않음")
+end
+
+local function spirit_claw_stars(ctx)
+    local bot = ctx:bot(0)
+    if pq.command(bot, "/봇초기화 120 " .. NIGHT_LORD .. " 0 " .. CLAW .. ":1," .. STAR .. ":500," .. OTHER_STAR .. ":500", "봇초기화 완료") == false
+        or pq.command(bot, "/스킬레벨 " .. SPIRIT_CLAW .. " 1", "스킬레벨 설정") == false then
+        return ctx:fail("스피릿 자벨린 준비 실패")
+    end
+    local before = bot:items()
+    if bot:request(resp.update_self_buff, req.active_skill { skill_id = SPIRIT_CLAW, skill_level = 1, star_id = OTHER_STAR }, nil, 3000) == false then
+        return ctx:fail("스피릿 자벨린 버프가 오지 않음")
+    end
+    ctx:sleep(300)
+    local after = bot:items()
+    return check(ctx, after[STAR] == before[STAR] and before[OTHER_STAR] - (after[OTHER_STAR] or 0) == 200,
+        string.format("고른 표창이 아닌 것이 줄어듦: %s %s", tostring(after[STAR]), tostring(after[OTHER_STAR])))
+end
+
 test_suite {
     name = "Skill: 미스틱 도어 맵 제한·사망 시 사용 불가·GM 홀리 심볼·솔로 파티 버프·스킬 범위 방향·원거리 탄 소모·독 안개·알케미스트·MP 회복력 향상·쇼다운 뒤 위협·스킬 MP 비용·GM 하이퍼 바디·변신 능력치·드래곤 로어 HP 조건·다크 사이트 감속·버서크 오라",
     bot_count = 2,
@@ -1335,6 +1368,8 @@ test_suite {
         gm_holy_symbol,
         solo_holy_symbol,
         shadow_web_front,
+        thrown_bomb,
+        spirit_claw_stars,
         ranged_ammo,
         poison_mist,
         poison_bomb,

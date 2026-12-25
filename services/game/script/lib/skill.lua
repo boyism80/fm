@@ -178,25 +178,12 @@ M.mark_archer_puppet = function(me, skill, params)
         return
     end
     me:buff(skill, BuffFlag.Puppet, 1)
-end
-
-M.apply_archer_puppet_buff = function(me, skill)
-    local wz = skill:wz()
-    local effect = skill:effect()
-    if effect == nil then
-        return
-    end
-    if effect.time <= 0 then
-        return
-    end
-    local level = skill:level()
-    if level == nil or level <= 0 then
-        return
-    end
     if effect.x <= 0 then
         return
     end
-    local s = me:create_summon(wz:id(), level, effect.time, SummonMovementType.Stationary, SummonType.Puppet)
+    local s = me:create_summon(skill:wz():id(), skill:level(), effect.time, SummonMovementType.Stationary,
+        SummonType.Puppet,
+        params.spot)
     if s ~= nil then
         s:max_hp(effect.x, false)
         s:hp(effect.x, false)

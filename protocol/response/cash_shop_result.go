@@ -57,15 +57,14 @@ func (p *CashShopResult) Serialize(writer *stream.StreamWriter) error {
 				writer.WriteU32(0)
 			}
 		}
-	case constant.CashShopResultBuyFailed, constant.CashShopResultGiftFailed:
+	case constant.CashShopResultBuyFailed, constant.CashShopResultGiftFailed, constant.CashShopResultPackageFailed, constant.CashShopResultQuestItemFailed:
 		writer.WriteU8(uint8(p.Failure))
-		if p.Failure == constant.CashShopFailureNotPurchasableNow {
+		if p.Failure.NamesCommodity() {
 			writer.WriteU32(p.CommoditySN)
 		}
 	case constant.CashShopResultWishlistFailed, constant.CashShopResultCouponFailed,
 		constant.CashShopResultInventorySlotsFailed, constant.CashShopResultStorageSlotsFailed, constant.CashShopResultCharacterSlotsFailed,
-		constant.CashShopResultTakeOutFailed, constant.CashShopResultPutInFailed, constant.CashShopResultPayBackFailed,
-		constant.CashShopResultPackageFailed, constant.CashShopResultQuestItemFailed:
+		constant.CashShopResultTakeOutFailed, constant.CashShopResultPutInFailed, constant.CashShopResultPayBackFailed:
 		writer.WriteU8(uint8(p.Failure))
 	case constant.CashShopResultBought, constant.CashShopResultPutIn:
 		p.Item.Serialize(writer)
@@ -138,15 +137,14 @@ func (p *CashShopResult) Deserialize(reader *stream.StreamReader) {
 		for i := range p.Wishlist {
 			p.Wishlist[i] = reader.ReadU32()
 		}
-	case constant.CashShopResultBuyFailed, constant.CashShopResultGiftFailed:
+	case constant.CashShopResultBuyFailed, constant.CashShopResultGiftFailed, constant.CashShopResultPackageFailed, constant.CashShopResultQuestItemFailed:
 		p.Failure = constant.CashShopFailure(reader.ReadU8())
-		if p.Failure == constant.CashShopFailureNotPurchasableNow {
+		if p.Failure.NamesCommodity() {
 			p.CommoditySN = reader.ReadU32()
 		}
 	case constant.CashShopResultWishlistFailed, constant.CashShopResultCouponFailed,
 		constant.CashShopResultInventorySlotsFailed, constant.CashShopResultStorageSlotsFailed, constant.CashShopResultCharacterSlotsFailed,
-		constant.CashShopResultTakeOutFailed, constant.CashShopResultPutInFailed, constant.CashShopResultPayBackFailed,
-		constant.CashShopResultPackageFailed, constant.CashShopResultQuestItemFailed:
+		constant.CashShopResultTakeOutFailed, constant.CashShopResultPutInFailed, constant.CashShopResultPayBackFailed:
 		p.Failure = constant.CashShopFailure(reader.ReadU8())
 	case constant.CashShopResultBought, constant.CashShopResultPutIn:
 		p.Item = &dto.CashShopItem{}

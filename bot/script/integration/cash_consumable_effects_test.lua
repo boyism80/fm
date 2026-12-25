@@ -489,7 +489,8 @@ local function mu_mu(ctx)
     if pq.command(bot, "/레벨바꾸기 30", "레벨 설정") == false then
         return ctx:fail("레벨 설정 실패")
     end
-    local shop = bot:request(resp.open_npc_shop, use(bot, MU_MU), nil, 5000)
+    local shop = bot:request(resp.open_npc_shop, req.use_shop_item { slot = bot:slot(MU_MU) or 0, item_id = MU_MU }, nil,
+        5000)
     if shop == false or shop.shop_id ~= MU_MU_SHOP then
         return ctx:fail("묘묘 상점이 열리지 않음")
     end

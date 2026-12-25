@@ -103,7 +103,7 @@ func (h *Operation) buy(ctx *core.ClientContext, character *cash.Character, req 
 
 func (h *Operation) buyPackage(ctx *core.ClientContext, character *cash.Character, req *request.CashShopOperation) {
 	fail := func(failure constant.CashShopFailure) {
-		_ = ctx.Client.Send(&response.CashShopResult{Kind: constant.CashShopResultPackageFailed, Failure: failure}, types.SEND_POLICY_ENCRYPT)
+		_ = ctx.Client.Send(&response.CashShopResult{Kind: constant.CashShopResultPackageFailed, Failure: failure, CommoditySN: req.CommoditySN}, types.SEND_POLICY_ENCRYPT)
 	}
 
 	commodity, failure := h.findCommodity(req.CommoditySN)
@@ -195,7 +195,7 @@ func (h *Operation) purchase(ctx *core.ClientContext, character *cash.Character,
 
 func (h *Operation) buyQuestItem(ctx *core.ClientContext, character *cash.Character, req *request.CashShopOperation) {
 	fail := func(failure constant.CashShopFailure) {
-		_ = ctx.Client.Send(&response.CashShopResult{Kind: constant.CashShopResultQuestItemFailed, Failure: failure}, types.SEND_POLICY_ENCRYPT)
+		_ = ctx.Client.Send(&response.CashShopResult{Kind: constant.CashShopResultQuestItemFailed, Failure: failure, CommoditySN: req.CommoditySN}, types.SEND_POLICY_ENCRYPT)
 	}
 
 	commodity, failure := h.findCommodity(req.CommoditySN)

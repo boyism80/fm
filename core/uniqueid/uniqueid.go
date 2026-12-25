@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// The last cash shop's number is that of the admin tool (services/admin/src/unique-id.ts).
 const (
 	epochMs      = 1767225600000
 	nodeBits     = 10

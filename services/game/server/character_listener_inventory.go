@@ -178,7 +178,7 @@ func (l *CharacterListenerImpl) OnShowPopulationGain(ch *game.Character, amount 
 }
 
 func (l *CharacterListenerImpl) OnItemMakerDestroyed(ch *game.Character) {
-	ch.Send(&response.ShowSelfItemMakerSuccessEffect{}, types.SEND_POLICY_ENCRYPT)
+	ch.Send(&response.ShowSelfItemMakerEffect{Failed: true}, types.SEND_POLICY_ENCRYPT)
 	l.OnMessage(ch, constant.MsgPopup, "아이템이 파괴되었습니다.")
 }
 
@@ -208,10 +208,12 @@ func (l *CharacterListenerImpl) OnScrolledItem(ch *game.Character, scrollInvento
 	}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (l *CharacterListenerImpl) OnEndSortInventory(ch *game.Character, inventoryType constant.InventoryType) {
-	ch.Send(&response.EndSortInventory{
-		InventoryType: inventoryType,
-	}, types.SEND_POLICY_ENCRYPT)
+func (l *CharacterListenerImpl) OnInventoryGathered(ch *game.Character, inventoryType constant.InventoryType) {
+	ch.Send(&response.InventoryGathered{InventoryType: inventoryType}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnInventorySorted(ch *game.Character, inventoryType constant.InventoryType) {
+	ch.Send(&response.InventorySorted{InventoryType: inventoryType}, types.SEND_POLICY_ENCRYPT)
 }
 
 func (l *CharacterListenerImpl) OnSwapInventorySlot(ch *game.Character, inventoryType constant.InventoryType, source int16, dest int16, equipmentAction int8) {

@@ -10,16 +10,25 @@ type MoveMob struct {
 	MovementId     uint16
 	ActiveSkill    bool
 	ControlStopped bool
-	Action         int
 	CenterSplit    int8
 	SkillId        uint8
 	SkillLevel     uint8
-	Unknown        uint8
-	SkillDelay     uint8
+	SkillDelay     uint16
 	Movements      []dto.MoveFragment
 }
 
 func (*MoveMob) Opcode() byte { return 0x95 }
+
+func (m *MoveMob) Action() int {
+	if m.CenterSplit < 0 {
+		return -1
+	}
+	return int(m.CenterSplit >> 1)
+}
+
+func (m *MoveMob) SetAim(aim uint32) {
+	m.SkillId, m.SkillLevel, m.SkillDelay = uint8(aim), uint8(aim>>8), uint16(aim>>16)
+}
 
 func (m *MoveMob) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU32(m.OID)
@@ -35,8 +44,7 @@ func (m *MoveMob) Serialize(writer *stream.StreamWriter) error {
 	writer.Write8(m.CenterSplit)
 	writer.WriteU8(m.SkillId)
 	writer.WriteU8(m.SkillLevel)
-	writer.WriteU8(m.Unknown)
-	writer.WriteU8(m.SkillDelay)
+	writer.WriteU16(m.SkillDelay)
 	writer.Write(make([]byte, 9))
 	writer.WriteU8(uint8(len(m.Movements)))
 	for _, move := range m.Movements {
@@ -52,17 +60,10 @@ func (m *MoveMob) Deserialize(reader *stream.StreamReader) {
 	flag := reader.ReadU8()
 	m.ActiveSkill = flag&0xF != 0
 	m.ControlStopped = flag&0xF0 != 0
-	centerSplit := reader.Read8()
-	m.CenterSplit = centerSplit
-	if centerSplit < 0 {
-		m.Action = -1
-	} else {
-		m.Action = int(centerSplit >> 1)
-	}
+	m.CenterSplit = reader.Read8()
 	m.SkillId = reader.ReadU8()
 	m.SkillLevel = reader.ReadU8()
-	m.Unknown = reader.ReadU8()
-	m.SkillDelay = reader.ReadU8()
+	m.SkillDelay = reader.ReadU16()
 	reader.Skip(9)
 	m.Movements = dto.ReadMovements(reader)
 	reader.Skip(9)

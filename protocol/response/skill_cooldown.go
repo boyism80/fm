@@ -6,7 +6,7 @@ import (
 
 type SkillCooldown struct {
 	SkillID      uint32
-	RemainingSec uint32
+	RemainingSec uint16
 }
 
 func (p *SkillCooldown) Opcode() uint16 {
@@ -15,11 +15,11 @@ func (p *SkillCooldown) Opcode() uint16 {
 
 func (p *SkillCooldown) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU32(p.SkillID)
-	writer.WriteU32(p.RemainingSec)
+	writer.WriteU16(p.RemainingSec)
 	return nil
 }
 
 func (p *SkillCooldown) Deserialize(reader *stream.StreamReader) {
 	p.SkillID = reader.ReadU32()
-	p.RemainingSec = reader.ReadU32()
+	p.RemainingSec = reader.ReadU16()
 }

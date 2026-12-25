@@ -7,7 +7,7 @@ return {
             me:dialog(npc, string.format("안녕하세요? 저는 레벨 200을 달성한 %s입니다.", npc:player_name()))
             return
         end
-        if not me:dialog(npc, "자신의 아바타를 업데이트 하시겠습니까?", DIALOG.YesNo) then
+        if not me:dialog_yes_no(npc, "자신의 아바타를 업데이트 하시겠습니까?") then
             return
         end
         if me:records():get(COOLDOWN_RECORD) > 0 then

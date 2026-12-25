@@ -98,7 +98,7 @@ func (e *castExec) tick(a *BotActor) status {
 		return failWith("EXPOSED")
 	}
 	tick := a.tick32()
-	pkt := &request.ActiveSkill{OldX: int16(tick), OldY: int16(tick >> 16), SkillID: e.skill, SkillLevel: uint8(a.b.Skills[e.skill])}
+	pkt := &request.ActiveSkill{Tick: uint32(tick), SkillID: e.skill, SkillLevel: uint8(a.b.Skills[e.skill])}
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}

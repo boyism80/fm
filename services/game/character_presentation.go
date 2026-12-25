@@ -5,6 +5,7 @@ import (
 
 	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/types"
 )
 
 const chatLimit = 70
@@ -88,6 +89,20 @@ func (ch *Character) clearItemEffect() {
 	ch.itemEffectID = 0
 	if ch.GetMap() != nil {
 		ch.listener.OnItemEffect(ch)
+	}
+}
+
+// ThrowBomb shows the others the bomb the character throws. A client quits on a skill it does not know, so only the two
+// that throw one pass.
+func (ch *Character) ThrowBomb(skillID uint32, from types.Point[int32], held uint32) {
+	if ch.GetMap() == nil || !ch.IsAlive() || ch.Spectating() {
+		return
+	}
+	switch constant.SkillID(skillID) {
+	case constant.SkillGrenade, constant.SkillPoisonBomb:
+		if ch.skills.Level(skillID) > 0 {
+			ch.listener.OnThrowBomb(ch, skillID, from, held)
+		}
 	}
 }
 

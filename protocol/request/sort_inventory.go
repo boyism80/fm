@@ -10,7 +10,7 @@ type SortInventory struct {
 	InventoryType constant.InventoryType
 }
 
-func (*SortInventory) Opcode() byte { return 0x34 }
+func (*SortInventory) Opcode() byte { return 0x35 }
 
 func (p *SortInventory) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU32(p.Tick)

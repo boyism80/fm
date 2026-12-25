@@ -5,7 +5,7 @@ import (
 )
 
 type ShowSelfHPHealedEffect struct {
-	Amount int32
+	Amount uint8
 }
 
 func (p *ShowSelfHPHealedEffect) Opcode() uint16 {
@@ -14,7 +14,7 @@ func (p *ShowSelfHPHealedEffect) Opcode() uint16 {
 
 func (p *ShowSelfHPHealedEffect) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU8(0x0A)
-	writer.Write32(p.Amount)
+	writer.WriteU8(p.Amount)
 	return nil
 }
 

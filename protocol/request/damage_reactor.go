@@ -8,7 +8,7 @@ import (
 type DamageReactor struct {
 	OID     uint32
 	HitSide constant.ReactorHitSide
-	Stance  int16
+	Delay   int16
 }
 
 func (*DamageReactor) Opcode() byte {
@@ -18,12 +18,12 @@ func (*DamageReactor) Opcode() byte {
 func (p *DamageReactor) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU32(p.OID)
 	writer.Write32(int32(p.HitSide))
-	writer.Write16(p.Stance)
+	writer.Write16(p.Delay)
 	return nil
 }
 
 func (p *DamageReactor) Deserialize(reader *stream.StreamReader) {
 	p.OID = reader.ReadU32()
 	p.HitSide = constant.ReactorHitSide(reader.Read32())
-	p.Stance = reader.Read16()
+	p.Delay = reader.Read16()
 }

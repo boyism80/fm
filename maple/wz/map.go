@@ -50,6 +50,8 @@ const (
 	messageBoxBlockedRegion = 91
 	eventMapRegion          = 109
 	carnivalMapRegion       = 98
+	instanceMapRegion       = 9
+	orbisShipMapRegion      = 200090
 )
 
 var moveBlockedMapIDs = map[uint32]bool{
@@ -104,6 +106,7 @@ type Map struct {
 	MessageBoxBlocked bool
 	MoveBlocked       bool
 	KeepsExpOnDeath   bool
+	WheelBlocked      bool
 
 	VRTop             int
 	VRLeft            int

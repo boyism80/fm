@@ -12,6 +12,8 @@ local LEGACY_DROP_MOB = 4300006
 local LEGACY_DROP_ITEM = 4000525
 local LEGACY_MESO_MIN = 66
 local LEGACY_MESO_MAX = 122
+-- The item and the meso each drop from one kill in five, so 40 kills miss one of them about once in 4000 runs.
+local LEGACY_DROP_KILLS = 40
 
 local function command(bot, name, text)
     return bot:request(name, req.normal_chat { message = text })
@@ -102,34 +104,27 @@ test_suite {
             for _, drop in ipairs(bot:drops()) do
                 known[drop.oid] = true
             end
-            local before = {}
-            for _, mob in ipairs(bot:mobs(LEGACY_DROP_MOB)) do
-                before[mob.oid] = true
-            end
-            if spawn(bot, LEGACY_DROP_MOB) == false then
-                return ctx:fail("몬스터 생성 응답 없음")
-            end
-            local oid = nil
-            for _, mob in ipairs(bot:mobs(LEGACY_DROP_MOB)) do
-                if before[mob.oid] == nil then
-                    oid = mob.oid
-                end
-            end
-            if oid == nil then
-                return ctx:fail("생성한 몬스터를 찾지 못함")
-            end
-            if bot:kill(oid) == false then
-                return ctx:fail("몬스터 처치 실패")
-            end
-            ctx:sleep(1000)
             local item, meso = false, nil
-            for _, drop in ipairs(bot:drops()) do
-                if known[drop.oid] == nil then
-                    if drop.item == LEGACY_DROP_ITEM then
-                        item = true
-                    elseif drop.meso > 0 then
-                        meso = drop.meso
+            for _ = 1, LEGACY_DROP_KILLS do
+                local spawned = spawn(bot, LEGACY_DROP_MOB)
+                if spawned == false then
+                    return ctx:fail("몬스터 생성 응답 없음")
+                end
+                if bot:kill(spawned.mob.oid) == false then
+                    return ctx:fail("몬스터 처치 실패")
+                end
+                ctx:sleep(300)
+                for _, drop in ipairs(bot:drops()) do
+                    if known[drop.oid] == nil then
+                        if drop.item == LEGACY_DROP_ITEM then
+                            item = true
+                        elseif drop.meso > 0 then
+                            meso = drop.meso
+                        end
                     end
+                end
+                if item and meso ~= nil then
+                    break
                 end
             end
             if item == false then

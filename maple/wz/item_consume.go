@@ -49,7 +49,8 @@ type Consume struct {
 	MobSkillID     uint32
 	MobSkillLevel  uint8
 	MobID          uint32
-	MobHP          int32
+	CatchHP        int
+	CatchDelay     time.Duration
 	CreateID       uint32
 	MonsterBook    bool
 	MountFatigue   int

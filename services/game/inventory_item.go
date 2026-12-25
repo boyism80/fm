@@ -185,9 +185,9 @@ func (inv *Inventory) GetCountByItemID(itemID uint32) uint16 {
 	return uint16(min(total, math.MaxUint16))
 }
 
-func (inv *Inventory) safetyCharm() Item {
+func (inv *Inventory) cashItem(trait constant.ItemTrait) Item {
 	for _, item := range inv.tabs[constant.InventoryTypeCash].items {
-		if item != nil && item.GetCount() > 0 && item.GetModel().GetTraits()&constant.ItemTraitSafetyCharm != 0 {
+		if item != nil && item.GetCount() > 0 && item.GetModel().GetTraits()&trait != 0 {
 			return item
 		}
 	}

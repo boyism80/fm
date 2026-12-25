@@ -1,5 +1,8 @@
 local pq = require("script/integration/lib/party_quest")
 
+local ELEMENT_ROCK = 2270002
+local CATCH_MOB = 9300157
+local CAUGHT = 4031868
 local HENESYS = 100000000
 local HUNTING_GROUND = 104040000
 local EQUIP = 1
@@ -93,6 +96,51 @@ local function unique_worn(ctx)
     return check(ctx, (bot:items()[ONLY_CAP] or 0) == 0, "착용 중인 고유 모자가 인벤토리에 생김")
 end
 
+-- A catch item takes a mob only down to its share of HP, and not twice in a moment.
+local function catch_item(ctx)
+    local bot = ctx:bot(0)
+    if setup(ctx, bot, ELEMENT_ROCK .. ":3") == false then
+        return false
+    end
+    if bot:force_instance_move(HENESYS, "다른 스위트의 몬스터와 분리") == false then
+        return ctx:fail("인스턴스 맵 이동 실패")
+    end
+    local mob = bot:request(resp.spawn_mob, req.normal_chat { message = "/몬스터생성 " .. CATCH_MOB }, function(p)
+        return p.mob.mob_id == CATCH_MOB
+    end, 3000)
+    if mob == false then
+        return ctx:fail("잡을 몬스터 소환 실패")
+    end
+    local oid = mob.mob.oid
+    local function use(name)
+        return bot:request(name,
+            req.use_catch_item { slot = bot:slot(ELEMENT_ROCK) or 0, item_id = ELEMENT_ROCK, mob_oid = oid }, nil, 3000)
+    end
+    -- 500 of 1200 HP is over the 40% the rock needs.
+    if pq.command(bot, "/몹피해 " .. oid .. " 700", "몹 피해") == false then
+        return ctx:fail("몹 피해 실패")
+    end
+    local strong = use(resp.catch_failed)
+    if check(ctx, strong ~= false and strong.reason == 0, "체력이 많은 몬스터에 실패 안내가 없음") == false then
+        return false
+    end
+    local soon = use(resp.catch_failed)
+    if check(ctx, soon ~= false and soon.reason == 1, "연달아 쓴 잡기 아이템이 막히지 않음") == false then
+        return false
+    end
+    ctx:sleep(1000)
+    if pq.command(bot, "/몹피해 " .. oid .. " 100", "몹 피해") == false then
+        return ctx:fail("몹 피해 실패")
+    end
+    local caught = use(resp.show_catch)
+    if check(ctx, caught ~= false and caught.success and caught.mob_oid == oid and caught.item_id == ELEMENT_ROCK, "잡기 성공 그림이 오지 않음") == false then
+        return false
+    end
+    ctx:sleep(300)
+    local items = bot:items()
+    return check(ctx, (items[ELEMENT_ROCK] or 0) == 2 and (items[CAUGHT] or 0) == 1, "잡기 아이템과 받은 아이템 수가 다름")
+end
+
 -- Only a scroll can enhance equipment; another consume item is refused and kept.
 local function scroll_only(ctx)
     local bot = ctx:bot(1)
@@ -132,7 +180,7 @@ local function legendary_spirit(ctx)
     if setup(ctx, bot, HAT .. ":1," .. HELMET_SCROLL .. ":2") == false then
         return false
     end
-    local scroll = req.enhance_equipment { scroll_slot = bot:slot(HELMET_SCROLL) or 0, target_slot = bot:slot(HAT) or 0 }
+    local scroll = req.enhance_equipment { scroll_slot = bot:slot(HELMET_SCROLL) or 0, target_slot = bot:slot(HAT) or 0, legendary_spirit = true }
     if check(ctx, bot:request(resp.show_scroll_effect, scroll, nil, 1500) == false, "레전드리 스피릿 없이 인벤토리 모자가 강화됨") == false then
         return false
     end
@@ -143,7 +191,7 @@ local function legendary_spirit(ctx)
     if pq.command(bot, "/스킬레벨 " .. LEGENDARY_SPIRIT .. " 1", "스킬레벨 설정") == false then
         return ctx:fail("레전드리 스피릿 배우기 실패")
     end
-    scroll = req.enhance_equipment { scroll_slot = bot:slot(HELMET_SCROLL) or 0, target_slot = bot:slot(HAT) or 0 }
+    scroll = req.enhance_equipment { scroll_slot = bot:slot(HELMET_SCROLL) or 0, target_slot = bot:slot(HAT) or 0, legendary_spirit = true }
     local effect = bot:request(resp.show_scroll_effect, scroll, function(p)
         return p.character_id == bot:id()
     end, 3000)
@@ -165,7 +213,11 @@ local function merge_overflow(ctx)
     if check(ctx, (bot:items()[POTION] or 0) == 69993, "물약 9999개 7칸을 받지 못함: " .. tostring(bot:items()[POTION])) == false then
         return false
     end
-    if bot:request(resp.update_stats, req.sort_inventory { inventory_type = USE }, unlocked, 3000) == false then
+    -- The client's button gathers first, then sorts.
+    if bot:request(resp.inventory_gathered, req.gather_inventory { inventory_type = USE }, nil, 3000) == false then
+        return ctx:fail("소비 탭 모으기 응답 없음")
+    end
+    if bot:request(resp.inventory_sorted, req.sort_inventory { inventory_type = USE }, nil, 3000) == false then
         return ctx:fail("소비 탭 정렬 응답 없음")
     end
     ctx:sleep(300)
@@ -363,6 +415,7 @@ test_suite {
 
     scenarios = {
         unique_worn,
+        catch_item,
         scroll_only,
         legendary_spirit,
         merge_overflow,

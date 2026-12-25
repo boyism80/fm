@@ -149,14 +149,13 @@ func (mist *Mist) SendSpawnSyncToViewer(viewer *Character) {
 	}
 	viewer.Send(&response.SpawnMist{
 		OID:        mist.oid,
-		Type:       mist.mistType,
 		MobMist:    mist.mobMist,
+		Smoke:      mist.mistType == constant.MistTypeSmoke,
 		CauserID:   mist.causer,
 		SkillID:    skillID,
 		SkillLevel: mist.skillLevel,
 		SkillDelay: mist.skillDelay,
 		Bounds:     mist.bounds,
-		MobSkill:   mist.mobMist,
 	}, types.SEND_POLICY_ENCRYPT)
 }
 

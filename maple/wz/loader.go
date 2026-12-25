@@ -227,6 +227,7 @@ func loadConsumes(path string) (*[]*Consume, error) {
 				case "randstat":
 					model.ScrollRandStat = int32(intField.Value)
 				case "useDelay":
+					model.CatchDelay = time.Duration(intField.Value) * time.Millisecond
 				case "delayMsg":
 				case "reqSkillLevel":
 					book.RequiredLevel = intField.Value
@@ -242,7 +243,7 @@ func loadConsumes(path string) (*[]*Consume, error) {
 				case "create":
 					model.CreateID = uint32(intField.Value)
 				case "mobHP":
-					model.MobHP = int32(intField.Value)
+					model.CatchHP = int(intField.Value)
 				case "bridleMsgType":
 				case "bridleProp":
 				case "bridlePropChg":
@@ -1051,6 +1052,7 @@ func loadMaps(path string, mapId uint32) (*Map, error) {
 		MessageBoxBlocked: mapId/10000000 == messageBoxBlockedRegion,
 		MoveBlocked:       moveBlockedMapIDs[mapId],
 		KeepsExpOnDeath:   mapId/1000000 == eventMapRegion || mapId/10000000 == carnivalMapRegion,
+		WheelBlocked:      mapId/1000000 == eventMapRegion || mapId/100000000 == instanceMapRegion || mapId/1000 == orbisShipMapRegion,
 	}
 	for _, r := range moveBlockedMapRanges {
 		if mapId >= r[0] && mapId <= r[1] {
@@ -2045,7 +2047,7 @@ func loadTamingMob(path string) (*TamingMob, error) {
 	if info == nil {
 		return nil, fmt.Errorf("'info' node not found: %s", path)
 	}
-	return &TamingMob{ID: uint32(id), Fatigue: info.Int("fatigue", 1)}, nil
+	return &TamingMob{ID: uint32(id), Fatigue: info.Int("fatigue", 1), Speed: info.Int("speed", 100), Jump: info.Int("jump", 100)}, nil
 }
 
 var mobHitActions = []string{"hit1", "hit2", "hitF"}
@@ -2102,6 +2104,7 @@ func loadMob(path string) (*Mob, error) {
 	model.DamagedByMob = info.Int("damagedByMob", 0) > 0
 	model.Invincible = info.Int("invincible", 0) != 0
 	model.FirstAttack = info.Int("firstAttack", 0) != 0
+	model.NoFlip = info.Int("noFlip", 0) != 0
 	model.FixedDamage = info.Int("fixedDamage", 0)
 	model.OnlyNormalAttack = info.Int("onlyNormalAttack", 0) != 0
 	model.CP = info.Int("getCP", 0)
@@ -2632,6 +2635,8 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			continue
 		}
 
+		// The client takes a skill with 0 in the thousands digit of its ID for passive and never uses it (0x638EB4), but
+		// for the three listed.
 		skill := &Skill{
 			ID:         uint32(skillID),
 			Class:      constant.ClassType(skillID / 10000),

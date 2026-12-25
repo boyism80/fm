@@ -42,3 +42,9 @@ func (r Rect[T]) Intersects(other Rect[T]) bool {
 	return !(other.Left > r.Right || other.Right < r.Left ||
 		other.Top > r.Bottom || other.Bottom < r.Top)
 }
+
+// Overlaps reports whether the rects share an area, as the client's IntersectRect does: rects that only touch, and
+// empty ones, share none.
+func (r Rect[T]) Overlaps(other Rect[T]) bool {
+	return max(r.Left, other.Left) < min(r.Right, other.Right) && max(r.Top, other.Top) < min(r.Bottom, other.Bottom)
+}

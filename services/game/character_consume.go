@@ -10,7 +10,7 @@ import (
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
-	"github.com/boyism80/fm/protocol/response"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	lua "github.com/yuin/gopher-lua"
 )
 
@@ -126,8 +126,15 @@ func (ch *Character) UseCatchItem(slot int16, itemID uint32, mobOID uint32) {
 		return
 	}
 
-	if consume.MobHP > 0 && mob.GetHp() > mob.GetMaxHp()/2 {
-		ch.Broadcast(&response.ShowMagnet{MobID: mob.oid, Success: 0}, &ObjectBroadcastOption{WithMe: true})
+	now := clock.Now()
+	if now.Before(ch.nextCatchAt) {
+		ch.listener.OnCatchFailed(ch, itemID, pconst.CatchFailureTooSoon)
+		return
+	}
+	ch.nextCatchAt = now.Add(consume.CatchDelay)
+	if consume.CatchHP > 0 && int64(mob.GetHp())*100 > int64(mob.GetMaxHp())*int64(consume.CatchHP) {
+		ch.listener.OnCatch(ch, mob, itemID, false)
+		ch.listener.OnCatchFailed(ch, itemID, pconst.CatchFailureMobStrong)
 		return
 	}
 
@@ -139,7 +146,7 @@ func (ch *Character) UseCatchItem(slot int16, itemID uint32, mobOID uint32) {
 		return
 	}
 
-	ch.Broadcast(&response.ShowMagnet{MobID: mob.oid, Success: 1}, &ObjectBroadcastOption{WithMe: true})
+	ch.listener.OnCatch(ch, mob, itemID, true)
 	mob.Kill(ch, constant.MobDieAnimationTypeFadeOut)
 }
 

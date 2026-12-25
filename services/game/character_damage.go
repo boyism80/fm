@@ -133,7 +133,7 @@ func (ch *Character) markCriticals(info dto.AttackInfo) {
 		return
 	}
 	skill := constant.SkillID(info.Skill)
-	if info.Display != criticalSkillDisplay {
+	if info.Action != assassination {
 		switch skill {
 		case constant.SkillBlizzard3211003, constant.SkillShadowMeso, constant.SkillAssassinate, constant.SkillMesoExplosion:
 			return
@@ -151,11 +151,10 @@ func (ch *Character) markCriticals(info dto.AttackInfo) {
 	}
 }
 
-// criticalSkillDisplay is the attack display of a skill that brings its own critical odds.
-const criticalSkillDisplay = 58
+const assassination = 58
 
 func (ch *Character) criticalOdds(info dto.AttackInfo) (prob int, param int) {
-	if info.Display == criticalSkillDisplay {
+	if info.Action == assassination {
 		if data := ch.skills.LevelData(constant.SkillID(info.Skill)); data != nil {
 			prob, param = data.Prop, data.CriticalDamage
 		}

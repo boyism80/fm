@@ -568,11 +568,11 @@ func (bd *body) regenerate() {
 	}
 	if a.b.HP < a.b.MaxHP && !a.now.Before(bd.hpRegenAt) {
 		bd.hpRegenAt = a.now.Add(regenInterval)
-		_ = a.b.Send(&request.HealOverTime{Tick: 0x1400, HealHP: uint16(float64(10+a.stats().hpRecovery) * rate)})
+		_ = a.b.Send(&request.HealOverTime{HealHP: uint16(float64(10+a.stats().hpRecovery) * rate)})
 	}
 	if a.b.MP < a.b.MaxMP && !a.now.Before(bd.mpRegenAt) {
 		bd.mpRegenAt = a.now.Add(regenInterval)
-		_ = a.b.Send(&request.HealOverTime{Tick: 0x1400, HealMP: uint16(float64(3+a.stats().mpRecovery) * rate)})
+		_ = a.b.Send(&request.HealOverTime{HealMP: uint16(float64(3+a.stats().mpRecovery) * rate)})
 	}
 }
 

@@ -194,6 +194,8 @@ func (ch *Character) BuildRPC(worldID uint32) *internal.CharacterSaveEntry {
 		reputation[id] = strconv.FormatUint(amount, 10)
 	}
 
+	// SavedAtUnixMs is wall time, not clock.Now: internal drops a save older than the stored one, and GM time shifts move
+	// the game clock.
 	pb := &internal.Character{
 		CharacterId:       ch.GetID(),
 		AccountId:         ch.accountID,

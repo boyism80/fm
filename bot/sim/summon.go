@@ -21,26 +21,21 @@ func (w *World) soulArrow() bool {
 	return kind == 45 || kind == 46
 }
 
-// call puts out the summon of a skill as the recorded run showed it, in place of the one out, for d
-// (services/game Summons.Add).
-func (w *World) call(s response.SpawnSummon, d time.Duration) {
+func (w *World) call(s response.SpawnSummon, spot *request.SummonSpot, d time.Duration) {
 	w.dismiss(uint32(s.SkillID))
 	w.summoned++
 	s.OwnerID, s.OID = w.me.CharID, summonOIDs+w.summoned
 	w.summons[uint32(s.SkillID)] = &s
-	w.show(&s)
+	s.Position = spot.Position
+	if below := w.here.wz.PointBelow(s.Position); below != nil {
+		s.Position = *below
+	}
+	w.send(&s)
 	w.At(w.now.Add(d), func() {
 		if out := w.summons[uint32(s.SkillID)]; out != nil && out.OID == s.OID {
 			w.dismiss(uint32(s.SkillID))
 		}
 	})
-}
-
-func (w *World) show(s *response.SpawnSummon) {
-	if at, ok := w.me.Position(w.wz); ok {
-		s.Position = types.Vector2[int16]{X: at.X, Y: at.Y}
-	}
-	w.send(s)
 }
 
 func (w *World) dismiss(skill uint32) {
@@ -53,7 +48,10 @@ func (w *World) dismiss(skill uint32) {
 func (w *World) follow() {
 	for skill, s := range w.summons {
 		if s.MovementType == constant.SummonMoveFollow || s.MovementType == constant.SummonMoveCircleFollow {
-			w.show(s)
+			if at, ok := w.me.Position(w.wz); ok {
+				s.Position = types.Vector2[int16]{X: at.X, Y: at.Y}
+			}
+			w.send(s)
 		} else {
 			delete(w.summons, skill)
 		}

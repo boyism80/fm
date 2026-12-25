@@ -329,6 +329,9 @@ var decoders = func() []decoder {
 		newDecoder[response.CarnivalObtainedCP](nil),
 		newDecoder[response.CarnivalPartyCP](nil),
 		newDecoder[response.CarnivalSummon](nil),
+		newDecoder[response.CarnivalSummonFailed](nil),
+		newDecoder[response.InventoryGathered](nil),
+		newDecoder[response.InventorySorted](nil),
 		newDecoder[response.CarnivalDied](nil),
 		newDecoder[response.SpawnPet](nil),
 		newDecoder[response.PetCommand](nil),
@@ -338,10 +341,14 @@ var decoders = func() []decoder {
 		newDecoder[response.ShowScrollEffect](nil),
 		newDecoder[response.UseSkillBook](nil),
 		newDecoder[response.ShowSelfRewardItemAnimation](func(body []byte) bool {
-			return len(body) >= 5 && body[0] == 0x11 && binary.LittleEndian.Uint32(body[1:5]) != 0
+			return len(body) >= 5 && body[0] == 0x0E && binary.LittleEndian.Uint32(body[1:5]) != 0
 		}),
-		newDecoder[response.ShowSelfItemMakerSuccessEffect](sub(0x11)),
-		newDecoder[response.ShowItemMakerSuccessEffect](func(body []byte) bool { return len(body) > 4 && body[4] == 0x11 }),
+		newDecoder[response.ShowSelfItemMakerEffect](sub(0x10)),
+		newDecoder[response.ShowItemMakerEffect](func(body []byte) bool { return len(body) > 4 && body[4] == 0x10 }),
+		newDecoder[response.ShowWheelOfDestiny](nil),
+		newDecoder[response.ShowThrownBomb](nil),
+		newDecoder[response.ShowCatch](nil),
+		newDecoder[response.CatchFailed](nil),
 		newDecoder[response.UpdateMount](nil),
 		newDecoder[response.UpdateSkills](nil),
 		newDecoder[response.UpdateRidding](func(body []byte) bool {

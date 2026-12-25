@@ -26,16 +26,14 @@ func (ap AttackPair) Landed() bool {
 }
 
 type AttackHeader struct {
-	FieldKey uint8
-	Targets  uint8
-	Hits     uint8
-	Skill    uint32
-	Charge   uint32
-	// Flags are the client's states a shot goes out under (UserLocal_TryShootAttack 0x7AB6F2, RangedAttackInfo.MarkStates).
-	Flags uint8
-	Unk   uint8
-	// WeaponAttack is the attack kind of the weapon the character holds, its WZ info attack (1 for a dagger to 9 for a
-	// gun), as the client sends it.
+	FieldKey     uint8
+	Targets      uint8
+	Hits         uint8
+	Skill        uint32
+	Charge       uint32
+	Flags        uint8
+	Action       uint8
+	Left         bool
 	WeaponAttack uint8
 	Display      uint8
 	LastTick     uint32
@@ -50,10 +48,11 @@ type AttackInfo struct {
 	Ranged   bool
 	Slot     uint16
 	CsStar   uint16
-	AOE      uint8
+	Near     uint8
 	Damages  []AttackPair
 	MesoOIDs []uint32
 	Position types.Vector2[int16]
+	Muzzle   types.Vector2[int16]
 }
 
 func keyDownSkill(skill uint32) bool {
@@ -74,6 +73,19 @@ func keyDownSkill(skill uint32) bool {
 	return false
 }
 
+func (header *AttackHeader) ReadAction(sr *stream.StreamReader) {
+	code := sr.ReadU8()
+	header.Action, header.Left = code&0x7F, code&0x80 != 0
+}
+
+func (header *AttackHeader) WriteAction(sw *stream.StreamWriter) {
+	code := header.Action & 0x7F
+	if header.Left {
+		code |= 0x80
+	}
+	sw.WriteU8(code)
+}
+
 func (header *AttackHeader) deserialize(sr *stream.StreamReader) {
 	header.FieldKey = sr.ReadU8()
 	tbyte := sr.ReadU8()
@@ -87,7 +99,7 @@ func (header *AttackHeader) deserialize(sr *stream.StreamReader) {
 	}
 
 	header.Flags = sr.ReadU8()
-	header.Unk = sr.ReadU8()
+	header.ReadAction(sr)
 	header.WeaponAttack = sr.ReadU8()
 	header.Display = sr.ReadU8()
 	header.LastTick = sr.ReadU32()
@@ -117,7 +129,7 @@ func (header *AttackHeader) serialize(sw *stream.StreamWriter) {
 	}
 
 	sw.WriteU8(header.Flags)
-	sw.WriteU8(header.Unk)
+	header.WriteAction(sw)
 	sw.WriteU8(header.WeaponAttack)
 	sw.WriteU8(header.Display)
 	sw.WriteU32(header.LastTick)
@@ -136,10 +148,10 @@ func (header *AttackHeader) serializeNormalDamages(sw *stream.StreamWriter, dama
 func (a *AttackInfo) Serialize(sw *stream.StreamWriter) error {
 	a.AttackHeader.serialize(sw)
 
-	if a.Slot != 0 || a.CsStar != 0 || a.AOE != 0 {
+	if a.Slot != 0 || a.CsStar != 0 || a.Near != 0 {
 		sw.WriteU16(a.Slot)
 		sw.WriteU16(a.CsStar)
-		sw.WriteU8(a.AOE)
+		sw.WriteU8(a.Near)
 	}
 
 	a.AttackHeader.serializeNormalDamages(sw, a.Damages)

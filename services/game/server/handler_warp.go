@@ -29,5 +29,5 @@ func (h *Warp) Handle(ctx *core.ClientContext, req *request.Warp) error {
 		return character.EnterPortal(ctx.ActorContext, req.PortalName)
 	}
 
-	return character.Revive(ctx.ActorContext)
+	return character.Revive(ctx.ActorContext, req.Wheel)
 }

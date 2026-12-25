@@ -1,6 +1,7 @@
 local pq = require("script/integration/lib/party_quest")
 
 local FIELD = 100000000
+local ELSEWHERE = 104040000
 local SNAIL = 100100
 local SWORD = 1302000
 local WEAPON_SLOT = -11
@@ -100,6 +101,10 @@ local function magnet_skips_missing_mob(ctx)
     end
     if pq.command(second, "/마력바꾸기 3000", "마력 설정") == false then
         return ctx:fail("히어로 마력 설정 실패")
+    end
+    -- Of two bots near a new mob either may get its control, so the hero comes only after the spawn.
+    if second:instance_move(ELSEWHERE) == false then
+        return ctx:fail("히어로 봇을 다른 맵으로 보내지 못함")
     end
     if first:instance_move(FIELD) == false then
         return ctx:fail("첫 봇 맵 이동 실패")

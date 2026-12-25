@@ -168,16 +168,17 @@ func (l *CharacterListenerImpl) OnSummonSkill(ch *game.Character, summon *game.S
 	ch.Broadcast(packet, &game.ObjectBroadcastOption{WithMe: true})
 }
 
-func (l *CharacterListenerImpl) OnSummonDamaged(ch *game.Character, summon *game.Summon, unknown uint8, damage uint32, monsterIdFrom uint32) {
+func (l *CharacterListenerImpl) OnSummonDamaged(ch *game.Character, summon *game.Summon, attack int8, damage uint32, monsterIdFrom uint32, pushedLeft bool) {
 	if summon.GetMap() == nil {
 		return
 	}
 	packet := &response.DamageSummon{
 		CharacterID:   ch.GetID(),
 		SummonOID:     summon.GetOID(),
-		Unknown:       unknown,
+		Attack:        attack,
 		Damage:        damage,
 		MonsterIDFrom: monsterIdFrom,
+		PushedLeft:    pushedLeft,
 	}
 	ch.Broadcast(packet, nil)
 }

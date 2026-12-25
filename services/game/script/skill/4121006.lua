@@ -2,36 +2,25 @@
 
 local SPIRIT_CLAW_CONSUME_COUNT = 200
 
-local function star_to_consume(me)
-    local visited = {}
-    for _, item in pairs(me:items(InventoryType.Use)) do
-        local wz = item:wz()
-        if wz and wz:consume_type() == ConsumeType.Shuriken and not visited[wz:id()] then
-            local item_id = wz:id()
-            local count = 0
-            for _, it in pairs(me:item(item_id)) do
-                count = count + it:count()
-            end
-            if count >= SPIRIT_CLAW_CONSUME_COUNT then
-                return item_id
-            end
-            visited[item_id] = true
+-- The client picks the stars and names them.
+local function has_stars(me, star)
+    local count = 0
+    for _, item in pairs(me:item(star)) do
+        if item:wz():consume_type() ~= ConsumeType.Shuriken then
+            return false
         end
+        count = count + item:count()
     end
-    return nil
+    return count >= SPIRIT_CLAW_CONSUME_COUNT
 end
 
 return {
     on_activating = function(me, skill, params)
-        return star_to_consume(me) ~= nil
+        return params.star ~= nil and has_stars(me, params.star)
     end,
 
     on_activated = function(me, skill, params)
-        local item_id = star_to_consume(me)
-        if item_id == nil then
-            return false
-        end
-        me:rmitem(item_id, SPIRIT_CLAW_CONSUME_COUNT)
+        me:rmitem(params.star, SPIRIT_CLAW_CONSUME_COUNT)
         local effect = skill:effect()
         local value = 1
         if effect ~= nil then

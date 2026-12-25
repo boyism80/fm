@@ -3,6 +3,7 @@ package response
 import (
 	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/stream"
+	"github.com/boyism80/fm/types"
 )
 
 type RangedAttack struct {
@@ -28,7 +29,7 @@ func (a *RangedAttack) Serialize(writer *stream.StreamWriter) error {
 	}
 
 	writer.WriteBoolean(false)
-	writer.WriteU8(a.Unk)
+	a.WriteAction(writer)
 	writer.WriteU8(a.Display)
 	// The mastery, which the client reads for a melee or energy attack alone (response.Attack).
 	writer.WriteU8(0)
@@ -47,11 +48,8 @@ func (a *RangedAttack) Serialize(writer *stream.StreamWriter) error {
 		}
 	}
 
-	if a.Charge > 0 {
-		writer.WriteU32(a.Charge)
-	} else {
-		writer.WriteU32(0)
-	}
+	writer.Write16(a.Muzzle.X)
+	writer.Write16(a.Muzzle.Y)
 	return nil
 }
 
@@ -66,7 +64,7 @@ func (a *RangedAttack) Deserialize(reader *stream.StreamReader) {
 	}
 
 	reader.ReadBool()
-	a.Unk = reader.ReadU8()
+	a.ReadAction(reader)
 	a.Display = reader.ReadU8()
 	reader.ReadU8()
 	a.CashBullet = reader.ReadU32()
@@ -81,6 +79,6 @@ func (a *RangedAttack) Deserialize(reader *stream.StreamReader) {
 	}
 
 	if reader.Remaining() >= 4 {
-		a.Charge = reader.ReadU32()
+		a.Muzzle = types.Vector2[int16]{X: reader.Read16(), Y: reader.Read16()}
 	}
 }

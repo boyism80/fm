@@ -76,6 +76,7 @@ type Character struct {
 	fieldTeam        constant.CarnivalTeam
 	fieldKey         uint8
 	nextConsumeAt    time.Time
+	nextCatchAt      time.Time
 	lastHeal         lastHeal
 	buffs            *Buffs
 	cheat            *CheatTracker
@@ -352,7 +353,7 @@ func (ch *Character) deathPenalty() {
 	if m == nil || m.wz == nil || m.wz.KeepsExpOnDeath || ch.class.Advancement() == 0 || ch.gameWorld == nil {
 		return
 	}
-	if charm := ch.inventory.safetyCharm(); charm != nil && ch.inventory.RemoveByItemIDCount(charm.GetModel().GetID(), 1) {
+	if charm := ch.inventory.cashItem(constant.ItemTraitSafetyCharm); charm != nil && ch.inventory.RemoveByItemIDCount(charm.GetModel().GetID(), 1) {
 		ch.listener.OnSafetyCharmUsed(ch, uint8(min(ch.inventory.GetCountByItemID(charm.GetModel().GetID()), 0xFF)))
 	} else if needed := ch.gameWorld.GetResources().GetExpNeededForLevel(ch.level); needed > 0 {
 		rate := 0.01
@@ -654,7 +655,7 @@ func (ch *Character) EnterPortal(ctx actor.Context, portalName string) error {
 	return ch.Warp(ctx, targetMap, targetPortal.wz.ID)
 }
 
-func (ch *Character) Revive(ctx actor.Context) error {
+func (ch *Character) Revive(ctx actor.Context, byWheel bool) error {
 	m := ch.GetMap()
 	if m == nil || m.wz == nil {
 		return fmt.Errorf("not on a map")
@@ -664,13 +665,23 @@ func (ch *Character) Revive(ctx actor.Context) error {
 		return nil
 	}
 
+	if wheel := ch.wheel(); byWheel && wheel != nil && ch.inventory.RemoveByItemIDCount(wheel.GetModel().GetID(), 1) {
+		left := ch.inventory.GetCountByItemID(wheel.GetModel().GetID())
+		ch.listener.OnMessage(ch, constant.MsgLightBlueText, fmt.Sprintf("운명의 수레바퀴를 1개 소비하여 현재 맵에서 부활하였습니다. (%d개 남음)", left))
+		return ch.reviveOn(ctx, m, ch.GetMaxHp()*40/100)
+	}
+
 	targetMap := ch.gameWorld.Systems().Get[*MapSystem]().Find(m.StateMachine(), uint32(m.wz.ReturnMapId))
 	if targetMap == nil {
 		ch.listener.OnUpdateStats(ch, nil, true)
 		return fmt.Errorf("return map %d not found", m.wz.ReturnMapId)
 	}
 
-	ch.SetHp(50, false)
+	return ch.reviveOn(ctx, targetMap, 50)
+}
+
+func (ch *Character) reviveOn(ctx actor.Context, targetMap *Map, hp uint32) error {
+	ch.SetHp(hp, false)
 	ch.stance = constant.StanceDefaultValue
 	ch.listener.OnUpdateStats(ch, map[constant.Stat]int32{
 		constant.StatHP: int32(ch.GetHp()),
@@ -679,6 +690,20 @@ func (ch *Character) Revive(ctx actor.Context) error {
 		ch.stateMachine.CallHook("on_player_revive", ch)
 	}
 	return ch.Warp(ctx, targetMap, 0)
+}
+
+func (ch *Character) wheel() Item {
+	m := ch.GetMap()
+	if m == nil || m.wz == nil || m.wz.WheelBlocked {
+		return nil
+	}
+	return ch.inventory.cashItem(constant.ItemTraitWheelOfDestiny)
+}
+
+func (ch *Character) ShowWheel(tombstone types.Point[int32]) {
+	if wheel := ch.wheel(); wheel != nil && ch.GetHp() == 0 {
+		ch.listener.OnShowWheel(ch, wheel.GetModel().GetID(), tombstone)
+	}
 }
 
 func (ch *Character) Relocate(spawnPoint uint8) error {
@@ -756,6 +781,14 @@ func (ch *Character) EnterInnerPortal(portalName string, to types.Vector2[int16]
 	}
 	ch.moveTo(m, to)
 	return nil
+}
+
+func (ch *Character) reported(x, y int) types.Point[int16] {
+	const reach = 500
+	if max(x-int(ch.position.X), int(ch.position.X)-x, y-int(ch.position.Y), int(ch.position.Y)-y) > reach {
+		return ch.position
+	}
+	return types.Point[int16]{X: int16(x), Y: int16(y)}
 }
 
 func (ch *Character) moveTo(m *Map, pos types.Vector2[int16]) types.Vector2[int16] {

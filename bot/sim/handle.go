@@ -79,8 +79,8 @@ func (w *World) moveMob(p *request.MoveMob) {
 	}
 	m.pos, m.stance, m.foothold = bot.MoveEnd(m.pos, m.stance, m.foothold, p.Movements)
 	var chosen *mobSkill
-	if constant.MobSkillCastActionInRange(p.Action) {
-		w.here.castSkill(m, uint32(p.SkillId), p.SkillLevel, time.Duration(int(p.SkillDelay)*100+450)*time.Millisecond)
+	if constant.MobSkillCastActionInRange(p.Action()) {
+		w.here.castSkill(m, uint32(p.SkillId), p.SkillLevel, time.Duration(p.SkillDelay)*time.Millisecond)
 	} else if p.ActiveSkill {
 		chosen = w.here.chooseSkill(m)
 	}
@@ -230,6 +230,7 @@ func (w *World) damaged(p *request.Damaged) {
 	}
 	hp, mp = max(hp, 0), max(mp, 0)
 	w.stats(map[constant.Stat]int32{constant.StatHP: hp, constant.StatMP: mp}, false)
+	w.wear(int(p.Damage))
 	if hp == 0 {
 		w.died = true
 	}
@@ -316,9 +317,13 @@ func (w *World) cast(p *request.ActiveSkill) {
 		return
 	}
 	w.ambushAt(p.SkillID, data)
+	if p.SkillID == uint32(constant.SkillBattleship) && data != nil {
+		w.board(data)
+		return
+	}
 	called, summons := w.rec.summons[p.SkillID]
 	if summons && data != nil {
-		w.call(called, data.Time)
+		w.call(called, p.Spot, data.Time)
 	}
 	buff, ok := w.buffOf(p.SkillID)
 	if !ok {
@@ -376,6 +381,10 @@ func (w *World) buffOf(skill uint32) (castBuff, bool) {
 }
 
 func (w *World) cancel(skill uint32) {
+	if skill == uint32(constant.SkillBattleship) {
+		w.alight()
+		return
+	}
 	buff, ok := w.buffOf(skill)
 	if !ok {
 		return
@@ -583,16 +592,17 @@ func (w *World) use(skill uint32, data *wz.SkillLevelData) bool {
 	}
 	w.pay(data)
 	if data.Cooldown > 0 && skill != uint32(constant.SkillBattleship) {
-		w.cooled[skill] = w.now.Add(data.Cooldown)
-		w.send(&response.SkillCooldown{SkillID: skill, RemainingSec: uint32(data.Cooldown.Seconds())})
-		w.At(w.cooled[skill], func() { w.send(&response.SkillCooldown{SkillID: skill}) })
+		w.cool(skill, data)
 	}
 	return true
 }
 
-// pay takes what a skill at data costs: its MP, which Element Amplification raises by its x% for a spell, Infinity
-// waives and Concentrate cuts by its share of the base, and its HP, leaving 1 at least (services/game
-// script/skill/hook.lua skill_cost, pay_skill_cost).
+func (w *World) cool(skill uint32, data *wz.SkillLevelData) {
+	w.cooled[skill] = w.now.Add(data.Cooldown)
+	w.send(&response.SkillCooldown{SkillID: skill, RemainingSec: uint16(data.Cooldown.Seconds())})
+	w.At(w.cooled[skill], func() { w.send(&response.SkillCooldown{SkillID: skill}) })
+}
+
 func (w *World) pay(data *wz.SkillLevelData) {
 	if data == nil {
 		return

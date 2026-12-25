@@ -134,7 +134,7 @@ func (ch *Character) luaEffectFuncs() map[string]lua.LGFunction {
 		},
 		"show_hp_healed_effect": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
-			amount := int32(L.CheckInt(2))
+			amount := uint8(min(max(L.CheckInt(2), 0), 255))
 			ch.listener.OnShowSelfHPHealedEffect(ch, amount)
 			return 0
 		},
@@ -150,32 +150,9 @@ func (ch *Character) luaEffectFuncs() map[string]lua.LGFunction {
 			ch.listener.OnShowSelfRewardItemAnimation(ch, itemID, effectText)
 			return 0
 		},
-		"show_item_maker_success_effect": func(L *lua.LState) int {
+		"show_item_maker_effect": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
-			ch.listener.OnShowSelfItemMakerSuccessEffect(ch)
-			return 0
-		},
-		"show_crafting_effect": func(L *lua.LState) int {
-			ch := luax.Check[Character](L, 1)
-			effectText := L.CheckString(2)
-			timeValue := int32(L.CheckInt(3))
-			modeValue := int32(L.CheckInt(4))
-			ch.listener.OnShowSelfCraftingEffect(ch, effectText, timeValue, modeValue)
-			return 0
-		},
-		"show_dice_effect": func(L *lua.LState) int {
-			ch := luax.Check[Character](L, 1)
-			effectID := int32(L.CheckInt(2))
-			skillEntry := luax.Check[SkillEntry](L, 3)
-			if skillEntry.wz == nil {
-				L.ArgError(3, "SkillEntry with Wz expected")
-				return 0
-			}
-			skillLevelInt := skillEntry.Level()
-			if skillLevelInt < 0 {
-				skillLevelInt = 0
-			}
-			ch.listener.OnShowSelfDiceEffect(ch, effectID, skillEntry.wz.ID, uint8(skillLevelInt))
+			ch.listener.OnShowSelfItemMakerEffect(ch)
 			return 0
 		},
 

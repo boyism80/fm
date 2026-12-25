@@ -13,11 +13,14 @@ import (
 
 type CarnivalSummonResult int
 
+// The client says why by these numbers (CarnivalField_OnCarnivalSummon 0x5184D0).
 const (
-	CarnivalSummonSuccess CarnivalSummonResult = 0
-	CarnivalSummonLackCP  CarnivalSummonResult = 1
-	CarnivalSummonNoSlot  CarnivalSummonResult = 2
-	CarnivalSummonFailed  CarnivalSummonResult = 3
+	CarnivalSummonSuccess         CarnivalSummonResult = 0
+	CarnivalSummonLackCP          CarnivalSummonResult = 1
+	CarnivalSummonMobsFull        CarnivalSummonResult = 2
+	CarnivalSummonGuardiansFull   CarnivalSummonResult = 3
+	CarnivalSummonGuardianPresent CarnivalSummonResult = 4
+	CarnivalSummonFailed          CarnivalSummonResult = 5
 )
 
 const (
@@ -143,10 +146,10 @@ func (t *CarnivalTeam) SummonMob(ch *Character, field *Map, num int) CarnivalSum
 
 	gen, ok := t.freeMobGenPos(field)
 	if !ok {
-		return CarnivalSummonNoSlot
+		return CarnivalSummonMobsFull
 	}
 	if field.SummonMob(entry.ID, gen.Pos, t.teamID) != nil {
-		return CarnivalSummonNoSlot
+		return CarnivalSummonFailed
 	}
 
 	t.payCP(ch, personal, entry.SpendCP)
@@ -207,12 +210,12 @@ func (t *CarnivalTeam) SummonGuardian(ch *Character, field *Map, num uint32) Car
 		return CarnivalSummonLackCP
 	}
 	if t.isGuardianAlive(t.guardians[num]) {
-		return CarnivalSummonNoSlot
+		return CarnivalSummonGuardianPresent
 	}
 
 	gen, ok := t.freeGuardianGenPos(field)
 	if !ok {
-		return CarnivalSummonNoSlot
+		return CarnivalSummonGuardiansFull
 	}
 	reactorID := carnival.ReactorBlue
 	if t.teamID == constant.CarnivalTeamRed {
@@ -220,7 +223,7 @@ func (t *CarnivalTeam) SummonGuardian(ch *Character, field *Map, num uint32) Car
 	}
 	reactor, err := field.SpawnReactorTemplate(reactorID, gen.Pos, fmt.Sprintf("%d%d", t.teamID, num), carnivalGuardianSpawnState)
 	if err != nil {
-		return CarnivalSummonNoSlot
+		return CarnivalSummonFailed
 	}
 	if t.guardians == nil {
 		t.guardians = make(map[uint32]*Reactor)

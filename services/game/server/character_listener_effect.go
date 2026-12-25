@@ -128,7 +128,7 @@ func (l *CharacterListenerImpl) OnShowDragonBloodEffect(ch *game.Character, skil
 	}, nil)
 }
 
-func (l *CharacterListenerImpl) OnShowSelfHPHealedEffect(ch *game.Character, amount int32) {
+func (l *CharacterListenerImpl) OnShowSelfHPHealedEffect(ch *game.Character, amount uint8) {
 	if ch.GetMap() == nil {
 		return
 	}
@@ -139,7 +139,7 @@ func (l *CharacterListenerImpl) OnShowSelfHPHealedEffect(ch *game.Character, amo
 	l.OnShowHPHealedEffect(ch, amount)
 }
 
-func (l *CharacterListenerImpl) OnShowHPHealedEffect(ch *game.Character, amount int32) {
+func (l *CharacterListenerImpl) OnShowHPHealedEffect(ch *game.Character, amount uint8) {
 	if ch.GetMap() == nil {
 		return
 	}
@@ -174,79 +174,43 @@ func (l *CharacterListenerImpl) OnShowRewardItemAnimation(ch *game.Character, it
 	}, nil)
 }
 
-func (l *CharacterListenerImpl) OnShowSelfItemMakerSuccessEffect(ch *game.Character) {
+func (l *CharacterListenerImpl) OnShowSelfItemMakerEffect(ch *game.Character) {
 	if ch.GetMap() == nil {
 		return
 	}
 
-	ch.Send(&response.ShowSelfItemMakerSuccessEffect{}, types.SEND_POLICY_ENCRYPT)
-	l.OnShowItemMakerSuccessEffect(ch)
+	ch.Send(&response.ShowSelfItemMakerEffect{}, types.SEND_POLICY_ENCRYPT)
+	l.OnShowItemMakerEffect(ch)
 }
 
-func (l *CharacterListenerImpl) OnShowItemMakerSuccessEffect(ch *game.Character) {
+func (l *CharacterListenerImpl) OnShowItemMakerEffect(ch *game.Character) {
 	if ch.GetMap() == nil {
 		return
 	}
 
-	ch.Broadcast(&response.ShowItemMakerSuccessEffect{
+	ch.Broadcast(&response.ShowItemMakerEffect{
 		CharacterID: ch.GetID(),
 	}, nil)
-}
-
-func (l *CharacterListenerImpl) OnShowSelfCraftingEffect(ch *game.Character, effect string, time int32, mode int32) {
-	if ch.GetMap() == nil {
-		return
-	}
-
-	ch.Send(&response.ShowSelfCraftingEffect{
-		Effect: effect,
-		Time:   time,
-		Mode:   mode,
-	}, types.SEND_POLICY_ENCRYPT)
-	l.OnShowCraftingEffect(ch, effect, time, mode)
-}
-
-func (l *CharacterListenerImpl) OnShowCraftingEffect(ch *game.Character, effect string, time int32, mode int32) {
-	if ch.GetMap() == nil {
-		return
-	}
-
-	ch.Broadcast(&response.ShowCraftingEffect{
-		CharacterID: ch.GetID(),
-		Effect:      effect,
-		Time:        time,
-		Mode:        mode,
-	}, nil)
-}
-
-func (l *CharacterListenerImpl) OnShowSelfDiceEffect(ch *game.Character, effectID int32, skillID uint32, skillLevel uint8) {
-	if ch.GetMap() == nil {
-		return
-	}
-
-	ch.Send(&response.ShowSelfDiceEffect{
-		EffectID:   effectID,
-		SkillID:    skillID,
-		SkillLevel: skillLevel,
-	}, types.SEND_POLICY_ENCRYPT)
-	l.OnShowDiceEffect(ch, effectID, skillID, skillLevel)
 }
 
 func (l *CharacterListenerImpl) OnSafetyCharmUsed(ch *game.Character, left uint8) {
 	ch.Send(&response.ShowSelfSafetyCharmEffect{Left: left}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (l *CharacterListenerImpl) OnShowDiceEffect(ch *game.Character, effectID int32, skillID uint32, skillLevel uint8) {
-	if ch.GetMap() == nil {
-		return
-	}
+func (l *CharacterListenerImpl) OnShowWheel(ch *game.Character, itemID uint32, at types.Point[int32]) {
+	ch.Broadcast(&response.ShowWheelOfDestiny{CharacterID: ch.GetID(), ItemID: itemID, Position: at}, nil)
+}
 
-	ch.Broadcast(&response.ShowDiceEffect{
-		CharacterID: ch.GetID(),
-		EffectID:    effectID,
-		SkillID:     skillID,
-		SkillLevel:  skillLevel,
-	}, nil)
+func (l *CharacterListenerImpl) OnThrowBomb(ch *game.Character, skillID uint32, from types.Point[int32], held uint32) {
+	ch.Broadcast(&response.ShowThrownBomb{CharacterID: ch.GetID(), Position: from, Held: held, SkillID: skillID}, nil)
+}
+
+func (l *CharacterListenerImpl) OnCatch(ch *game.Character, mob *game.Mob, itemID uint32, success bool) {
+	ch.Broadcast(&response.ShowCatch{MobOID: mob.GetOID(), ItemID: itemID, Success: success}, &game.ObjectBroadcastOption{WithMe: true})
+}
+
+func (l *CharacterListenerImpl) OnCatchFailed(ch *game.Character, itemID uint32, reason pconst.CatchFailure) {
+	ch.Send(&response.CatchFailed{Reason: reason, ItemID: itemID}, types.SEND_POLICY_ENCRYPT)
 }
 
 func (l *CharacterListenerImpl) OnShowScrollEffect(ch *game.Character, success bool, destroyedByCurse bool, legendarySpirit bool) {

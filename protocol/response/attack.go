@@ -29,7 +29,7 @@ func (a *Attack) Serialize(writer *stream.StreamWriter) error {
 	}
 
 	writer.WriteBoolean(false)
-	writer.WriteU8(a.Unk)
+	a.WriteAction(writer)
 	writer.WriteU8(a.Display)
 	writer.WriteU8(a.Mastery)
 	writer.WriteU32(0)
@@ -68,7 +68,7 @@ func (a *Attack) Deserialize(reader *stream.StreamReader) {
 	}
 
 	reader.ReadBool()
-	a.Unk = reader.ReadU8()
+	a.ReadAction(reader)
 	a.Display = reader.ReadU8()
 	a.Mastery = reader.ReadU8()
 	reader.ReadU32()

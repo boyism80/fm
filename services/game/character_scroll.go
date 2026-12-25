@@ -12,7 +12,7 @@ import (
 
 var ErrCannotScroll = errors.New("cannot scroll equipment")
 
-func (ch *Character) Scroll(actx actor.Context, scrollSlot int16, targetSlot int16) error {
+func (ch *Character) Scroll(actx actor.Context, scrollSlot int16, targetSlot int16, legendarySpirit bool) error {
 	if scrollSlot <= 0 {
 		return ErrCannotScroll
 	}
@@ -109,7 +109,7 @@ func (ch *Character) Scroll(actx actor.Context, scrollSlot int16, targetSlot int
 	}
 
 	ch.listener.OnScrolledItem(ch, scrollItem.GetInventoryType(), scrollSlot, scrollItem.GetCount(), targetSlot, destroyed, false, target)
-	ch.listener.OnShowScrollEffect(ch, success, destroyed, targetSlot >= 0)
+	ch.listener.OnShowScrollEffect(ch, success, destroyed, legendarySpirit)
 	ch.listener.OnUpdateStats(ch, nil, true)
 	return nil
 }

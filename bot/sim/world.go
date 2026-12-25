@@ -42,24 +42,18 @@ type World struct {
 	shop      *wz.Shop
 	casts     map[uint32]int
 	castAt    map[uint32]time.Time
-	// cooled is when the cooldown of each skill the bot used ends.
-	cooled  map[uint32]time.Time
-	debuffs map[constant.DebuffFlag]struct{}
-	// summons are the summons out by skill, and summoned how many the character called.
-	summons  map[uint32]*response.SpawnSummon
-	summoned uint32
-	died     bool
-	// pet is the pet the character has out as the server shows it, and petAt where its moves left it.
-	pet   *dto.ActivePet
-	petAt types.Vector2[int16]
-	// serials is the last serial the world gave a cash item.
-	serials uint64
-	// haul is what the hunt brought so far: Looted is the meso the character picked up and its items at the price a shop
-	// pays for them, UsedUp what it used of its supplies at the price it last paid a shop for each (paid), and both leave out its shop trades. A potion no shop sells costs what the
-	// shops ask for the HP and MP it filled (points).
-	haul   Haul
-	paid   map[uint32]int
-	points wz.PointPrices
+	ship      ship
+	cooled    map[uint32]time.Time
+	debuffs   map[constant.DebuffFlag]struct{}
+	summons   map[uint32]*response.SpawnSummon
+	summoned  uint32
+	died      bool
+	pet       *dto.ActivePet
+	petAt     types.Vector2[int16]
+	serials   uint64
+	haul      Haul
+	paid      map[uint32]int
+	points    wz.PointPrices
 
 	unanswered map[string]int
 	uncast     map[uint32]int

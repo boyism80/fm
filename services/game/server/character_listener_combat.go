@@ -32,7 +32,7 @@ func (l *CharacterListenerImpl) OnShowMobHp(ch *game.Character, mob *game.Mob, p
 	}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (l *CharacterListenerImpl) OnMobMoved(ch *game.Character, mob *game.Mob, isAggroed bool, centerSplit int8, skill1 uint8, skill2 uint8, skill3 uint8, skill4 uint8, startPoint types.Vector2[int16], movements []dto.MoveFragment) {
+func (l *CharacterListenerImpl) OnMobMoved(ch *game.Character, mob *game.Mob, isAggroed bool, centerSplit int8, skillID uint8, skillLevel uint8, skillDelay uint16, startPoint types.Vector2[int16], movements []dto.MoveFragment) {
 	mapInstance := mob.GetMap()
 	if mapInstance == nil {
 		return
@@ -41,10 +41,9 @@ func (l *CharacterListenerImpl) OnMobMoved(ch *game.Character, mob *game.Mob, is
 	movePacket := &response.MoveMob{
 		IsAggroed:   isAggroed,
 		CenterSplit: centerSplit,
-		Skill1:      skill1,
-		Skill2:      skill2,
-		Skill3:      skill3,
-		Skill4:      skill4,
+		SkillID:     skillID,
+		SkillLevel:  skillLevel,
+		SkillDelay:  skillDelay,
 		OID:         mob.GetOID(),
 		StartPoint:  startPoint,
 		Movements:   movements,
@@ -169,6 +168,6 @@ func (l *CharacterListenerImpl) OnUpdateSkill(ch *game.Character, skillID uint32
 func (l *CharacterListenerImpl) OnSkillCooldown(ch *game.Character, skillID uint32, remainingSec uint16) {
 	ch.Send(&response.SkillCooldown{
 		SkillID:      skillID,
-		RemainingSec: uint32(remainingSec),
+		RemainingSec: remainingSec,
 	}, types.SEND_POLICY_ENCRYPT)
 }

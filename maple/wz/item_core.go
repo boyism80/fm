@@ -84,6 +84,8 @@ func (model *ItemCore) classify() {
 		model.Traits |= constant.ItemTraitSafetyCharm
 	case 514:
 		model.Traits |= constant.ItemTraitPersonalShopPermit
+	case 551:
+		model.Traits |= constant.ItemTraitWheelOfDestiny
 	case 504:
 		model.Traits |= constant.ItemTraitCashTeleportStone
 		if model.ID/1000 != 5040 {

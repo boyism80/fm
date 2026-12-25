@@ -102,13 +102,28 @@ func (p *CarnivalSummon) Deserialize(reader *stream.StreamReader) {
 	p.Name = reader.ReadStr16()
 }
 
+type CarnivalSummonFailed struct {
+	Reason uint8
+}
+
+func (p *CarnivalSummonFailed) Opcode() uint16 { return 0xDF }
+
+func (p *CarnivalSummonFailed) Serialize(writer *stream.StreamWriter) error {
+	writer.WriteU8(p.Reason)
+	return nil
+}
+
+func (p *CarnivalSummonFailed) Deserialize(reader *stream.StreamReader) {
+	p.Reason = reader.ReadU8()
+}
+
 type CarnivalDied struct {
 	Team   constant.CarnivalTeam
 	Name   string
 	LostCP uint8
 }
 
-func (p *CarnivalDied) Opcode() uint16 { return 0xDF }
+func (p *CarnivalDied) Opcode() uint16 { return 0xE0 }
 
 func (p *CarnivalDied) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU8(uint8(p.Team))

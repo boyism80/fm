@@ -17,7 +17,7 @@ const (
 	ItemLonginusSpear uint32 = 4001025
 )
 
-type ItemTrait uint32
+type ItemTrait uint64
 
 const (
 	ItemTraitRechargeable ItemTrait = 1 << iota
@@ -52,6 +52,7 @@ const (
 	ItemTraitPlatinumKarma
 	ItemTraitSafetyCharm
 	ItemTraitPickUpBlock
+	ItemTraitWheelOfDestiny
 )
 
 const ChaosScrollRange = 5

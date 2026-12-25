@@ -5,19 +5,19 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-type EndSortInventory struct {
+type InventoryGathered struct {
 	InventoryType constant.InventoryType
 }
 
-func (p *EndSortInventory) Serialize(writer *stream.StreamWriter) error {
+func (p *InventoryGathered) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU8(1)
 	writer.WriteU8(uint8(p.InventoryType))
 	return nil
 }
 
-func (p *EndSortInventory) Deserialize(reader *stream.StreamReader) {
+func (p *InventoryGathered) Deserialize(reader *stream.StreamReader) {
 }
 
-func (p *EndSortInventory) Opcode() uint16 {
+func (p *InventoryGathered) Opcode() uint16 {
 	return 0x29
 }

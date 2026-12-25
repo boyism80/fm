@@ -7,6 +7,7 @@ import (
 
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/protocol/dto"
+	"github.com/boyism80/fm/types"
 )
 
 type Summons struct {
@@ -21,26 +22,15 @@ func NewSummons(owner *Character) *Summons {
 	}
 }
 
-// stationarySummonOffset is how far ahead of its owner a stationary summon stands.
-const stationarySummonOffset = 180
-
-func (sc *Summons) Spawn(skillID constant.SkillID, skillLevel uint8, movementType constant.SummonMovementType, summonType constant.SummonType, duration time.Duration) *Summon {
+// Spawn puts out the summon on the floor below at. The client draws a stationary summon where the server puts it and
+// lets it fall no further (VecCtrlSummon_Step 0x806A1A).
+func (sc *Summons) Spawn(skillID constant.SkillID, skillLevel uint8, movementType constant.SummonMovementType, summonType constant.SummonType, at types.Point[int16], duration time.Duration) *Summon {
 	m := sc.owner.GetMap()
 	if m == nil {
 		return nil
 	}
-	// A stationary summon stands ahead of its owner and every summon on the foothold below, as the original's
-	// spawnSummonAt placed them.
-	position := sc.owner.position
-	if movementType == constant.SummonMoveStationary {
-		if sc.owner.stance%2 != 0 {
-			position.X -= stationarySummonOffset
-		} else {
-			position.X += stationarySummonOffset
-		}
-	}
-	if below := m.PointBelow(position); below != nil {
-		position = *below
+	if below := m.PointBelow(at); below != nil {
+		at = *below
 	}
 	if current := sc.Get(skillID); current != nil {
 		sc.Remove(current, true)
@@ -49,7 +39,7 @@ func (sc *Summons) Spawn(skillID constant.SkillID, skillLevel uint8, movementTyp
 	s := &Summon{
 		lifeCore: LifeCore{
 			objectCore: ObjectCore{
-				position:  position,
+				position:  at,
 				gameWorld: m.gameWorld,
 				onMap:     nil,
 			},

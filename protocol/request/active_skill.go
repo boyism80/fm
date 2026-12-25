@@ -3,7 +3,9 @@ package request
 import (
 	"fmt"
 
+	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/stream"
+	"github.com/boyism80/fm/types"
 )
 
 type MagnetMobEntry struct {
@@ -16,23 +18,26 @@ type MagnetMobData struct {
 	Direction byte
 }
 
+type SummonSpot struct {
+	Position   types.Vector2[int16]
+	FacingLeft bool
+}
+
 type ActiveSkill struct {
-	OldX          int16
-	OldY          int16
+	Tick          uint32
 	SkillID       uint32
 	SkillLevel    uint8
 	MagnetMobData *MagnetMobData
-	// Mobs are the mobs a skill the client casts on the mobs in its box names, and Delay the time of the action the
-	// caster plays (Skill_SendGenericPacket 0x7BFD9D); nil for any other skill.
-	Mobs  []uint32
-	Delay uint16
+	Spot          *SummonSpot
+	StarID        uint32
+	Mobs          []uint32
+	Delay         uint16
 }
 
 func (*ActiveSkill) Opcode() byte { return 0x4A }
 
 func (s *ActiveSkill) Serialize(writer *stream.StreamWriter) error {
-	writer.Write16(s.OldX)
-	writer.Write16(s.OldY)
+	writer.WriteU32(s.Tick)
 	writer.WriteU32(s.SkillID)
 	writer.WriteU8(s.SkillLevel)
 	if s.MagnetMobData != nil {
@@ -42,6 +47,14 @@ func (s *ActiveSkill) Serialize(writer *stream.StreamWriter) error {
 			writer.WriteBoolean(entry.Success)
 		}
 		writer.WriteU8(s.MagnetMobData.Direction)
+	}
+	if s.Spot != nil {
+		writer.Write16(s.Spot.Position.X)
+		writer.Write16(s.Spot.Position.Y)
+		writer.WriteBoolean(s.Spot.FacingLeft)
+	}
+	if s.StarID != 0 {
+		writer.WriteU32(s.StarID)
 	}
 	if s.Mobs != nil {
 		writer.WriteU8(uint8(len(s.Mobs)))
@@ -54,8 +67,7 @@ func (s *ActiveSkill) Serialize(writer *stream.StreamWriter) error {
 }
 
 func (s *ActiveSkill) Deserialize(reader *stream.StreamReader) {
-	s.OldX = reader.Read16()
-	s.OldY = reader.Read16()
+	s.Tick = reader.ReadU32()
 	s.SkillID = reader.ReadU32()
 	s.SkillLevel = reader.ReadU8()
 
@@ -76,5 +88,13 @@ func (s *ActiveSkill) Deserialize(reader *stream.StreamReader) {
 			s.MagnetMobData.Mobs = append(s.MagnetMobData.Mobs, entry)
 		}
 		s.MagnetMobData.Direction = reader.ReadU8()
+	case uint32(constant.SkillPuppet), uint32(constant.SkillPuppet3211002), uint32(constant.SkillPuppetCygnus),
+		uint32(constant.SkillOctopus), uint32(constant.SkillWrathOfTheOctopus):
+		s.Spot = &SummonSpot{}
+		s.Spot.Position.X = reader.Read16()
+		s.Spot.Position.Y = reader.Read16()
+		s.Spot.FacingLeft = reader.ReadBool()
+	case uint32(constant.SkillSpiritClaw):
+		s.StarID = reader.ReadU32()
 	}
 }

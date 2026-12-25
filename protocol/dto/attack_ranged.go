@@ -8,38 +8,48 @@ import (
 
 type RangedAttackInfo struct {
 	AttackHeader
-	Slot   uint16
-	CsStar uint16
-	AOE    uint8
-	// SpiritItem is the star Shadow Stars throws, which the client names when the shot throws one (spiritItem).
+	Slot       uint16
+	CsStar     uint16
+	Near       uint8
 	SpiritItem uint32
 	Damages    []AttackPair
 	Position   types.Vector2[int16]
+	Muzzle     types.Vector2[int16]
+	SparkTick  uint32
 }
 
 func (a *RangedAttackInfo) Deserialize(sr *stream.StreamReader) {
 	a.AttackHeader.deserialize(sr)
 	a.Slot = sr.ReadU16()
 	a.CsStar = sr.ReadU16()
-	a.AOE = sr.ReadU8()
+	a.Near = sr.ReadU8()
 	if a.spiritItem() {
 		a.SpiritItem = sr.ReadU32()
 	}
 	a.Damages = a.AttackHeader.parseNormalDamages(sr, 14)
 	a.Position = types.Vector2[int16]{X: sr.Read16(), Y: sr.Read16()}
+	a.Muzzle = types.Vector2[int16]{X: sr.Read16(), Y: sr.Read16()}
+	if constant.SkillID(a.Skill) == constant.SkillSpark {
+		a.SparkTick = sr.ReadU32()
+	}
 }
 
 func (a *RangedAttackInfo) Serialize(sw *stream.StreamWriter) error {
 	a.AttackHeader.serialize(sw)
 	sw.WriteU16(a.Slot)
 	sw.WriteU16(a.CsStar)
-	sw.WriteU8(a.AOE)
+	sw.WriteU8(a.Near)
 	if a.spiritItem() {
 		sw.WriteU32(a.SpiritItem)
 	}
 	a.AttackHeader.serializeNormalDamages(sw, a.Damages)
 	sw.Write16(a.Position.X)
 	sw.Write16(a.Position.Y)
+	sw.Write16(a.Muzzle.X)
+	sw.Write16(a.Muzzle.Y)
+	if constant.SkillID(a.Skill) == constant.SkillSpark {
+		sw.WriteU32(a.SparkTick)
+	}
 	return nil
 }
 
@@ -79,8 +89,9 @@ func (a RangedAttackInfo) ToAttackInfo() AttackInfo {
 		Ranged:       true,
 		Slot:         a.Slot,
 		CsStar:       a.CsStar,
-		AOE:          a.AOE,
+		Near:         a.Near,
 		Damages:      a.Damages,
 		Position:     a.Position,
+		Muzzle:       a.Muzzle,
 	}
 }

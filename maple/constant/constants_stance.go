@@ -36,6 +36,16 @@ const (
 	StanceSitValue      = 21
 )
 
+// A pet's stance numbers its own actions past the jump (0x5F7B5D): it swims with move action 6 and hangs, on a rope or a
+// ladder, with 15.
+
+const (
+	StancePetSwimRight = 12
+	StancePetSwimLeft  = 13
+	StancePetHangRight = 30
+	StancePetHangLeft  = 31
+)
+
 func AllStanceConstants() map[string]uint8 {
 	return map[string]uint8{
 		"Default":       StanceDefaultValue,

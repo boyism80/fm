@@ -7,10 +7,6 @@ return {
         util.mark_archer_puppet(me, skill, params)
     end,
 
-    on_buff = function(me, skill)
-        util.apply_archer_puppet_buff(me, skill)
-    end,
-
     on_unbuff = function(me, skill)
         util.apply_archer_puppet_unbuff(me, skill)
     end

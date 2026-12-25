@@ -135,7 +135,7 @@ func (inv *Inventory) makeItem(itemID uint32, catalyst bool, enhancers []uint32)
 		return
 	}
 	inv.addItemUnchecked(made, true)
-	inv.owner.listener.OnShowSelfItemMakerSuccessEffect(inv.owner)
+	inv.owner.listener.OnShowSelfItemMakerEffect(inv.owner)
 }
 
 func (inv *Inventory) makeCrystal(itemID uint32) {
@@ -154,7 +154,7 @@ func (inv *Inventory) makeCrystal(itemID uint32) {
 	if inv.owner.Exchange(spec) != ExchangeOK {
 		return
 	}
-	inv.owner.listener.OnShowSelfItemMakerSuccessEffect(inv.owner)
+	inv.owner.listener.OnShowSelfItemMakerEffect(inv.owner)
 }
 
 func (inv *Inventory) disassemble(slot int16, itemID uint32) {
@@ -209,7 +209,7 @@ func (inv *Inventory) disassemble(slot int16, itemID uint32) {
 	}
 	inv.owner.payExchangeCost(spec.Cost)
 	inv.owner.grantExchangeReward(spec.Reward)
-	inv.owner.listener.OnShowSelfItemMakerSuccessEffect(inv.owner)
+	inv.owner.listener.OnShowSelfItemMakerEffect(inv.owner)
 }
 
 func (inv *Inventory) makerCrystalID(level int) uint32 {

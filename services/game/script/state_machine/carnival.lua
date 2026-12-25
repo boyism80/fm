@@ -216,14 +216,8 @@ return {
 
         if result == CARNIVAL_SUMMON_RESULT.SUCCESS then
             player:carnival_summon(tab, num)
-        elseif result == CARNIVAL_SUMMON_RESULT.LACK_CP then
-            player:message("CP가 부족합니다.", Msg.PinkText)
-        elseif result == CARNIVAL_SUMMON_RESULT.NO_SLOT and tab == CARNIVAL_TAB.GUARDIAN then
-            player:message("지금은 더 이상 수호물을 불러낼 수 없습니다.", Msg.PinkText)
-        elseif result == CARNIVAL_SUMMON_RESULT.NO_SLOT then
-            player:message("더 이상 소환수를 불러낼 수 없습니다.", Msg.PinkText)
         else
-            player:message("오류가 발생했습니다.", Msg.PinkText)
+            player:carnival_summon_failed(result)
         end
     end,
 

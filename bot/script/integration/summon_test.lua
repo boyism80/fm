@@ -7,6 +7,7 @@ local OUTLAW = 521
 local DARK_KNIGHT = 132
 local OCTOPUS = 5211001
 local GAVIOTA = 5211002
+local OCTOPUS_AHEAD = 45
 local BEHOLDER = 1321007
 local BEHOLDER_HEALING = 1320008
 local HEAL = 40
@@ -50,7 +51,13 @@ local function summon(ctx, bot, skill_id)
     if pq.command(bot, "/쿨타임초기화", "쿨타임 초기화 완료") == false then
         return ctx:fail(bot:name() .. " 쿨타임 초기화 실패")
     end
-    local p = bot:request(resp.spawn_summon, req.active_skill { skill_id = skill_id, skill_level = 1 }, function(p)
+    local x, y = bot:position()
+    local cast = req.active_skill {
+        skill_id = skill_id,
+        skill_level = 1,
+        spot = { position = { x = x + OCTOPUS_AHEAD, y = y - 1 } },
+    }
+    local p = bot:request(resp.spawn_summon, cast, function(p)
         return p.owner_id == bot:id() and p.skill_id == skill_id
     end, 5000)
     if p == false then
@@ -77,9 +84,9 @@ local function map_change(ctx)
     if octopus == false or summon(ctx, knight, BEHOLDER) == false then
         return false
     end
-    -- A stationary summon stands 180 ahead of its owner.
-    if check(ctx, math.abs(octopus.position.x - x) == 180,
-            string.format("문어가 주인 앞 180에 나오지 않음: 주인 %d 문어 %d", x, octopus.position.x)) == false then
+    -- A stationary summon stands where the client placed it.
+    if check(ctx, octopus.position.x - x == OCTOPUS_AHEAD,
+            string.format("문어가 클라이언트가 정한 자리에 나오지 않음: 주인 %d 문어 %d", x, octopus.position.x)) == false then
         return false
     end
 

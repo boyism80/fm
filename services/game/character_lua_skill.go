@@ -399,7 +399,11 @@ func (ch *Character) luaSkillFuncs() map[string]lua.LGFunction {
 			summonType := constant.SummonType(L.CheckInt(6))
 
 			duration := time.Duration(durationMs) * time.Millisecond
-			s := ch.summons.Spawn(constant.SkillID(skillID), skillLevel, movType, summonType, duration)
+			at := ch.position
+			if spot := L.OptTable(7, nil); spot != nil {
+				at = ch.reported(int(lua.LVAsNumber(spot.RawGetString("x"))), int(lua.LVAsNumber(spot.RawGetString("y"))))
+			}
+			s := ch.summons.Spawn(constant.SkillID(skillID), skillLevel, movType, summonType, at, duration)
 			if s == nil {
 				L.Push(lua.LNil)
 				return 1
@@ -415,13 +419,8 @@ func (ch *Character) luaSkillFuncs() map[string]lua.LGFunction {
 				L.Push(lua.LNil)
 				return 1
 			}
-			x, y := int32(ch.position.X), int32(ch.position.Y)
-			// An attack reports the point it used; one far from the character is not trusted.
-			const reach = 500
-			if dx, dy := int32(L.OptInt(3, int(x)))-x, int32(L.OptInt(4, int(y)))-y; dx >= -reach && dx <= reach && dy >= -reach && dy <= reach {
-				x, y = x+dx, y+dy
-			}
-			area := ld.Area(x, y, ch.stance%2 != 0)
+			at := ch.reported(L.OptInt(3, int(ch.position.X)), L.OptInt(4, int(ch.position.Y)))
+			area := ld.Area(int32(at.X), int32(at.Y), ch.stance%2 != 0)
 			tbl := L.NewTable()
 			tbl.RawSetString("left", lua.LNumber(area.Left))
 			tbl.RawSetString("top", lua.LNumber(area.Top))

@@ -8,12 +8,18 @@ type ServerChannel struct {
 	Load      uint32
 }
 
+type ServerBalloon struct {
+	X, Y uint16
+	Text string
+}
+
 type ServerList struct {
 	ServerId     uint8
 	Channels     []ServerChannel
 	WorldName    string
 	Flag         byte
 	EventMessage string
+	Balloons     []ServerBalloon
 }
 
 func (s *ServerList) Opcode() uint16 {
@@ -36,10 +42,12 @@ func (s *ServerList) Serialize(writer *stream.StreamWriter) error {
 		writer.WriteU16(ch.ChannelID)
 	}
 
-	writer.WriteU16(1)
-	writer.WriteU16(400)
-	writer.WriteU16(300)
-	writer.WriteStr16("unknown string value")
+	writer.WriteU16(uint16(len(s.Balloons)))
+	for _, balloon := range s.Balloons {
+		writer.WriteU16(balloon.X)
+		writer.WriteU16(balloon.Y)
+		writer.WriteStr16(balloon.Text)
+	}
 
 	return nil
 }
@@ -61,8 +69,7 @@ func (s *ServerList) Deserialize(reader *stream.StreamReader) {
 		reader.ReadU8()
 		s.Channels[i].ChannelID = reader.ReadU16()
 	}
-	reader.ReadU16()
-	reader.ReadU16()
-	reader.ReadU16()
-	reader.ReadStr16()
+	for range reader.ReadU16() {
+		s.Balloons = append(s.Balloons, ServerBalloon{X: reader.ReadU16(), Y: reader.ReadU16(), Text: reader.ReadStr16()})
+	}
 }

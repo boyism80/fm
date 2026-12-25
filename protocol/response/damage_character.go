@@ -22,10 +22,12 @@ func (p *DamageCharacter) Serialize(writer *stream.StreamWriter) error {
 	writer.WriteU32(p.CharacterID)
 	writer.Write8(int8(p.Type))
 	writer.Write32(p.Damage)
-	writer.WriteU32(p.MobID)
-	writer.WriteU8(p.Direction)
-	writer.WriteU8(0)
-	writer.WriteU8(0)
+	if p.Type > -2 {
+		writer.WriteU32(p.MobID)
+		writer.WriteU8(p.Direction)
+		writer.WriteU8(0)
+		writer.WriteU8(0)
+	}
 	writer.Write32(p.Damage)
 	if p.FakeSkillID > 0 {
 		writer.WriteU32(p.FakeSkillID)
@@ -37,10 +39,12 @@ func (p *DamageCharacter) Deserialize(reader *stream.StreamReader) {
 	p.CharacterID = reader.ReadU32()
 	p.Type = constant.IncomingHitType(reader.Read8())
 	p.Damage = reader.Read32()
-	p.MobID = reader.ReadU32()
-	p.Direction = reader.ReadU8()
-	reader.ReadU8()
-	reader.ReadU8()
+	if p.Type > -2 {
+		p.MobID = reader.ReadU32()
+		p.Direction = reader.ReadU8()
+		reader.ReadU8()
+		reader.ReadU8()
+	}
 	reader.Read32()
 	if reader.Remaining() >= 4 {
 		p.FakeSkillID = reader.ReadU32()

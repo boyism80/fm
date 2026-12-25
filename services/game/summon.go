@@ -83,7 +83,7 @@ func (s *Summon) Move(fragments []dto.MoveFragment) {
 	s.owner.listener.OnSummonMove(s.owner, s, start, fragments)
 }
 
-func (s *Summon) TakeDamage(unknown uint8, damage uint32, monsterIdFrom uint32) {
+func (s *Summon) TakeDamage(attack int8, damage uint32, monsterIdFrom uint32, pushedLeft bool) {
 	if damage == 0 {
 		return
 	}
@@ -93,7 +93,7 @@ func (s *Summon) TakeDamage(unknown uint8, damage uint32, monsterIdFrom uint32) 
 	} else {
 		s.SetHp(s.GetHp()-damage, false)
 	}
-	s.owner.listener.OnSummonDamaged(s.owner, s, unknown, damage, monsterIdFrom)
+	s.owner.listener.OnSummonDamaged(s.owner, s, attack, damage, monsterIdFrom, pushedLeft)
 
 	if s.GetHp() == 0 {
 		s.owner.buffs.CancelBySource(int32(s.skillID))

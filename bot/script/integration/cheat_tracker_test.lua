@@ -114,8 +114,9 @@ local function summon_pace(ctx)
     if outlaw:instance_move(SUMMON_MAP) == false then
         return ctx:fail("맵 이동 실패")
     end
-    local summon = outlaw:request(resp.spawn_summon, req.active_skill { skill_id = OCTOPUS, skill_level = 1 },
-        function(p)
+    local x, y = outlaw:position()
+    local summon = outlaw:request(resp.spawn_summon,
+        req.active_skill { skill_id = OCTOPUS, skill_level = 1, spot = { position = { x = x, y = y } } }, function(p)
             return p.owner_id == outlaw:id() and p.skill_id == OCTOPUS
         end, 5000)
     if summon == false then

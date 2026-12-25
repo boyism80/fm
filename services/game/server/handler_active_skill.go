@@ -58,5 +58,14 @@ func (h *ActiveSkill) skillParams(L *lua.LState, mapInstance *game.Map, req *req
 		magnet.RawSetString("direction", lua.LNumber(req.MagnetMobData.Direction))
 		params.RawSetString("magnet", magnet)
 	}
+	if req.Spot != nil {
+		spot := L.NewTable()
+		spot.RawSetString("x", lua.LNumber(req.Spot.Position.X))
+		spot.RawSetString("y", lua.LNumber(req.Spot.Position.Y))
+		params.RawSetString("spot", spot)
+	}
+	if req.StarID != 0 {
+		params.RawSetString("star", lua.LNumber(req.StarID))
+	}
 	return params
 }

@@ -59,14 +59,14 @@ func (h *MoveMob) Handle(ctx *core.ClientContext, req *request.MoveMob) error {
 
 	selectedSkillID := uint32(0)
 	selectedSkillLevel := uint8(0)
-	needChoice := !constant.MobSkillCastActionInRange(req.Action)
+	needChoice := !constant.MobSkillCastActionInRange(req.Action())
 	if req.ActiveSkill && needChoice {
 		if skill := mob.Skills().Choice(ch); skill != nil {
 			selectedSkillID = skill.Slot().SkillID
 			selectedSkillLevel = skill.Slot().Level
 		}
 	} else if !needChoice {
-		delay := time.Duration(int(req.SkillDelay)*100+450) * time.Millisecond
+		delay := time.Duration(req.SkillDelay) * time.Millisecond
 		mob.Skills().Cast(uint32(req.SkillId), req.SkillLevel, delay, ch.GetID())
 	}
 
@@ -78,7 +78,6 @@ func (h *MoveMob) Handle(ctx *core.ClientContext, req *request.MoveMob) error {
 		req.CenterSplit,
 		req.SkillId,
 		req.SkillLevel,
-		req.Unknown,
 		req.SkillDelay,
 		startPoint,
 		req.Movements,

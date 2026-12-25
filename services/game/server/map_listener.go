@@ -265,14 +265,14 @@ func (l *MapListenerImpl) OnReactorRemoved(mapInstance *game.Map, reactor *game.
 	}, nil)
 }
 
-func (l *MapListenerImpl) OnReactorTriggered(mapInstance *game.Map, reactor *game.Reactor, stance int32) {
+func (l *MapListenerImpl) OnReactorTriggered(mapInstance *game.Map, reactor *game.Reactor, delay int16) {
 	if mapInstance == nil || reactor == nil {
 		return
 	}
 
 	reactor.Broadcast(&response.TriggerReactor{
 		Reactor: reactor.BuildS2C(),
-		Stance:  stance,
+		Delay:   delay,
 	}, nil)
 }
 
@@ -410,7 +410,7 @@ func (l *MapListenerImpl) OnMobControllerChange(mob *game.Mob, before *game.Char
 	}
 }
 
-func (l *MapListenerImpl) OnMobMoved(mapInstance *game.Map, mob *game.Mob, isAggroed bool, centerSplit int8, skill1 uint8, skill2 uint8, skill3 uint8, skill4 uint8, startPoint types.Vector2[int16], movements []dto.MoveFragment) {
+func (l *MapListenerImpl) OnMobMoved(mapInstance *game.Map, mob *game.Mob, isAggroed bool, centerSplit int8, skillID uint8, skillLevel uint8, skillDelay uint16, startPoint types.Vector2[int16], movements []dto.MoveFragment) {
 	if mapInstance == nil {
 		return
 	}
@@ -418,10 +418,9 @@ func (l *MapListenerImpl) OnMobMoved(mapInstance *game.Map, mob *game.Mob, isAgg
 	movePacket := &response.MoveMob{
 		IsAggroed:   isAggroed,
 		CenterSplit: centerSplit,
-		Skill1:      skill1,
-		Skill2:      skill2,
-		Skill3:      skill3,
-		Skill4:      skill4,
+		SkillID:     skillID,
+		SkillLevel:  skillLevel,
+		SkillDelay:  skillDelay,
 		OID:         mob.GetOID(),
 		StartPoint:  startPoint,
 		Movements:   movements,
@@ -440,14 +439,13 @@ func (l *MapListenerImpl) OnMistSpawned(mapInstance *game.Map, mist *game.Mist) 
 	}
 	pkt := &response.SpawnMist{
 		OID:        mist.GetOID(),
-		Type:       mist.MistType(),
 		MobMist:    mist.MobMist(),
+		Smoke:      mist.MistType() == constant.MistTypeSmoke,
 		CauserID:   mist.Causer(),
 		SkillID:    skillID,
 		SkillLevel: mist.SkillLevel(),
 		SkillDelay: mist.SkillDelay(),
 		Bounds:     mist.Bounds(),
-		MobSkill:   mist.MobMist(),
 	}
 	mist.Broadcast(pkt, nil)
 }
