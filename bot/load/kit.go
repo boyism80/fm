@@ -10,17 +10,10 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// kitDrinks is how many drinks (bag.drinks) of HP and MP potions a kit starts with, the supply the brain carries out.
 const kitDrinks = 40
 
-// armorCategories are the armor a kit wears, by item category: cap, face and eye accessories, earrings, top, overall,
-// pants, shoes, gloves, shield, cape, rings, pendant, belt and medal.
 var armorCategories = []uint32{100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114}
 
-// outfit fills what the profile leaves out as a player of its class and level would carry: the weapon and armor its
-// wealth buys, each with its upgrade slots worth of a scroll (gear), the skills its SP buys,
-// the items those skills use, potions, return scrolls and what its weapon shoots. A profile that names items or
-// skills keeps them.
 func (a *BotActor) outfit() {
 	if len(a.profile.Skills) == 0 {
 		a.profile.Skills = a.learn()
@@ -94,10 +87,8 @@ func (a *BotActor) outfit() {
 	}
 }
 
-// kitAmmo is how many stars or bullets the kit gives at least.
 const kitAmmo = 1000
 
-// kitWeight is what a stat point of the gear is worth to the class: attack most, then its main and second stat.
 func (a *BotActor) kitWeight(ab wz.AbilityStats) float64 {
 	line := lineOf(int(a.profile.Class))
 	stat := map[string]float64{"힘": float64(ab.Str), "덱스": float64(ab.Dex), "인트": float64(ab.Int), "럭": float64(ab.Luk)}
@@ -109,8 +100,6 @@ func (a *BotActor) kitWeight(ab wz.AbilityStats) float64 {
 		float64(ab.PDD)*0.05 + float64(ab.MDD)*0.03 + float64(ab.MaxHP)*0.02 + float64(ab.Speed)*0.2 + float64(ab.Jump)*0.1
 }
 
-// wearable reports whether the kit's character can wear the item: its class and gender, its level and fame, and stats
-// it can reach with the points it does not put on its main stat.
 func (a *BotActor) wearable(eq wz.Equipment) bool {
 	if eq.GetTraits()&(constant.ItemTraitCash|constant.ItemTraitQuest|constant.ItemTraitPartyQuest) != 0 {
 		return false
@@ -138,13 +127,6 @@ func (a *BotActor) wearable(eq wz.Equipment) bool {
 	return need[line.main]+max(need[line.second], 4)+8 <= points
 }
 
-// costs is what the kit's character pays for each item it comes by in the world: nothing for a quest's reward, a
-// shop's price, for a drop the meso its mob gives over the kills that drop it once, the least of its mobs, and for an
-// exchange of a script the meso and the cost of the items it asks, over the count it hands over. An item it asks no
-// more of than a quest gives costs nothing; more of it is paid for as bought. An exchange asks
-// for items that are themselves exchanged, so the exchanges are priced until no cost falls, once for each exchanged
-// item at most: a cost that still falls after that runs round a loop of exchanges that hands over more than it takes.
-// What it comes by only at a cost the bot does not read it buys at full wealth alone.
 func (a *BotActor) costs() map[uint32]float64 {
 	w := a.brain.world
 	costs := make(map[uint32]float64)
@@ -202,8 +184,6 @@ func (a *BotActor) costs() map[uint32]float64 {
 	return costs
 }
 
-// budget is the meso the kit's character spends on its gear: wealth 0.5 spends what hunting to its level earns at the
-// server's rates (huntIncome), less wealth less and more more, and wealth 1 has no bound.
 func (a *BotActor) budget() float64 {
 	x := a.profile.Wealth
 	if x >= 1 {
@@ -212,8 +192,6 @@ func (a *BotActor) budget() float64 {
 	return a.huntIncome() * max(x, 0) / (1 - x)
 }
 
-// huntIncome is the meso a player earns hunting to the kit's level: at each level, the exp it takes times what the
-// mobs of the ten levels below it drop for each point of exp on average.
 func (a *BotActor) huntIncome() float64 {
 	ratios := make(map[int][]float64)
 	seen := make(map[uint32]bool)
@@ -243,8 +221,6 @@ func (a *BotActor) huntIncome() float64 {
 	return earned
 }
 
-// fitting is a piece of gear for a part, with the scroll its upgrade slots take, what the two add for the class and
-// what they cost.
 type fitting struct {
 	part   constant.EquipmentPartsType
 	eq     wz.Equipment
@@ -253,8 +229,6 @@ type fitting struct {
 	cost   float64
 }
 
-// layouts are the ways the parts go together, as the server lets them: an overall in place of top and pants, a shield
-// beside a one-handed weapon only.
 var layouts = []func(f fitting) bool{
 	func(f fitting) bool { return layoutBody(f, true) && layoutHands(f, true) },
 	func(f fitting) bool { return layoutBody(f, true) && layoutHands(f, false) },
@@ -283,9 +257,6 @@ func layoutHands(f fitting, shield bool) bool {
 	return true
 }
 
-// gear is the weapon and armor the kit's character wears, one item each part: the most they add for the class within
-// its budget, of the layouts the one that adds most. It starts from what costs nothing and buys the raise that adds
-// most for its meso while the budget lasts.
 func (a *BotActor) gear(costs map[uint32]float64, budget float64) ([]fitting, float64) {
 	weapons := lineOf(int(a.profile.Class)).weapons
 	scrolls := a.scrolls(costs)
@@ -328,9 +299,6 @@ func (a *BotActor) gear(costs map[uint32]float64, budget float64) ([]fitting, fl
 	return best, spent
 }
 
-// thrown is the star or bullet the kit's character throws, of those that recharge at a shop: the one with the most
-// attack its level allows and the meso left after its gear buys, nil for a weapon that throws none of them. A shop
-// recharges any of them, so it is bought once. The plain one the kit gives as it gives the weapon is the least.
 func (a *BotActor) thrown(weapon *weaponKind, costs map[uint32]float64, left float64) *wz.Consume {
 	best, ok := a.wz.Items[weapon.plain].(*wz.Consume)
 	if !weapon.recharges || !ok {
@@ -349,8 +317,6 @@ func (a *BotActor) thrown(weapon *weaponKind, costs map[uint32]float64, left flo
 	return best
 }
 
-// buy picks a fitting for each part within the budget, no item in two parts: the best of what costs nothing, then the
-// raise with the most worth for its meso, one at a time, while one fits the budget.
 func (a *BotActor) buy(options []fitting, budget float64) ([]fitting, float64) {
 	chosen := make(map[constant.EquipmentPartsType]fitting)
 	elsewhere := func(f fitting) bool {
@@ -398,16 +364,12 @@ func (a *BotActor) buy(options []fitting, budget float64) ([]fitting, float64) {
 	return gear, worth
 }
 
-// scrollPick is a scroll, what it adds for the class on average and what a player pays for it.
 type scrollPick struct {
 	id    uint32
 	worth float64
 	cost  float64
 }
 
-// scrolls are the scrolls for each kind of equipment (its id / 10000 % 100) that add for the class, with what each adds
-// on average (what a success adds times its odds) and what it costs (costs), of the scrolls that never destroy the
-// item.
 func (a *BotActor) scrolls(costs map[uint32]float64) map[uint32][]scrollPick {
 	picks := make(map[uint32][]scrollPick)
 	for id, model := range a.wz.Items {
@@ -435,8 +397,6 @@ func (a *BotActor) scrolls(costs map[uint32]float64) map[uint32][]scrollPick {
 	return picks
 }
 
-// kitPotion is the shop potion of the stat that gives back the most of what is missing at the drink line, the
-// cheapest of those that give it all, and what it gives back.
 func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 	var best uint32
 	var bestGain float64
@@ -462,7 +422,6 @@ func (a *BotActor) kitPotion(stat string, missing float64) (uint32, float64) {
 	return best, bestGain
 }
 
-// order is the order of SP the profile gives.
 func (a *BotActor) order() []skillStep {
 	var steps []skillStep
 	for _, entry := range a.profile.Order {
@@ -474,11 +433,6 @@ func (a *BotActor) order() []skillStep {
 	return steps
 }
 
-// learn spends the SP the profile's class has at its level as a player puts it, a point at a time as each level and
-// advancement gives it, on what the skill plan picks for the levels to come, as a bot that levels does (nextSkill): a
-// plan made only for the profile's level put a Corsair's fourth-job SP in Maple Warrior and none in Rapid Fire, which
-// a Corsair that levels from 120 masters by 130 and earns two thirds more with (docs/bot-history.ko.md 2026-12-17).
-// The kit reads every mastery book: it has every fourth-job skill of its line, the ones it put no SP in at level 0.
 func (a *BotActor) learn() []string {
 	own := lineOf(int(a.profile.Class))
 	line, first := classLine(int(a.profile.Class)), own.first
@@ -529,7 +483,6 @@ func (a *BotActor) learn() []string {
 	return skills
 }
 
-// classLine is the jobs a class went through, first advancement first: 112 is 100, 110, 111 and 112.
 func classLine(class int) []int {
 	first := class / 100 * 100
 	if first == class {
@@ -546,7 +499,6 @@ func classLine(class int) []int {
 	return line
 }
 
-// skillTier is how soon SP goes to a kind of skill the skill plan sees no gain in, the higher the sooner.
 type skillTier int
 
 const (
@@ -554,11 +506,9 @@ const (
 	rankPassive
 	rankBuff
 	rankAttack
-	// rankRaise is a skill that raises every hit: a mastery, a charge on the weapon, Berserk, Sharp Eyes.
 	rankRaise
 )
 
-// skillRank is the tier of a skill.
 func skillRank(sk *wz.Skill) skillTier {
 	d := sk.GetLevelData(sk.MaxLevel)
 	if d == nil {

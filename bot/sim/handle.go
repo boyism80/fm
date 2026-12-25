@@ -15,8 +15,6 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// handle is the game server's answer to a packet the bot sends. While the world plays back the recorded making of
-// the character the recording holds the answers, so the world answers nothing.
 func (w *World) handle(pkt bot.Outbound) {
 	if w.replaying {
 		return
@@ -74,9 +72,6 @@ func (w *World) handle(pkt bot.Outbound) {
 	}
 }
 
-// moveMob places a mob the bot controls where its move ends and acknowledges the move with the mob's MP (at least
-// 500, or all of it, as the server shows it), with the skill the mob may cast when the bot asks for one, or casts the
-// skill the bot casts (services/game handler_move_mob).
 func (w *World) moveMob(p *request.MoveMob) {
 	m, ok := w.here.mobs[p.OID]
 	if !ok {
@@ -96,10 +91,7 @@ func (w *World) moveMob(p *request.MoveMob) {
 	w.send(ack)
 }
 
-// attackScripts are what a skill's script does to its user as the attack goes out (services/game script/skill
-// on_activated).
 var attackScripts = map[constant.SkillID]func(w *World, data *wz.SkillLevelData){
-	// Dragon Roar takes x percent of max HP, leaving 1, and stuns its user y seconds (1311006.lua).
 	constant.SkillDragonRoar: func(w *World, data *wz.SkillLevelData) {
 		if loss := int32(w.me.MaxHP) * int32(data.X) / 100; loss > 0 {
 			w.stats(map[constant.Stat]int32{constant.StatHP: max(int32(w.me.HP)-loss, 1)}, false)
@@ -110,9 +102,6 @@ var attackScripts = map[constant.SkillID]func(w *World, data *wz.SkillLevelData)
 	},
 }
 
-// attack spends the skill's MP and the projectiles a ranged attack throws, lands the hits on the mobs, then runs what
-// the attack leaves behind: a combo orb, the MP a spell eats, and the orbs a finisher spends (services/game
-// Character.Attack, Character.strike, script/skill/hook.lua on_attack).
 func (w *World) attack(payload dto.AttackPayload, magic bool) {
 	info := payload.ToAttackInfo()
 	if info.FieldKey != w.me.FieldKey || w.me.HP == 0 {
@@ -181,9 +170,6 @@ func (w *World) attack(payload dto.AttackPayload, magic bool) {
 	}
 }
 
-// showdown marks the mobs an attack of Showdown damaged and left alive, each on the skill's prop (100 with none): x
-// percent more of their exp to the one who kills them and as much weapon and magic defense, for the skill's time
-// (script/lib/combat.lua apply_showdown, services/game Mob.expFor).
 func (w *World) showdown(skill uint32, damaged []*mob, data *wz.SkillLevelData) {
 	if data == nil || data.X <= 0 || data.Time <= 0 {
 		return
@@ -202,13 +188,6 @@ func (w *World) showdown(skill uint32, damaged []*mob, data *wz.SkillLevelData) 
 	}
 }
 
-// damaged takes the damage the bot reports, the bot's own client working out how much a hit does, as the server's
-// on_damaged hook does (services/game script/character/hook.lua): Divine Body takes none of it; Power Guard, on a touch
-// the bot reports it turned back, takes its whole share, uncapped (reflect_via_power_guard); Magic Guard takes its
-// share and the attack's MP burn from MP, and all of the MP it has when that is less; a deadly attack leaves 1 HP and
-// 1 MP; else the attack burns its MP and the rest comes off HP. A character recorded invincible takes its hits as
-// well: load bots hunt with no invincibility (docs/bot-history.ko.md 2026-12-17). Every hit is answered with the HP,
-// one that takes none too, as the server's TakeDamage does.
 func (w *World) damaged(p *request.Damaged) {
 	hp, mp := int32(w.me.HP), int32(w.me.MP)
 	if _, divine := w.me.Buff(constant.BuffFlagDivineBody); p.Damage <= 0 || hp == 0 || divine {
@@ -256,7 +235,6 @@ func (w *World) damaged(p *request.Damaged) {
 	}
 }
 
-// useItem drinks the potion in slot: its HP and MP, flat and in percent of the most (wz ActiveEffect).
 func (w *World) useItem(p *request.UseItem) {
 	held, ok := w.me.Items[constant.InventoryTypeConsume][int16(p.Slot)]
 	if !ok || held.ItemID != p.ItemID {
@@ -292,7 +270,6 @@ func (w *World) useItem(p *request.UseItem) {
 	w.stats(map[constant.Stat]int32{constant.StatHP: min(hp, int32(w.me.MaxHP)), constant.StatMP: min(mp, int32(w.me.MaxMP))}, true)
 }
 
-// heal is the HP and MP the bot's client recovers standing.
 func (w *World) heal(p *request.HealOverTime) {
 	changed := map[constant.Stat]int32{}
 	if p.HealHP > 0 {
@@ -306,7 +283,6 @@ func (w *World) heal(p *request.HealOverTime) {
 	}
 }
 
-// loot picks up a drop into the bag, or its meso.
 func (w *World) loot(p *request.ItemLoot) {
 	dr, ok := w.here.drops[p.OID]
 	if !ok {
@@ -316,7 +292,6 @@ func (w *World) loot(p *request.ItemLoot) {
 	w.pickUp(dr, constant.RemoveItemTypeAnimated)
 }
 
-// pickUp gives the character the drop, taken as mode shows.
 func (w *World) pickUp(dr *drop, mode constant.RemoveItemType) {
 	if dr.itemID == 0 {
 		w.meso(dr.meso)
@@ -334,7 +309,6 @@ func (w *World) pickUp(dr *drop, mode constant.RemoveItemType) {
 	w.stats(nil, true)
 }
 
-// cast spends the skill's MP and gives the buff the recorded run got from it, until its time ends.
 func (w *World) cast(p *request.ActiveSkill) {
 	data := w.levelData(p.SkillID)
 	if !w.use(p.SkillID, data) {
@@ -366,17 +340,12 @@ func (w *World) cast(p *request.ActiveSkill) {
 	w.stats(nil, true)
 }
 
-// charges are the weapon charges, which give the same buff for their time, each its own element.
 var charges = []constant.SkillID{
 	constant.SkillFireChargeSword, constant.SkillFireChargeBw, constant.SkillIceChargeSword, constant.SkillBlizzardChargeBw,
 	constant.SkillThunderChargeSword, constant.SkillLightningChargeBw, constant.SkillHolyChargeSword,
 	constant.SkillDivineChargeMace, constant.SkillLightningCharge, constant.SkillRadiantCharge,
 }
 
-// buffOf is the buff a cast of the skill gives: the stats the recording got from it, for the time of the level the
-// character has now and with the values of that level where its data gives them, as a level gained since the
-// recording raises them. A weapon charge the recording never cast gives that of another charge it cast, for the time
-// of its own level.
 func (w *World) buffOf(skill uint32) (castBuff, bool) {
 	data := w.levelData(skill)
 	if buff, ok := w.rec.buffs[skill]; ok {
@@ -406,7 +375,6 @@ func (w *World) buffOf(skill uint32) (castBuff, bool) {
 	return castBuff{}, false
 }
 
-// cancel takes off the buff of a skill.
 func (w *World) cancel(skill uint32) {
 	buff, ok := w.buffOf(skill)
 	if !ok {
@@ -421,7 +389,6 @@ func (w *World) cancel(skill uint32) {
 	w.send(&response.CancelSelfBuff{Buffs: flags})
 }
 
-// command answers the admin commands a load bot sends: the map command moves it.
 func (w *World) command(message string) {
 	if to, ok := strings.CutPrefix(message, "/맵이동 "); ok {
 		if id, err := strconv.ParseUint(strings.TrimSpace(to), 10, 32); err == nil {
@@ -432,8 +399,6 @@ func (w *World) command(message string) {
 	w.unanswered["command "+strings.Fields(message)[0]]++
 }
 
-// leave takes the character through the portal it names to the one it leads to (services/game Character.EnterPortal); a
-// portal with a script goes unanswered.
 func (w *World) leave(p *request.Warp) {
 	for _, from := range w.here.wz.Portals {
 		if from.Name != p.PortalName || from.ScriptName != "" {
@@ -453,7 +418,6 @@ func (w *World) leave(p *request.Warp) {
 	w.unanswered["Warp "+p.PortalName]++
 }
 
-// warp moves the character to map id, at portal spawn.
 func (w *World) warp(id uint32, spawn uint8) {
 	if w.wz.Maps[id] == nil {
 		return
@@ -466,7 +430,6 @@ func (w *World) warp(id uint32, spawn uint8) {
 	w.follow()
 }
 
-// openShop opens the shop of the NPC the bot clicked.
 func (w *World) openShop(oid uint32) {
 	for _, n := range w.here.npcs {
 		if n.OID != oid {
@@ -487,7 +450,6 @@ func (w *World) openShop(oid uint32) {
 	}
 }
 
-// trade buys, sells, or recharges in the open shop (services/game Dialog.Buy, Sell, Recharge).
 func (w *World) trade(p *request.NpcShop) {
 	if w.shop == nil {
 		return
@@ -555,7 +517,6 @@ func (w *World) trade(p *request.NpcShop) {
 	}
 }
 
-// raiseStat puts an ability point in a stat.
 func (w *World) raiseStat(stat constant.Stat) {
 	if w.me.AP == 0 {
 		w.stats(nil, true)
@@ -578,7 +539,6 @@ func (w *World) raiseStat(stat constant.Stat) {
 	w.stats(map[constant.Stat]int32{stat: value + 1, constant.StatAvailableAP: int32(w.me.AP) - 1}, true)
 }
 
-// raiseSkill puts a skill point in a skill.
 func (w *World) raiseSkill(skill uint32) {
 	if w.me.SP == 0 {
 		w.stats(nil, true)
@@ -589,8 +549,6 @@ func (w *World) raiseSkill(skill uint32) {
 	w.stats(map[constant.Stat]int32{constant.StatAvailableSP: int32(w.me.SP) - 1}, false)
 }
 
-// gainExp adds exp and raises the level each time it fills one (services/game Character.AddExp, tryLevelUp); a level
-// grows the HP and MP as the recorded run's levels did.
 func (w *World) gainExp(exp uint64) {
 	if exp == 0 {
 		return
@@ -616,9 +574,6 @@ func (w *World) gainExp(exp uint64) {
 	}, false)
 }
 
-// use is the gate every skill use passes, active or attack: one whose cooldown still runs is refused, and any other is
-// paid for and starts its cooldown, which the bot is told of as it starts and as it ends (services/game Skills.use,
-// SkillEntry.StartCooldown). The Battleship's starts only as it sinks, which this world has none of.
 func (w *World) use(skill uint32, data *wz.SkillLevelData) bool {
 	if data == nil {
 		return true

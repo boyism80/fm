@@ -118,8 +118,6 @@ func (p *slotPlan) take(itemID uint32, count uint16) bool {
 	return count == 0
 }
 
-// place fills stacks with room in slot order, then free slots; a rechargeable takes one free slot whatever its count.
-// It returns where the count goes and whether all of it fits.
 func (p *slotPlan) place(model wz.Item, count uint16, expiration time.Time) ([]placement, bool) {
 	if p.full {
 		return nil, false
@@ -162,7 +160,6 @@ func (p *slotPlan) place(model wz.Item, count uint16, expiration time.Time) ([]p
 	return out, count == 0
 }
 
-// slotFor picks the slot the item would go to.
 func (inv *Inventory) slotFor(invType constant.InventoryType, item Item) (int16, bool) {
 	tab := inv.tabs[invType]
 	if tab == nil || item == nil {

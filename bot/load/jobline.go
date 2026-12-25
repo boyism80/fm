@@ -1,34 +1,18 @@
 package load
 
-// jobLine is what the game and its client give the characters of one line of jobs: how they grow, what they fight with
-// and how their stats count. Nothing else asks what class a character is: what it does follows from its line, what it
-// holds and what it learned.
 type jobLine struct {
-	// weapons are the weapon types the line fights with, whichever the kit finds better.
-	weapons []int
-	// wears is the line's bit in the class an equipment asks for (reqJob); 0 wears only what asks for none.
-	wears int
-	// first is the level of the first advancement.
-	first int
-	// main and second are the stats the line puts its ability points on, and calls the two its summons strike by: DEX
-	// over STR for every explorer (0x6578BF, the server's attack.summon).
-	main, second string
-	calls        [2]string
-	// hp and mp are how far HP and MP grow a level on average (class_lib level_up).
-	hp, mp int
-	// accDex and accLuk are what a point of DEX and of LUK adds to accuracy, and dodge what DEX and LUK give of avoid
-	// (0x64ADD0).
+	weapons        []int
+	wears          int
+	first          int
+	main, second   string
+	calls          [2]string
+	hp, mp         int
 	accDex, accLuk float64
 	dodge          func(dex, luk int) int
-	// least and most bound the chance in percent that a mob's physical hit misses (CalcMobPhysicalMiss 0x657F84).
-	least, most float64
-	// standard is the line's row of the standard weapon defense (Base.wz/StandardPDD), and guard what the stats add to
-	// the weapon defense against a physical hit (CalcMobPhysicalDamage 0x6587B5).
-	standard int
-	guard    func(s charStats) float64
-	// ward is the share of the magic defense and of the stats with it that comes off a spell (CalcMobMagicDamage
-	// 0x658B98).
-	ward float64
+	least, most    float64
+	standard       int
+	guard          func(s charStats) float64
+	ward           float64
 }
 
 func lightGuard(s charStats) float64 {
@@ -41,8 +25,6 @@ func heavyGuard(s charStats) float64 {
 
 func plainDodge(dex, luk int) int { return dex/4 + luk/2 }
 
-// jobLines are the lines by the first digits of the job: 11 is fighters (110 to 112), 1 the warriors that have no line
-// of their own. A Cygnus job has its line where the client names the explorers' job only (151).
 var jobLines = func() map[int]*jobLine {
 	beginner := &jobLine{weapons: []int{30}, first: 10, main: "힘", second: "덱스", calls: [2]string{"덱스", "힘"}, hp: 14, mp: 11,
 		accDex: 0.8, accLuk: 0.5, dodge: plainDodge, least: 2, most: 80, guard: lightGuard, ward: 0.25}
@@ -95,7 +77,6 @@ var jobLines = func() map[int]*jobLine {
 	}
 }()
 
-// lineOf is the line of the class: its own, else the explorers' of the same job, else that of its first job.
 func lineOf(class int) *jobLine {
 	for _, key := range []int{class / 10, class % 1000 / 10} {
 		if l, ok := jobLines[key]; ok && key >= 10 {
@@ -105,7 +86,6 @@ func lineOf(class int) *jobLine {
 	return jobLines[class%1000/100]
 }
 
-// stat is the stat of the name, worn gear counted.
 func (s charStats) stat(name string) int {
 	switch name {
 	case "힘":

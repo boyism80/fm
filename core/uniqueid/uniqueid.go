@@ -13,8 +13,7 @@ const (
 	seqLimit     = 1 << seqBits
 	worldNodeMax = 1 << (nodeBits - 5)
 	serverMax    = 1 << 4
-	// The last cash shop's number is that of the admin tool (services/admin/src/unique-id.ts).
-	cashShopMax = serverMax - 1
+	cashShopMax  = serverMax - 1
 )
 
 type Generator struct {

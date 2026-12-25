@@ -17,14 +17,12 @@ type report struct{}
 type listOnline struct{}
 type finish struct{}
 
-// seat is one bot to start: its profile and its place in its party.
 type seat struct {
 	profile config.BotProfile
 	member  int
 	crew    *crew
 }
 
-// Runner starts the bots of a load run at the configured rate, reports the counters, and stops them at the end.
 type Runner struct {
 	cfg     *config.Bot
 	wz      *wz.Resources
@@ -37,14 +35,10 @@ type Runner struct {
 	bots    []*actor.PID
 	started time.Time
 
-	roster *roster
-
-	// activityLog records every bot's activity changes and combatLog every attack and the hunt's choice of it. Each is
-	// nil when it cannot be opened; the run goes on without it.
+	roster                 *roster
 	activityLog, combatLog *runLog
 }
 
-// NewRunner starts a load run that lists its bots on the dashboard of the master at master.
 func NewRunner(cfg *config.Bot, resources *wz.Resources, brain *Brain, master, token string, done chan<- int) *Runner {
 	r := &Runner{cfg: cfg, wz: resources, brain: brain, metrics: NewMetrics(), done: done, runID: bot.NewRunID(resources), roster: newRoster(master, token)}
 	var err error

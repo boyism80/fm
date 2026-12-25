@@ -71,7 +71,6 @@ func (a *agentConn) row() agentRow {
 	return row
 }
 
-// runs reports whether the agent is there and runs the code.
 func (a *agentConn) runs(c *code) bool {
 	return !a.lost && a.code == c.id
 }
@@ -132,7 +131,6 @@ func (m *Master) accept(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// admits takes an agent that knows the token, and one on this machine without it.
 func (m *Master) admits(r *http.Request, token string) bool {
 	if m.token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(m.token)) == 1 {
 		return true
@@ -145,8 +143,6 @@ func (m *Master) admits(r *http.Request, token string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// join gives an agent that reconnects under the same name its old ID and seats, so its instance slots stay the same. The
-// host of a pod is new each time, so it does not tell them apart.
 func (m *Master) join(hello Message, conn *websocket.Conn) *agentConn {
 	m.mu.Lock()
 	defer m.mu.Unlock()

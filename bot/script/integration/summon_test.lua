@@ -67,7 +67,6 @@ local function reappears(ctx, bot, skill_id)
     return moved ~= false
 end
 
--- A stationary summon stays behind and ends when its owner changes maps; a following summon comes along.
 local function map_change(ctx)
     local outlaw, knight = ctx:bot(0), ctx:bot(1)
     if setup(ctx, outlaw, OUTLAW, { OCTOPUS }) == false or setup(ctx, knight, DARK_KNIGHT, { BEHOLDER }) == false then
@@ -149,7 +148,6 @@ local function healing_interval(ctx)
     return check(ctx, heal(knight, beholder.oid) == nil, "주기 안에 힐링이 다시 됨")
 end
 
--- Gaviota leaves after its one attack.
 local function gaviota_once(ctx)
     local outlaw = ctx:bot(0)
     if setup(ctx, outlaw, OUTLAW, { GAVIOTA }) == false then
@@ -166,7 +164,6 @@ local function gaviota_once(ctx)
     return check(ctx, removed ~= false, "가비오타가 공격한 뒤에도 남음")
 end
 
--- Another player sees the summon's attack under the summon's object id.
 local function attack_seen(ctx)
     local outlaw, knight = ctx:bot(0), ctx:bot(1)
     if setup(ctx, outlaw, OUTLAW, { OCTOPUS }) == false or setup(ctx, knight, DARK_KNIGHT, {}) == false then
@@ -196,8 +193,6 @@ local function attack_seen(ctx)
         string.format("소환수 공격의 소환수 번호 %d (기대 OID %d)", seen.summon_oid, octopus.oid))
 end
 
--- A stationary summon ends when its owner leaves the channel, so it does not come back on the next one; a following
--- summon does, which shows the packets sent while entering the channel are seen.
 local function channel_change(ctx)
     local outlaw, knight = ctx:bot(0), ctx:bot(1)
     if setup(ctx, outlaw, OUTLAW, { OCTOPUS }) == false or setup(ctx, knight, DARK_KNIGHT, { BEHOLDER }) == false then
@@ -231,7 +226,6 @@ local function channel_change(ctx)
     return true
 end
 
--- A summon whose WZ has no prop puts its status on every mob it damages.
 local function status_hit(ctx, bot, class, skill_id, flag, name)
     if setup(ctx, bot, class, { skill_id }) == false then
         return false

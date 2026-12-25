@@ -293,10 +293,6 @@ type Bot struct {
 	Measure        BotMeasure `yaml:"measure"`
 }
 
-// BotSim is a run of the load profiles' bots against a server in the bot's own process, at a clock of its own, once
-// for each seed: the bot of the i-th profile is the character a live run recorded on Tapes[i] (BotLoad.Record), and
-// the server answers after LatencyMs. The server also learns from BuffTapes what a skill gives that a profile's own tape
-// never shows, as a player's hunt that began already buffed does not.
 type BotSim struct {
 	Tapes       []string `yaml:"tapes"`
 	BuffTapes   []string `yaml:"buff_tapes"`
@@ -305,78 +301,46 @@ type BotSim struct {
 	LatencyMs   int      `yaml:"latency_ms"`
 }
 
-// BotMeasure is what the measure mode plays in the simulator (BotSim's latency and buff tapes): each character on every
-// ground up to its level, with every order of SP its class has and every worth of a refill, one run after another until
-// the time given is up. Each run is a line of Store, which the next one goes on from; the lines of another Version, as a
-// change of the bot's play makes them, are left out of it.
 type BotMeasure struct {
-	Store      string             `yaml:"store"`
-	Version    string             `yaml:"version"`
-	Characters []MeasureCharacter `yaml:"characters"`
-	// Orders are the orders of SP by the class they start from: a character is measured with those of every class it
-	// went through, and with the bot's own plan.
-	Orders map[uint16][]MeasureOrder `yaml:"orders"`
-	// Refills are the seconds of hunting a bar of HP and of MP is worth to the bot: the more, the more it spares them.
-	Refills []float64 `yaml:"refills"`
-	// A run hunts SettleSec for the ground to fill and the bot to settle in, and is measured for PlaySec after that.
-	SettleSec int `yaml:"settle_sec"`
-	PlaySec   int `yaml:"play_sec"`
+	Store      string                    `yaml:"store"`
+	Version    string                    `yaml:"version"`
+	Characters []MeasureCharacter        `yaml:"characters"`
+	Orders     map[uint16][]MeasureOrder `yaml:"orders"`
+	Refills    []float64                 `yaml:"refills"`
+	SettleSec  int                       `yaml:"settle_sec"`
+	PlaySec    int                       `yaml:"play_sec"`
 }
 
-// MeasureCharacter is a character to measure: the one recorded on Tape.
 type MeasureCharacter struct {
 	Class uint16 `yaml:"class"`
 	Level uint8  `yaml:"level"`
 	Tape  string `yaml:"tape"`
 }
 
-// MeasureOrder is an order a player puts SP in, as skill:level steps (BotProfile.Order).
 type MeasureOrder struct {
 	Name  string   `yaml:"name"`
 	Steps []string `yaml:"steps"`
 }
 
-// BotLoad is a load run: bots join at SpawnPerSecond and play on their own for DurationSec.
 type BotLoad struct {
-	SpawnPerSecond float64 `yaml:"spawn_per_second"`
-	DurationSec    int     `yaml:"duration_sec"`
-	BrainDir       string  `yaml:"brain_dir"`
-	Variant        string  `yaml:"variant"`
-	// FerryWarp crosses the sea by the GM map command at the ship's gate instead of boarding and waiting out the
-	// voyage, so a watched run does not sit through the timetable.
-	FerryWarp bool `yaml:"ferry_warp"`
-	// TravelWarp takes every trip by the GM map command, so a run that measures hunting does not sit through the
-	// walks; the bot still weighs the walks when it chooses where to go.
-	TravelWarp bool `yaml:"travel_warp"`
-	// Rates are the game server's exp, drop and meso rates (its rate.exp, rate.drop and rate.meso), which a player
-	// knows of the server it plays on: they weigh what a ground's kills give and drop.
-	Rates    BotRates     `yaml:"rates"`
-	Profiles []BotProfile `yaml:"profiles"`
-	// Lore is the file that keeps what bots of each class found hunting each ground: a run reads it as it starts and
-	// adds what its bots find as it ends. None is kept where it is empty.
-	Lore string `yaml:"lore"`
-	// Record writes every packet each bot sends and receives, with its time, to <report_dir>/<bot name>.tape.
-	Record bool `yaml:"record"`
+	SpawnPerSecond float64      `yaml:"spawn_per_second"`
+	DurationSec    int          `yaml:"duration_sec"`
+	BrainDir       string       `yaml:"brain_dir"`
+	Variant        string       `yaml:"variant"`
+	FerryWarp      bool         `yaml:"ferry_warp"`
+	TravelWarp     bool         `yaml:"travel_warp"`
+	Rates          BotRates     `yaml:"rates"`
+	Profiles       []BotProfile `yaml:"profiles"`
+	Lore           string       `yaml:"lore"`
+	Record         bool         `yaml:"record"`
 }
 
-// BotRates are a server's exp rate, which multiplies the exp of every kill, its drop rate, which multiplies the
-// chance of every drop row up to a sure drop, and its meso rate, which multiplies each meso drop (Mob drops in the
-// game server).
 type BotRates struct {
 	Exp  float64 `yaml:"exp"`
 	Drop float64 `yaml:"drop"`
 	Meso float64 `yaml:"meso"`
 }
 
-// BotProfile is a group of bots that start as one character; profiles that name the same crew form parties of one
-// bot from each, in order. A profile has class, level, meso, the town it starts in, the channel it plays on when not
-// the config's, the one ground its bots hunt when it pins one, items by id:count, and skills by id:level. Invincible
-// has the server take no HP of its bots when hit (the admin command 무적), and Carry gives its bots items by id:count on
-// top of what they start with, as the Power Elixirs a player recorded so carries, so a run compares with the recording.
-// Wealth is how much its bots spend on their gear, from 0 to 1: 0 wears only what costs nothing, 0.5 spends what
-// hunting to their level earns, and 1 wears the best of anything the world gives. Order is the order its bots put SP in,
-// as skill:level steps, each raised as soon as the class can; what it leaves over goes where the bot plans it. MesoTime
-// is the seconds of hunting a meso is worth on the ground it pins, when not what the bot would find it to be.
 type BotProfile struct {
 	Count      int      `yaml:"count"`
 	Crew       string   `yaml:"crew"`

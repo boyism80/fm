@@ -60,7 +60,6 @@ local function wear(ctx, bot, item_id, slot)
     return check(ctx, p ~= false, bot:name() .. " 착용 응답 없음: " .. item_id)
 end
 
--- A worn one-of-a-kind item counts as held, so the same item on the ground cannot be picked up.
 local function unique_worn(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, "-") == false then
@@ -154,7 +153,6 @@ local function legendary_spirit(ctx)
     return check(ctx, effect.legendary_spirit, "레전드리 스피릿 강화 이펙트가 일반 이펙트로 감")
 end
 
--- Merging stacks of more than 65535 in total keeps every item.
 local function merge_overflow(ctx)
     local bot = ctx:bot(1)
     local stacks = {}
@@ -174,7 +172,6 @@ local function merge_overflow(ctx)
     return check(ctx, (bot:items()[POTION] or 0) == 69993, "정렬 뒤 물약 개수가 바뀜: " .. tostring(bot:items()[POTION]))
 end
 
--- A dead character can neither drop meso or items nor read a return scroll.
 local function dead_refusals(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 1000 " .. POTION .. ":1," .. RETURN_SCROLL .. ":1 -", "봇초기화 완료") == false then
@@ -240,7 +237,6 @@ local function returned(ctx, bot, what)
     return check(ctx, bot:meso() == 1000, what .. " 뒤 버린 메소가 돌아오지 않음: " .. bot:meso())
 end
 
--- What a character dropped on an everlast map comes back before it is saved on logout or a channel change.
 local function everlast_drops(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 1000 " .. SNAIL_SHELL .. ":2 -", "봇초기화 완료") == false then
@@ -271,8 +267,6 @@ local function everlast_drops(ctx)
     return true
 end
 
--- A two-handed weapon and a shield never stay on together: wearing one takes the other off,
--- and a weapon taken off by the shield ends the weapon buffs.
 local function two_handed_shield(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 " .. FIGHTER .. " 0 " .. TWO_HANDED_SWORD .. ":1," .. SHIELD .. ":1 -", "봇초기화 완료") == false then
@@ -321,7 +315,6 @@ local function two_handed_shield(ctx)
     return check(ctx, bot:slot(SHIELD) ~= nil, "두손검을 끼웠는데 방패가 벗겨지지 않음")
 end
 
--- An equipped item's DEX counts toward a weapon's DEX requirement.
 local function equip_with_item_stats(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 " .. BOWMAN .. " 0 " .. DEX_ACCESSORY .. ":1," .. BOW .. ":1 -", "봇초기화 완료") == false then
@@ -343,7 +336,6 @@ local function equip_with_item_stats(ctx)
     return check(ctx, bot:slot(BOW) == nil, "DEX 37에 장신구 DEX 5로 요구 DEX 40을 채웠는데 활을 착용하지 못함")
 end
 
--- A one-of-a-kind item left on an everlast map stays there when the character already holds another.
 local function everlast_unique(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 0 " .. ONLY_MEDAL .. ":1 -", "봇초기화 완료") == false then

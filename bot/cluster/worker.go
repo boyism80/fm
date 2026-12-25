@@ -19,45 +19,35 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-// TokenEnv is the environment variable that holds the agent token, so that it does not show among the arguments.
 const TokenEnv = "FM_BOT_TOKEN"
 
 const (
-	// JobSuites is to run an agent (Agent) that takes the suites of the integration runs, and JobMeasure to play the runs
-	// of the measurements (-mode play).
 	JobSuites  = "suites"
 	JobMeasure = "measure"
 )
 
-// Work is what a worker is to run: the bot of a code, for a measurement where its job is that. The zero Work is nothing.
 type Work struct {
 	Code string `json:"code"`
 	Run  string `json:"run,omitempty"`
 }
 
-// Worker stays connected to a master and keeps the bot of the code the master names running at its job. It knows nothing
-// of what the bot does, so it need not change with it.
 type Worker struct {
-	job    string
-	master string
-	token  string
-	name   string
-	wz     string
-	dir    string
-	args   []string
-	// fetched is the code laid out in dir.
+	job     string
+	master  string
+	token   string
+	name    string
+	wz      string
+	dir     string
+	args    []string
 	fetched string
 	work    Work
 	stop    context.CancelFunc
 	ended   chan struct{}
 	mu      sync.Mutex
 	conn    *websocket.Conn
-	// unfit is what the master is told of a work this machine cannot do, nil while it can. The master is told again at
-	// each connection, as the one before may have broken before it heard.
-	unfit *Message
+	unfit   *Message
 }
 
-// NewWorker makes a worker that keeps the bot it runs in dir and gives it args besides its own.
 func NewWorker(job, master, token, name, wz, dir string, args []string) (*Worker, error) {
 	if job != JobSuites && job != JobMeasure {
 		return nil, fmt.Errorf("unknown job %q (want %s or %s)", job, JobSuites, JobMeasure)
@@ -69,8 +59,6 @@ func NewWorker(job, master, token, name, wz, dir string, args []string) (*Worker
 	return &Worker{job: job, master: master, token: token, name: name, wz: wz, dir: dir, args: args}, nil
 }
 
-// Run keeps a connection to the master, waiting 1, 2, 4 ... 30 seconds between attempts. The bot goes on without one, and
-// the master tells what to run as it connects again.
 func (a *Worker) Run() {
 	wait := time.Second
 	for {
@@ -145,7 +133,6 @@ func (a *Worker) send(msg Message) error {
 	return wsjson.Write(ctx, conn, msg)
 }
 
-// turn goes over to work.
 func (a *Worker) turn(work Work) {
 	if work == a.work {
 		return
@@ -171,14 +158,10 @@ func (a *Worker) turn(work Work) {
 	}()
 }
 
-// errUnfit is that this machine cannot do the work, however often it tries.
 var errUnfit = errors.New("this machine cannot run the code")
 
-// ExitUnfit is what the bot exits with when it cannot run where it is started, as against a crash.
 const ExitUnfit = 3
 
-// keep has the bot run until ctx ends or this machine proves unfit. A crash takes only what is under way with it, so the
-// bot starts again, after 1, 2, 4 ... 30 seconds.
 func (a *Worker) keep(ctx context.Context, work Work) {
 	log.Printf("worker %s: runs code %s %s", a.name, work.Code, work.Run)
 	for wait := time.Second; ; wait = min(wait*2, 30*time.Second) {
@@ -216,7 +199,6 @@ func (a *Worker) keep(ctx context.Context, work Work) {
 	}
 }
 
-// fetch lays out the code, and looks whether the data here is that it was pushed with.
 func (a *Worker) fetch(ctx context.Context, id string) error {
 	if a.fetched == id {
 		return nil
@@ -225,7 +207,6 @@ func (a *Worker) fetch(ctx context.Context, id string) error {
 	if err := os.RemoveAll(a.dir); err != nil {
 		return err
 	}
-	// The master's address is that of its websockets.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http"+strings.TrimPrefix(a.master, "ws")+"/bundle/"+id, nil)
 	if err != nil {
 		return err
@@ -258,7 +239,6 @@ func (a *Worker) fetch(ctx context.Context, id string) error {
 	return nil
 }
 
-// start runs the bot until it ends or ctx does.
 func (a *Worker) start(ctx context.Context, id string) error {
 	path, err := filepath.Abs(program(a.dir))
 	if err != nil {

@@ -12,8 +12,6 @@ local function in_zone(map)
     return map >= ZONE_FIRST and map <= ZONE_LAST
 end
 
--- Two characters asking the clerk at once never share a general zone: one entry at a time goes through, and the
--- other is sent to another zone or turned away.
 local function concurrent_zones(ctx)
     local first, second = ctx:bot(0), ctx:bot(1)
     for _, bot in ipairs({ first, second }) do

@@ -10,12 +10,10 @@ const DateTimeLayout = "2006-01-02 15:04:05"
 
 var ErrInvalidDateTime = errors.New("invalid datetime")
 
-// ParseDateTime reads a UTC datetime, the form servers pass to each other.
 func ParseDateTime(raw string) (time.Time, error) {
 	return parseDateTime(raw, time.UTC)
 }
 
-// ParseLocalDateTime reads a datetime a person typed in the server's time zone.
 func ParseLocalDateTime(raw string) (time.Time, error) {
 	return parseDateTime(raw, time.Local)
 }
@@ -51,7 +49,6 @@ func SyncDateTime(reset bool, raw string) error {
 	return SetAbsoluteString(raw)
 }
 
-// DateTimeTable splits t in the server's time zone, the time players are shown.
 func DateTimeTable(t time.Time) (year, month, day, hour, minute, second int) {
 	local := t.In(time.Local)
 	year, mon, day := local.Date()

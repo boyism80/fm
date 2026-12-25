@@ -155,7 +155,6 @@ function M.check(me)
     end
 end
 
--- Runs after recheck_medals, on the boards internal just sent.
 function M.take_back_lost(me)
     for kind in pairs(MEDALS) do
         if M.owns(me, kind) and not holds_first(me, kind) then

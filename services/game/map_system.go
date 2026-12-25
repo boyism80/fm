@@ -43,7 +43,6 @@ func NewMapSystem(gw GameWorld, server *core.ServerCore, mapListener MapListener
 func (s *MapSystem) Start() error { return nil }
 func (s *MapSystem) Stop()        {}
 
-// PreCreate creates every fixed map with its actor, and the nil actor that handles packets between maps.
 func (s *MapSystem) PreCreate() {
 	actors := s.gw.Systems().Get[*c_actor.ActorRegistry]()
 	s.subscribeDeadLetters()
@@ -119,7 +118,6 @@ func (s *MapSystem) GetInstance(instanceKey uint32) *Map {
 	return s.instances[instanceKey]
 }
 
-// CreateInstanceMap returns an instance that closes when its last character leaves, or after InstanceLease if nobody ever enters.
 func (s *MapSystem) CreateInstanceMap(templateID uint32, opts MapInitOpts) (*Map, error) {
 	if s.gw == nil {
 		return nil, fmt.Errorf("map system not ready")
@@ -167,7 +165,6 @@ func (s *MapSystem) CreateStateMachineMap(templateID uint32, sm *StateMachine, o
 	return mapInstance, nil
 }
 
-// RemoveInstanceMap runs once the instance has closed: no character is on it or on the way, and no owner holds it.
 func (s *MapSystem) RemoveInstanceMap(instanceKey uint32) error {
 	if s.gw == nil {
 		return fmt.Errorf("map system not ready")
@@ -204,8 +201,6 @@ func (s *MapSystem) RemoveInstanceMap(instanceKey uint32) error {
 	return nil
 }
 
-// CloseInstance refuses new arrivals, takes down its doors and sends everyone on the map to its return map;
-// the map is removed when the last ref goes.
 func (s *MapSystem) CloseInstance(m *Map) {
 	if !m.IsInstance() {
 		return

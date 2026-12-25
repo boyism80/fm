@@ -1,6 +1,5 @@
 package game
 
-// PartyMember is server-side party member state (decoupled from protobuf).
 type PartyMember struct {
 	worldID       uint32
 	characterID   uint32
@@ -20,7 +19,6 @@ func (m *PartyMember) GetMapId() uint32         { return m.mapID }
 func (m *PartyMember) GetChannelIndex() *int32  { return m.channelIndex }
 func (m *PartyMember) GetDoor() *PartyDoor      { return m.door }
 
-// Clone returns a deep copy of the member.
 func (m *PartyMember) Clone() *PartyMember {
 	if m == nil {
 		return nil

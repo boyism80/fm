@@ -59,8 +59,6 @@ func (ch *Character) luaAdminFuncs() map[string]lua.LGFunction {
 				return 0
 			}
 		},
-		// start_tape(memo) records the character's packets under logs/hunt for a load bot to read (StartTape) and returns
-		// the tape's path, or nil and the error.
 		"start_tape": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			name := ch.GetName() + "-" + clock.Now().Format("20060102-150405")
@@ -76,7 +74,6 @@ func (ch *Character) luaAdminFuncs() map[string]lua.LGFunction {
 			L.Push(lua.LString(path))
 			return 1
 		},
-		// stop_tape() ends the tape and returns its path, nil when none was running.
 		"stop_tape": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			path := ch.StopTape()

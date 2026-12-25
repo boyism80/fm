@@ -173,7 +173,6 @@ local function expedite(ctx, npc, entrance, boss_map)
     return leader
 end
 
--- The leader's menu choice opens a list of names; choosing one answers with no dialog unless it is refused.
 local function pick(ctx, bot, choice, expected, index)
     local list = bot:dialog(true, choice)
     if list == nil or list.text:find(expected, 1, true) == nil then

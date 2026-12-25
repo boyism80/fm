@@ -1,6 +1,5 @@
 package wz
 
-// Healer is the healing object a field lowers while players pull its pulley; it rises back on its own.
 type Healer struct {
 	YMin    int16
 	YMax    int16

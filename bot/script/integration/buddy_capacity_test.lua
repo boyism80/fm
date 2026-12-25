@@ -28,7 +28,6 @@ local function setup(ctx, bot)
     return true
 end
 
--- Answers yes twice and returns the grandpa's last line.
 local function expand(ctx, bot)
     local oid = pq.npc(ctx, bot, GRANDPA)
     if oid == false then
@@ -79,7 +78,6 @@ local function expand_unknown(ctx, bot, mode)
     return check(ctx, text:find("확실히 가지고 있는 건가", 1, true) ~= nil, "결과를 모르는데 확장 성공 대사가 나옴: " .. text)
 end
 
--- The raise is kept by internal, so it survives a relogin.
 local function expanded(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot) == false then
@@ -102,7 +100,6 @@ local function expanded(ctx)
     return holds(ctx, bot, DEFAULT + STEP, MESO - FEE, "재접속 뒤")
 end
 
--- A reply lost after internal raised it: the fee stays held, and the timer's resend applies the same raise once.
 local function lost_timer(ctx)
     local bot = ctx:bot(1)
     if setup(ctx, bot) == false then
@@ -132,7 +129,6 @@ local function lost_timer(ctx)
     return holds(ctx, bot, DEFAULT + STEP, MESO - FEE, "재접속 뒤")
 end
 
--- A request that never reached internal survives the relogin and is applied there, once.
 local function unsent_relogin(ctx)
     local bot = ctx:bot(1)
     if expand_unknown(ctx, bot, "on") == false then

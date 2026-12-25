@@ -114,7 +114,6 @@ local function enter(ctx)
     return pq.wait_all(ctx, STAGE, 15000)
 end
 
--- A try that leaves without clearing still counts, so two of them make the clear one in three.
 local function enter_and_leave(ctx)
     if enter(ctx) == false then
         return false
@@ -150,7 +149,6 @@ local function enter_and_leave(ctx)
     return true
 end
 
--- The completion rate rounds up like the legacy endPartyQuest: one clear in three tries is 34, not 33.
 local function completion_rate(ctx)
     ctx:unhook("ranking")
     local cr = ranking ~= nil and ranking:match("CR=(%d+)") or nil
@@ -160,7 +158,6 @@ local function completion_rate(ctx)
     return true
 end
 
--- A moon bunny the mobs kill ends the quest as a failure and sends everyone out.
 local function bunny_killed(ctx)
     if enter(ctx) == false then
         return false

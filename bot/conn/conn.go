@@ -16,7 +16,6 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-// Outbound is a packet a client sends.
 type Outbound interface {
 	Opcode() byte
 	Serialize(writer *stream.StreamWriter) error

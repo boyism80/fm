@@ -6,9 +6,6 @@ import (
 
 const newCharacterMap = 10000
 
-// Atlas knows which maps a character walks to through plain portals, from a
-// return scroll town or from the map it stands on. Any other map is reached
-// through an NPC or a portal script, which a suite has to take itself.
 type Atlas struct {
 	wz   *wz.Resources
 	open map[uint32]bool

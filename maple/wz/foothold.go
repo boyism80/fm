@@ -19,7 +19,6 @@ type Foothold struct {
 	ForbidFallDown bool
 }
 
-// LadderRope is a ladder or rope at X from the top Y1 to the bottom Y2; UpperFloor lets a climber step off its top.
 type LadderRope struct {
 	ID         int16
 	X, Y1, Y2  int16

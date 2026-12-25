@@ -19,7 +19,6 @@ M.apply_buff_fixed = function(me, skill, flag, value)
     me:buff(skill, flag, value)
 end
 
--- Homing marks the first mob the attack hurt; a new mark replaces the old one.
 M.mark_homing = function(me, skill, damages)
     if skill == nil or me == nil or damages == nil then
         return
@@ -32,7 +31,6 @@ M.mark_homing = function(me, skill, damages)
     end
 end
 
--- Dark sight slows its user by the skill's WZ speed, which the buff carries.
 M.apply_dark_sight = function(me, skill)
     me:buff(skill, { [BuffFlag.Darksight] = 1 })
 end
@@ -41,7 +39,6 @@ M.apply_iron_body = function(me, skill)
     me:buff(skill)
 end
 
--- A transformation carries the skill's WZ stats along with the look.
 M.apply_morph = function(me, skill, morph)
     me:buff(skill, { [BuffFlag.Morph] = morph })
 end
@@ -147,7 +144,6 @@ M.apply_mana_reflection = function(me, skill)
     me:buff(skill, BuffFlag.ManaReflection, val)
 end
 
--- A summon's hit puts the status on each mob it damaged for 4 seconds, at the skill's prop (100 when the WZ has none).
 M.summon_status_attack = function(me, skill, damages, flag)
     local effect = skill:effect()
     local prop = 100

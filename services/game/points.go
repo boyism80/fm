@@ -99,7 +99,6 @@ func (p *Points) AssignHPMP(stat constant.StatType) bool {
 	return true
 }
 
-// ResetAP moves one point from one stat to another, as the AP reset scroll does.
 func (p *Points) ResetAP(to, from constant.StatType) bool {
 	if to == from {
 		return false

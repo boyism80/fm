@@ -38,7 +38,6 @@ func (ch *Character) Exchange(spec ExchangeSpec) ExchangeResult {
 	return ExchangeOK
 }
 
-// ExchangeByScript runs Exchange then reports cost and reward item counts in chat mode.
 func (ch *Character) ExchangeByScript(spec ExchangeSpec) ExchangeResult {
 	result := ch.Exchange(spec)
 	if result != ExchangeOK || ch.listener == nil {

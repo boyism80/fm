@@ -1,5 +1,3 @@
--- The way to the ground, as one travel order; while that way has failed lately the bot holds where it is.
-
 local hunt = require("node.hunt")
 
 local go = { name = "go" }

@@ -20,15 +20,11 @@ import (
 // simStart is the clock a simulated run starts at; every run starts at the same time so a seed plays the same.
 var simStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// RunSim plays the bot of each load profile that has a tape in the config's sim against a server in this process
-// (bot/sim), once for each seed, as many at a time as there are CPUs, and writes each run's logs as a load run does,
-// under the run ID sim<profile>-<seed>. It reports each profile's runs and their mean with its standard error.
 func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 	profiles := min(len(cfg.Load.Profiles), len(cfg.Sim.Tapes))
 	if profiles == 0 {
 		return fmt.Errorf("sim: no load profile with a tape")
 	}
-	// The world's NPCs run no scripts, so a shop that sells by words is none here.
 	for town, shops := range brain.world.shops {
 		brain.world.shops[town] = slices.DeleteFunc(shops, func(sh shop) bool { return sh.talk })
 	}
@@ -109,13 +105,11 @@ func RunSim(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 	return nil
 }
 
-// simRun is what one simulated run did: its metrics, and the meso its hunt earned (sim.World.Earned).
 type simRun struct {
 	metrics *Metrics
 	earned  int64
 }
 
-// simulate plays one run until its time is up or the bot dies.
 func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, lessons *sim.Lessons, p int, seed uint64) (simRun, error) {
 	runID := fmt.Sprintf("sim%d-%d", p, seed)
 	activityLog, err := newRunLog(cfg.ReportDir, runID, "activity")
@@ -141,8 +135,6 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, lessons *s
 	return simRun{metrics: s.bot.metrics, earned: s.world.Earned()}, nil
 }
 
-// simPlay is a bot in a world of its own: the world makes the character recorded on a tape, and the bot then plays at
-// the world's clock, its ticks and the world's packets taken in time order on the goroutine that plays it.
 type simPlay struct {
 	world *sim.World
 	bot   *BotActor
@@ -165,8 +157,6 @@ func newSimPlay(cfg *config.Bot, resources *wz.Resources, brain *Brain, lessons 
 	if err := w.Load(tape, scratch); err != nil {
 		return nil, err
 	}
-	// The recording made the character; what the profile has it carry on top comes as the bot is made live (prepare),
-	// and what it would buy in the cash shop, which the world has none of, comes with it.
 	for _, entry := range a.carried() {
 		var id uint32
 		var count int
@@ -183,7 +173,6 @@ func newSimPlay(cfg *config.Bot, resources *wz.Resources, brain *Brain, lessons 
 	return &simPlay{world: w, bot: a}, nil
 }
 
-// play has the bot play for so long, until it dies or each, asked every second, says no.
 func (s *simPlay) play(long time.Duration, each func() bool) {
 	w, a := s.world, s.bot
 	var tick func()
@@ -206,8 +195,6 @@ func (s *simPlay) play(long time.Duration, each func() bool) {
 	}
 }
 
-// respec has the character learn the skills its profile gives instead of those it was recorded with, and gives it the HP
-// and MP their growth skills would have grown it.
 func (s *simPlay) respec() {
 	a := s.bot
 	b := a.b

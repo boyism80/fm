@@ -909,7 +909,6 @@ func NewResources(wzPath string) *Resources {
 	return result
 }
 
-// DropQuest is the quest a drop needs started: its own, or the one its item is registered to.
 func (r *Resources) DropQuest(d Drop) uint32 {
 	if d.Quest != 0 {
 		return d.Quest

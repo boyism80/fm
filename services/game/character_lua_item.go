@@ -38,7 +38,6 @@ func (ch *Character) luaItemFuncs() map[string]lua.LGFunction {
 			}
 
 			result := ch.ExchangeByScript(ExchangeSpec{Cost: cost, Reward: reward})
-			// Scripts tell a character it has no room for a one-of-a-kind reward it already holds.
 			if result == ExchangeOnlyHeld {
 				result = ExchangeLackCapacity
 			}

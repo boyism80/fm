@@ -15,7 +15,6 @@ local function check(ctx, ok, message)
     return true
 end
 
--- A hit beside the snowball rolls it one step; a hit away from it does nothing; running into it knocks the bot back.
 local function snowball(ctx)
     local bot = ctx:bot(0)
     if event.join(ctx, bot, "SNOWBALL", "눈덩이 굴리기", SNOWBALL_MAP) == false then

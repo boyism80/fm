@@ -7,8 +7,6 @@ import (
 	"github.com/boyism80/fm/services/game"
 )
 
-// QuestPlayTimeTimer counts play time for the daily play time quests every 9 seconds, as the original server did.
-// The cash shop is no map, so time there does not count.
 type QuestPlayTimeTimer struct{}
 
 const questPlayTimeTick = 9 * time.Second

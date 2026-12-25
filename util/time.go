@@ -2,7 +2,6 @@ package util
 
 import "time"
 
-// fileTimeEpoch is 1970-01-01 00:00 UTC as a FILETIME.
 const fileTimeEpoch = int64(116444736000000000)
 const fileTimeTicksPerSecond = int64(10_000_000)
 

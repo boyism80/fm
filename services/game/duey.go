@@ -216,7 +216,6 @@ func (d *Duey) Send(actx actor.Context, invType constant.InventoryType, slot int
 	return nil
 }
 
-// sendable checks a send against what the sender has and returns the item, the count it takes, and the meso cost.
 func (d *Duey) sendable(invType constant.InventoryType, slot int16, count int16, meso int32, quick bool, message string) (Item, int16, int64, error) {
 	if meso < 0 || count < 0 || d.owner.PersistMapID() == 0 {
 		return nil, 0, 0, ErrDueyInvalid
@@ -340,7 +339,6 @@ func (d *Duey) send(actx actor.Context, invType constant.InventoryType, slot int
 	return nil
 }
 
-// Report tells the client why a Duey request failed; a nil error reports nothing.
 func (d *Duey) Report(err error) {
 	switch {
 	case errors.Is(err, ErrDueyNotEnoughMeso):
@@ -358,7 +356,6 @@ func (d *Duey) Report(err error) {
 	}
 }
 
-// reportSend tells the sender how internal answered a send.
 func (d *Duey) reportSend(result internal.ParcelResult) {
 	switch result {
 	case internal.ParcelResult_PARCEL_RESULT_OK:

@@ -4,7 +4,6 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-// ShowSelfSafetyCharmEffect tells the client a safety charm kept the EXP a death would have taken.
 type ShowSelfSafetyCharmEffect struct {
 	Left     uint8
 	DaysLeft uint8

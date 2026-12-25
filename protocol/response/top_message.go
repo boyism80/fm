@@ -2,7 +2,6 @@ package response
 
 import "github.com/boyism80/fm/stream"
 
-// TopMessage is the one-line notice at the top of the screen (opcode 0x46).
 type TopMessage struct {
 	Message string
 }

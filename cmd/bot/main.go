@@ -260,12 +260,9 @@ func newPlayer(cfg *config.Bot) *load.Player {
 	return player
 }
 
-// runMeasure measures by itself, or where serve is not empty with the processes that connect there: it then writes its
-// address and as it ends its report to the standard output, and ends early when the standard input closes.
 func runMeasure(cfg *config.Bot, budget time.Duration, serve string) int {
 	out := os.Stdout
 	if serve != "" {
-		// What the loaders print goes with the log.
 		os.Stdout = os.Stderr
 	}
 	player := newPlayer(cfg)

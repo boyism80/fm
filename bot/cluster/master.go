@@ -15,15 +15,11 @@ import (
 //go:embed web
 var web embed.FS
 
-// Master serves the dashboard, takes agent connections and hands the suites of one run at a time to them, and lists
-// the bots that load runs keep online. Agents and load runs run the bots; the master runs none, and holds the code they
-// are run from (Push).
 type Master struct {
-	wz    string
-	dir   string
-	codes string
-	token string
-	// pushing is held while a pushed code is laid out.
+	wz        string
+	dir       string
+	codes     string
+	token     string
 	pushing   sync.Mutex
 	mu        sync.Mutex
 	run       *Run
@@ -37,8 +33,6 @@ type Master struct {
 	measure   measuring
 }
 
-// NewMaster makes a master that keeps its runs, its codes and its measurements in dir. The codes must have been pushed with
-// the game data at wz.
 func NewMaster(wz, dir, token string) (*Master, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -60,8 +54,6 @@ func NewMaster(wz, dir, token string) (*Master, error) {
 	return m, os.MkdirAll(m.codes, 0o755)
 }
 
-// ListenAndServe serves the dashboard, which asks for no token, and the agents, workers, load runs and pushes, which need
-// it from another machine.
 func (m *Master) ListenAndServe(addr string) error {
 	files, err := fs.Sub(web, "web")
 	if err != nil {

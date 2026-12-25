@@ -17,7 +17,6 @@ type familyMoveDetail struct {
 	Complete bool `json:"complete,omitempty"`
 }
 
-// familyCall is an invite or a summon waiting for the owner's answer.
 type familyCall struct {
 	from      uint32
 	name      string
@@ -90,7 +89,6 @@ func (f *Family) ShowPedigree(actx actor.Context, name string) {
 	})
 }
 
-// checkJoin is internal's join check, run early on the live characters; the owner is the senior.
 func (f *Family) checkJoin(junior *Character) internal.FamilyResult {
 	senior := f.owner
 	switch {
@@ -110,7 +108,6 @@ func (f *Family) checkJoin(junior *Character) internal.FamilyResult {
 	return internal.FamilyResult_FAMILY_RESULT_OK
 }
 
-// Invite asks a character on the owner's map to become the owner's junior.
 func (f *Family) Invite(name string) {
 	id, found := f.owner.gameWorld.Systems().Get[*DispatchSystem]().FindCharacterID(name)
 	if !found {
@@ -188,7 +185,6 @@ func (f *Family) AnswerInvite(actx actor.Context, seniorID uint32, name string, 
 	}).OnError(f.failRequest)
 }
 
-// Separate takes juniorID away from its senior: the owner removes its junior, or leaves its own senior.
 func (f *Family) Separate(actx actor.Context, juniorID uint32) {
 	if f.pending {
 		return
@@ -216,8 +212,6 @@ func (f *Family) SetPrecept(actx actor.Context, precept string) {
 	f.owner.gameWorld.Systems().Get[*InternalSystem]().SetFamilyPreceptAsync(actx, f.owner, precept).Bind(f.owner).Do(f.finishRequest).OnError(f.failRequest)
 }
 
-// Use spends the owner's reputation on a feature. Teleport and summon name a
-// family member on the same channel.
 func (f *Family) Use(actx actor.Context, feature internal.FamilyFeature, name string) {
 	if f.pending {
 		return
@@ -252,7 +246,6 @@ func (f *Family) Use(actx actor.Context, feature internal.FamilyFeature, name st
 	}
 }
 
-// summon asks the target first; the owner pays only when the target accepts, in AnswerSummon.
 func (f *Family) summon(targetID uint32) {
 	ownerID, ownerName, role := f.owner.GetID(), f.owner.GetName(), f.owner.role
 	mapName, _ := f.owner.gameWorld.GetResources().GetMapName(f.owner.GetMap().TemplateID())
@@ -308,8 +301,6 @@ func (f *Family) AnswerSummon(name string, accepted bool) {
 	f.moveTo(internal.FamilyFeature_FAMILY_FEATURE_SUMMON, summoned.from)
 }
 
-// moveTo reads the target's map on the target's actor, then starts the move
-// back on the owner's actor.
 func (f *Family) moveTo(feature internal.FamilyFeature, targetID uint32) {
 	ownerID, role, origin := f.owner.GetID(), f.owner.role, f.owner.GetMap()
 	dispatch := f.owner.gameWorld.Systems().Get[*DispatchSystem]()

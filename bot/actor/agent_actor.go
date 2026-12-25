@@ -8,8 +8,6 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// AgentActor runs the suites a cluster master assigns, one suite per seat. report is called on the actor's
-// goroutine with the run of the suite and a SuiteStarted or SuiteFinished.
 type AgentActor struct {
 	cfg    *config.Bot
 	wz     *wz.Resources

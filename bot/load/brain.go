@@ -20,13 +20,6 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// Brain is the decision script every bot runs: its activity tree (`tree`) turns a snapshot of the bot into the
-// activity the bot is in, one action, and the branch that chose it. Each bot runs it in its own Lua state, so the
-// script's state is that bot's memory. `brain.lua` puts the tree together from the modules beside it, which it
-// requires by their path (`node/hunt.lua` is `node.hunt`); every file is compiled once for all bots. The variant
-// names the version of the script under trial, which the script reads as VARIANT; FERRY_WARP tells it to cross the
-// sea by the map command rather than by ship, TRAVEL_WARP to take every trip by it, and GROUND is the ground the bot's
-// profile pins, 0 when it pins none.
 type Brain struct {
 	proto      *lua.FunctionProto
 	modules    map[string]*lua.FunctionProto
@@ -34,9 +27,7 @@ type Brain struct {
 	variant    string
 	ferryWarp  bool
 	travelWarp bool
-	// casts are the buffs and summons the script keeps up (skills.BUFFS and skills.SUMMONS): a buff of no other id
-	// is never cast.
-	casts map[uint32]bool
+	casts      map[uint32]bool
 }
 
 func NewBrain(dir, variant string, ferryWarp, travelWarp bool, world *World) (*Brain, error) {
@@ -82,7 +73,6 @@ func NewBrain(dir, variant string, ferryWarp, travelWarp bool, world *World) (*B
 	return br, nil
 }
 
-// castList reads the buffs and summons the script keeps up from its skills module.
 func (br *Brain) castList() (map[uint32]bool, error) {
 	proto := br.modules["lib.skills"]
 	if proto == nil {
@@ -111,7 +101,6 @@ func (br *Brain) castList() (map[uint32]bool, error) {
 	return casts, nil
 }
 
-// state makes the Lua state of one bot with the world queries the script may call.
 func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	L := lua.NewState(lua.Options{CallStackSize: 64, RegistrySize: 1024 * 4})
 	w := br.world
@@ -153,8 +142,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 			for id := range g.mobs {
 				meet(id)
 			}
-			// The mobs of the maps on the walk from the ground's town, hunted or not, strike the bot on its way there
-			// and back, so their hardest blow counts as the ground's too.
 			for _, id := range w.passed(g.town, g.mapID, opened) {
 				for _, sp := range w.wz.Maps[id].MobSpawns {
 					if w.wz.Monsters[sp.ID] != nil {
@@ -239,8 +226,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 	L.SetGlobal("shops", L.NewFunction(func(L *lua.LState) int {
 		t := L.NewTable()
 		for _, sh := range w.shops[uint32(L.CheckInt(1))] {
-			// A shop that sells by words sells only to a bot that has done its quest, and only as many of a good a day
-			// as it has left (left) and a talk lets through (most).
 			if sh.quest != 0 && a.b.Quests[uint16(sh.quest)] != response.QuestWireStatusCompleted {
 				continue
 			}
@@ -265,7 +250,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(t)
 		return 1
 	}))
-	// rationed is the towns with a shop that sells the bot goods only so many a day (shop.daily).
 	L.SetGlobal("rationed", L.NewFunction(func(L *lua.LState) int {
 		t := L.NewTable()
 		for _, town := range slices.Sorted(maps.Keys(w.shops)) {
@@ -330,7 +314,6 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		L.Push(lua.LNumber(w.npcs[uint32(L.CheckInt(1))]))
 		return 1
 	}))
-	// Whether the door named so on the bot's map stands open: a reactor the server plays shut by a state past the first.
 	L.SetGlobal("door_open", L.NewFunction(func(L *lua.LState) int {
 		open := false
 		for _, r := range a.b.Reactors {
@@ -473,15 +456,6 @@ func skillTable(L *lua.LState, a *BotActor, id uint32) lua.LValue {
 	return t
 }
 
-// Decide runs the script on a fresh snapshot of the bot. `observe(s)` first takes in what happened, so no event is
-// lost to whatever acts. Then it descends the activity tree (`tree`) and moves the bot to the nodes it settles on.
-// The reflexes of those nodes (`reflexes`, outer nodes first) may cut in without leaving the activity. The first that
-// uses an item goes beside whatever the bot does (Action.anytime), as aside, and keeps no other reflex from acting;
-// the first of any other action is the plan. When none is, the leaf plans: its `act(s)` answers one action or a list
-// of them, and is asked only as the bot comes to the leaf or its plan runs out, so keep is true while the leaf's plan
-// runs on. A leaf to be asked while an item goes aside is asked once that item is used. A leaf that answers nothing
-// changed what the tree stands on (it chose a ground, finished its errands), so the tree is descended again, up to
-// treePasses times.
 func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *order, keep bool) {
 	if a.L == nil {
 		L, err := br.state(a)
@@ -563,9 +537,6 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *ord
 		if stayed && a.orders.active() {
 			return nil, aside, true
 		}
-		// The item goes before the leaf is asked: a leaf may weigh every ground (choose), and a Corsair hit to its drink
-		// line drank six seconds later, after that, and died (docs/bot-history.ko.md 2026-12-16). The leaf is asked as
-		// the item's use ends, when the bot reconsiders.
 		if aside != nil {
 			return nil, aside, false
 		}
@@ -582,8 +553,6 @@ func (br *Brain) Decide(a *BotActor, events []string) (plan []*order, aside *ord
 	return nil, aside, false
 }
 
-// rule asks the script's rule `rules[name](s, to, why, town)` for the next step of an order, from a fresh snapshot:
-// an action and the branch that chose it, or nil when the rule has none.
 func (br *Brain) rule(a *BotActor, name string, act *Action) (*Action, string) {
 	L := a.L
 	rules, ok := L.GetGlobal("rules").(*lua.LTable)
@@ -609,11 +578,8 @@ func (br *Brain) rule(a *BotActor, name string, act *Action) (*Action, string) {
 	return parseAction(t, a.now), via.String()
 }
 
-// treePasses is how many times one decision descends the tree while leaves answer nothing.
 const treePasses = 3
 
-// descend walks the tree from the root, at each node into the first child whose `when(s)` holds (a child with no
-// `when` always does), down to a leaf.
 func (br *Brain) descend(L *lua.LState, root *lua.LTable, s *lua.LTable) ([]*lua.LTable, []string, error) {
 	var nodes []*lua.LTable
 	var names []string
@@ -652,8 +618,6 @@ func (br *Brain) descend(L *lua.LState, root *lua.LTable, s *lua.LTable) ([]*lua
 	return nodes, names, nil
 }
 
-// move takes the bot from the nodes it stood in to the given ones: it leaves the nodes it no longer stands in
-// (`leave`, deepest first) and enters the new ones (`enter`, outer first).
 func (br *Brain) move(L *lua.LState, a *BotActor, nodes []*lua.LTable, s *lua.LTable) error {
 	kept := 0
 	for kept < len(nodes) && kept < len(a.activity.nodes) && nodes[kept] == a.activity.nodes[kept] {
@@ -673,7 +637,6 @@ func (br *Brain) move(L *lua.LState, a *BotActor, nodes []*lua.LTable, s *lua.LT
 	return nil
 }
 
-// answer calls a leaf's act or a reflex: an action table, or nil when it has nothing to do, and the branch name.
 func (br *Brain) answer(L *lua.LState, fn lua.LValue, s *lua.LTable) (lua.LValue, string, error) {
 	if err := L.CallByParam(lua.P{Fn: fn, NRet: 2, Protect: true}, s); err != nil {
 		return nil, "", err
@@ -683,7 +646,6 @@ func (br *Brain) answer(L *lua.LState, fn lua.LValue, s *lua.LTable) (lua.LValue
 	return ret, via.String(), nil
 }
 
-// hook calls the node's enter or leave function, when it has one.
 func (br *Brain) hook(L *lua.LState, node *lua.LTable, name string, s *lua.LTable) error {
 	fn := node.RawGetString(name)
 	if fn == lua.LNil {
@@ -692,8 +654,6 @@ func (br *Brain) hook(L *lua.LState, node *lua.LTable, name string, s *lua.LTabl
 	return L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, s)
 }
 
-// parsePlan reads what a leaf or a reflex answered: one action, or a list of them in order, each with the branch
-// that chose it (`via`, the answer's by default) and the earlier ones of the list it needs done first (`needs`).
 func parsePlan(t *lua.LTable, via string, reflex bool, now time.Time) []*order {
 	if t.RawGetString("kind") != lua.LNil {
 		return []*order{{act: parseAction(t, now), via: via, reflex: reflex}}
@@ -720,7 +680,6 @@ func parsePlan(t *lua.LTable, via string, reflex bool, now time.Time) []*order {
 	return plan
 }
 
-// parseAction reads an action table; a hold of `seconds` ends that long after now.
 func parseAction(t *lua.LTable, now time.Time) *Action {
 	num := func(key string) float64 { return float64(lua.LVAsNumber(t.RawGetString(key))) }
 	act := &Action{
@@ -760,7 +719,6 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 	return act
 }
 
-// snapshot is what the bot knows now, in the script's words.
 func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	b := a.b
 	s := L.NewTable()
@@ -883,7 +841,6 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	return s
 }
 
-// note keeps the last lines the brain logged for the run report.
 func (a *BotActor) note(line string) {
 	log.Printf("%s: %s", a.b.Name, line)
 	a.notes = append(a.notes, fmt.Sprintf("%s %s", a.now.Format(time.TimeOnly), line))

@@ -12,13 +12,11 @@ local function check(ctx, ok, message)
     return true
 end
 
--- A new character starts with the beginner's guide, from the internal server's starting items.
 local function starting_items(ctx)
     local count = ctx:bot(0):items()[BEGINNER_GUIDE] or 0
     return check(ctx, count == 1, string.format("새 캐릭터의 초보자 안내서 %d개 (기대 1개)", count))
 end
 
--- The character list shows the stats the character was saved with and its cash weapon in the weapon sticker field.
 local function saved_overview(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 100 0 " .. CASH_WEAPON .. ":1 -", "봇초기화 완료") == false then

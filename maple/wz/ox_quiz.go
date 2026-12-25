@@ -6,7 +6,6 @@ import (
 	"strconv"
 )
 
-// OXQuestion is one question of Etc.wz/OXQuiz.img. The client shows the text itself from the set and id.
 type OXQuestion struct {
 	Set uint8
 	ID  uint16

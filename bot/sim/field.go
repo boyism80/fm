@@ -11,11 +11,8 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// fieldTick is how often the game server's field refills its mobs (Map.TickMobSpawns runs on the field's update).
 const fieldTick = time.Second
 
-// field is one map of the world: its mobs, the drops on its ground, and its spawn points. It stays when the bot
-// leaves, as the game server's field does.
 type field struct {
 	w        *World
 	id       uint32
@@ -51,14 +48,12 @@ type drop struct {
 	pos    types.Vector2[int16]
 }
 
-// spawnPoint is a mob spawn of the map and when it may put out its mob again (services/game MobSpawn).
 type spawnPoint struct {
 	wz     wz.MobSpawn
 	alive  int
 	nextAt time.Time
 }
 
-// field is map id, made the first time the bot enters it and filled with a mob at every spawn point (Map.Respawn).
 func (w *World) field(id uint32) *field {
 	if f, ok := w.fields[id]; ok {
 		return f
@@ -96,8 +91,6 @@ func (w *World) field(id uint32) *field {
 	return f
 }
 
-// enter shows the bot the field it came into: its NPCs, its mobs, which the bot controls as the only one there, and
-// the drops on its ground.
 func (f *field) enter() {
 	for _, n := range f.npcs {
 		f.w.send(&response.SpawnNpc{NPC: n, Visible: true})
@@ -112,8 +105,6 @@ func (f *field) enter() {
 	}
 }
 
-// refill puts out mobs once per MobSpawnInterval, up to MobLimit, from the spawn points taken in random order
-// (services/game Map.TickMobSpawns).
 func (f *field) refill() {
 	if f.wz == nil || f.w.now.Sub(f.refilled) < f.wz.MobSpawnInterval {
 		return
@@ -139,7 +130,6 @@ func (f *field) refill() {
 	}
 }
 
-// ready reports whether the spawn point may put out its mob (services/game MobSpawn.ready).
 func (s *spawnPoint) ready(now time.Time, mobile bool) bool {
 	if s.wz.MobTime < 0 || now.Before(s.nextAt) {
 		return false
@@ -150,7 +140,6 @@ func (s *spawnPoint) ready(now time.Time, mobile bool) bool {
 	return s.alive < 1
 }
 
-// removed counts the spawn point's mob gone and sets when it puts out the next (services/game MobSpawn.removed).
 func (s *spawnPoint) removed(now time.Time, players int, delayRate float64, coin bool) {
 	s.alive = max(0, s.alive-1)
 	if s.wz.FieldBoss {
@@ -165,8 +154,6 @@ func (s *spawnPoint) removed(now time.Time, players int, delayRate float64, coin
 	s.nextAt = now.Add(delay + max(0, s.wz.MobTime))
 }
 
-// spawnFrom puts the spawn point's mob one pixel above the foothold below its point (services/game
-// Map.spawnFrom, Map.SpawnMob).
 func (f *field) spawnFrom(s *spawnPoint) bool {
 	model, ok := f.w.wz.Monsters[s.wz.ID]
 	if !ok {
@@ -211,8 +198,6 @@ func (m *mob) dto() *dto.Mob {
 	return d
 }
 
-// hit takes damage off mob m and kills it at 0 HP; a mob left alive shows its HP to its attacker
-// (services/game Mob.TakeDamage).
 func (f *field) hit(m *mob, damage uint64) {
 	if damage == 0 || m.hp == 0 {
 		return
@@ -225,14 +210,11 @@ func (f *field) hit(m *mob, damage uint64) {
 	f.kill(m)
 }
 
-// kill gives the bot the mob's exp, drops its reward, and takes it off the field (services/game Mob.onDead,
-// Map.RemoveMob).
 func (f *field) kill(m *mob) {
 	exp := uint64(m.model.EXP)
 	if b, ok := m.buffs[constant.MobBuffShowdown]; ok {
 		exp = exp * uint64(100+int(b.x)) / 100
 	}
-	// A Holy Symbol on a character with no party in the map gives a third of its x (services/game Buffs.HolySymbolExpRate).
 	if x, ok := f.w.me.Buff(constant.BuffFlagHolySymbol); ok && x > 0 {
 		exp = exp * uint64(150+x) / 150
 	}
@@ -247,10 +229,6 @@ func (f *field) kill(m *mob) {
 	m.spawn.removed(f.w.now, 1, f.wz.MobRespawnDelayRate, f.w.rng.IntN(2) == 0)
 }
 
-// dropReward rolls the mob's drop rows and the global ones at the server's drop rate (a bot has no drop bonus, so
-// both take the rate alone) and puts what drops on the ground around the mob, every 25 px out from it by turns
-// (services/game Mob.dropItems). What a quest asks for, named by a mob's row or registered to its item, drops for none
-// who is not on it, as the character never is; a global row needs only its own.
 func (f *field) dropReward(m *mob) {
 	type rolled struct {
 		itemID uint32
@@ -311,8 +289,6 @@ func (f *field) dropReward(m *mob) {
 	}
 }
 
-// expire takes away drop dr if it still lies where it fell, as the server does a mob's drop ItemExpireTime after it
-// fell (services/game map_everlast.go: an everlast map keeps only what players drop).
 func (f *field) expire(dr *drop) {
 	if f.drops[dr.oid] != dr {
 		return

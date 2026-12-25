@@ -47,7 +47,6 @@ export type Person = {
     level: number;
     classId: number;
     map: string;
-    /** The channel it plays in, "cashshop", or null while it is offline. */
     place: number | "cashshop" | null;
     meso: number;
     fame: number;
@@ -91,7 +90,6 @@ function placeOf(session: AccountSession | null | undefined, characterId: number
     return session.state === AccountSessionState.ACCOUNT_SESSION_STATE_GAME ? session.channelId : null;
 }
 
-/** Finds characters of all worlds, with what belongs to them in the other databases. */
 export class Characters {
     constructor(
         private readonly ctx: InternalContext,
@@ -142,7 +140,6 @@ export class Characters {
         return (await this.rows("id = $1", [characterId]))[0] ?? null;
     }
 
-    /** In the order of the ids. Characters that are gone are left out. */
     async byIds(ids: number[]): Promise<Person[]> {
         const people = new Map(
             (await this.describe(await this.rows("id = ANY($1::int[])", [ids]))).map((one) => [one.id, one]),

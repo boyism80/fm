@@ -1,15 +1,9 @@
--- The trip for pet food: once the food the bot carries feeds its pet for less than a stock of hunting (bag.STOCK) and
--- neither the town it is in nor the town of its ground sells any, the bot goes to the nearest town that sells food it
--- can pay for, as one travel order, and the errands there buy it (upkeep). While that way has failed lately the bot
--- holds where it is.
-
 local bag = require("lib.bag")
 local hunt = require("node.hunt")
 local travel = require("lib.travel")
 
 local feed = { name = "feed" }
 
--- The least a food the pet eats costs in the shops of town, nil when they sell none.
 local function cheapest(s, town)
     local least = nil
     for _, sh in ipairs(shops(town)) do
@@ -22,7 +16,6 @@ local function cheapest(s, town)
     return least
 end
 
--- The town the bot goes to for pet food, nil when it needs none or gets it on its way anyway.
 local function food_town(s)
     if s.pet == nil or bag.food(s) >= s.pet.hunger * bag.STOCK then
         return nil

@@ -443,7 +443,6 @@ local function ranged_ammo(ctx)
     return true
 end
 
--- The beginner buffs put their WZ value on the caster, and recovery heals that much every 5 seconds.
 local function beginner_buffs(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 10, 0, "-") == false then
@@ -490,7 +489,6 @@ local function beginner_buffs(ctx)
     return true
 end
 
--- A poison mist poisons a mob standing in it. Each tick poisons at the level's chance (70% at level 30).
 local function poison_mist(ctx)
     local bot = ctx:bot(1)
     if setup(ctx, bot, 120, FP_MAGE, "-") == false then
@@ -539,7 +537,6 @@ local function poison_mist(ctx)
     return check(ctx, bunny_poisoned == false, "독 안개 안의 월묘가 중독됨")
 end
 
--- A poison bomb leaves a poison mist where it is thrown, which poisons a mob that comes in later.
 local function poison_bomb(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 120, NIGHT_WALKER, CLAW .. ":1," .. STAR .. ":100") == false then
@@ -611,7 +608,6 @@ local function potion_heal(ctx, bot)
     return p.stats[HP] - hit.stats[HP]
 end
 
--- Alchemist at level 20 makes a potion heal 150%, for the Night Walker as for the Hermit.
 local function alchemist(ctx, bot, class, skill_id)
     if setup(ctx, bot, 70, class, RED_POTION .. ":2") == false then
         return false
@@ -642,7 +638,6 @@ local function night_walker_alchemist(ctx)
     return alchemist(ctx, ctx:bot(1), NIGHT_WALKER, ALCHEMIST_CYGNUS)
 end
 
--- A magician's natural MP recovery grows with Improving MP Recovery and the character level (16 x 70 / 10 = 112).
 local function magician_mp_recovery(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 70, FP_MAGE, "-") == false then
@@ -679,7 +674,6 @@ local function magician_mp_recovery(ctx)
     return check(ctx, gain > 100 and gain < 200, "MP 회복력 향상 16레벨 70레벨 마법사의 자연 회복 상한이 다름: " .. gain)
 end
 
--- A sauna doubles natural HP recovery (10 x 2.0), and a sauna robe makes it half again (10 x 3.0).
 local function sauna_robe_recovery(ctx)
     local bot = ctx:bot(0)
     local items = string.format("%d:1,%d:1", SAUNA_ROBES[1], SAUNA_ROBES[2])
@@ -730,7 +724,6 @@ local function sauna_robe_recovery(ctx)
     return check(ctx, robed == 30, "사우나 가운을 입은 자연 회복이 1.5배가 아님: " .. tostring(robed))
 end
 
--- A skill takes its MP once, and a use refused for want of MP takes nothing.
 local function skill_cost(ctx)
     local bot = ctx:bot(1)
     if setup(ctx, bot, 30, MAGICIAN, "-") == false or learn(ctx, bot, MAGIC_GUARD) == false then
@@ -847,7 +840,6 @@ local function melee(bot, oid, damage, skill_id)
     }
 end
 
--- Soul charge gives the sword the holy element, so a lightning-immune mob still takes the hit.
 local function soul_charge(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 70, DAWN_WARRIOR3, SWORD .. ":1") == false then
@@ -888,7 +880,6 @@ local function soul_charge(ctx)
     return check(ctx, hit ~= false, "소울 차지 공격이 번개 면역 몹에 들어가지 않음")
 end
 
--- A finisher needs a combo orb; without one the whole attack is dropped.
 local function finisher_orbs(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 70, CRUSADER, SWORD .. ":1") == false then
@@ -943,7 +934,6 @@ local function finisher_orbs(ctx)
     return check(ctx, hit(COMA, 3000), "구슬을 모은 뒤 코마가 들어가지 않음")
 end
 
--- Sacrifice costs the attacker a part of the damage dealt, a boss included.
 local function sacrifice_boss(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 70, DRAGON_KNIGHT, SPEAR .. ":1") == false then
@@ -1104,7 +1094,6 @@ local function charge_blow(ctx)
         "맞힌 차지 블로우가 차지를 풀지 않음")
 end
 
--- Fire Demon leaves the mob weak to fire and poisons it, a fire resistant mob included.
 local function fire_demon_poison(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 120, FP_ARCH_MAGE, "-") == false then
@@ -1136,7 +1125,6 @@ local function fire_demon_poison(ctx)
     return check(ctx, p ~= false, "파이어 데몬에 맞은 불 저항 몹이 중독되지 않음")
 end
 
--- Rage trades the WZ's negative pdd of defense for its attack.
 local function rage_defense(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 70, FIGHTER, "-") == false then
@@ -1162,7 +1150,6 @@ local function rage_defense(ctx)
             tostring(buff_value(p, BUFF.weapon_def))))
 end
 
--- A transformation carries the skill's defense, speed, and jump along with the look.
 local function transform_stats(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 70, MARAUDER, "-") == false or learn(ctx, bot, TRANSFORM) == false then
@@ -1237,7 +1224,6 @@ local function chakra_half_hp(ctx)
     return check(ctx, healed ~= false, "HP가 절반 아래인데 챠크라가 회복하지 않음")
 end
 
--- Dragon Roar under half HP is refused before it hits; above half it costs the WZ share of max HP.
 local function dragon_roar_half_hp(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 70, DRAGON_KNIGHT, SPEAR .. ":1") == false then

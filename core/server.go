@@ -42,7 +42,7 @@ type ServerCore struct {
 	nextClientID       int
 	clientIDMutex      sync.Mutex
 	packetHandler      *PacketHandler
-	owner              any // the server that embeds this core; Bind hands it to every handler it builds
+	owner              any
 	onClientDisconnect func(Client)
 	clientFactory      func(net.Conn, int) (Client, error)
 	config             *ServerConfig
@@ -328,7 +328,6 @@ func (s *ServerCore) processPacket(client Client, encryptedData []byte) error {
 	return nil
 }
 
-// PacketActorPID is the actor that handles the client's packets now: its map's actor, or the nil actor between maps.
 func (s *ServerCore) PacketActorPID(client Client) *actor.PID {
 	if logicClient, ok := client.(interface{ GetLogicActorPID() *actor.PID }); ok {
 		if pid := logicClient.GetLogicActorPID(); pid != nil {
@@ -338,13 +337,10 @@ func (s *ServerCore) PacketActorPID(client Client) *actor.PID {
 	return s.nilActorPID
 }
 
-// SetOwner names the server that embeds this core. It is set once, before any Bind.
 func (s *ServerCore) SetOwner(owner any) {
 	s.owner = owner
 }
 
-// Bind registers the handler C builds for its request. C's New names the server type, the owner that embeds
-// this core.
 func (s *ServerCore) Bind[C HandlerConstructor[S, H, T, U], S any, H Handler[T], T RequestPtr[U], U any]() {
 	var constructor C
 	handler := constructor.New(s.owner.(S))

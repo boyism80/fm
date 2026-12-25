@@ -15,29 +15,24 @@ import (
 const (
 	WorkerWorking = "working"
 	WorkerFailed  = "failed"
-
-	// workerLost is how long a worker stays connected without a word: a computer that lost its power closes no connection.
-	workerLost = 30 * time.Second
+	workerLost    = 30 * time.Second
 )
 
-// workerConn is a worker (Worker) as the master knows it.
 type workerConn struct {
-	job   string
-	name  string
-	host  string
-	slots int
-	conn  *websocket.Conn
-	out   chan Message
-	seen  time.Time
-	lost  bool
-	// worked is the work the rest is of: how often its bot crashed, whether it cannot do it, and why, by the last of these.
+	job     string
+	name    string
+	host    string
+	slots   int
+	conn    *websocket.Conn
+	out     chan Message
+	seen    time.Time
+	lost    bool
 	worked  Work
 	crashes int
 	unfit   bool
 	fault   string
 }
 
-// fails reports whether the worker cannot do the work.
 func (a *workerConn) fails(work Work) bool {
 	return a.unfit && a.worked == work
 }
@@ -156,7 +151,6 @@ func (m *Master) acceptWorker(w http.ResponseWriter, r *http.Request) {
 
 	a := &workerConn{job: hello.Job, name: hello.Name, host: hello.Host, slots: hello.Seats, conn: conn, out: make(chan Message, 16), seen: time.Now()}
 	m.mu.Lock()
-	// One that connects again takes the row it had. The host of a pod is new each time, so it does not tell them apart.
 	m.workers = slices.DeleteFunc(m.workers, func(old *workerConn) bool {
 		if old.name != a.name || old.job != a.job {
 			return false

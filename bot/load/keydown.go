@@ -12,7 +12,6 @@ import (
 // server takes at most 8 attacks a second (cheat_tracker attackRatePerSecond), so the bot shoots that often.
 const keyDownShot = 125 * time.Millisecond
 
-// keyDown is the keydown attack the bot holds: since when, facing which way, and when a stream next shoots.
 type keyDown struct {
 	skill uint32
 	left  bool
@@ -20,8 +19,6 @@ type keyDown struct {
 	shot  time.Time
 }
 
-// strikeTime is how long one attack of the skill holds the bot, swung in the given time: the swing, after the full
-// hold of a keydown attack that strikes on release, or the shot interval of a stream.
 func strikeTime(skill uint32, swing time.Duration) time.Duration {
 	t := traitOf(skill)
 	if t.stream {
@@ -30,9 +27,6 @@ func strikeTime(skill uint32, swing time.Duration) time.Duration {
 	return t.hold + swing
 }
 
-// chargeFactor is what a keydown attack held for charge does of its full damage: (10 + 90·held/longest)%, the held
-// time truncated to the longest hold (the server's attack.ordinary, as the client figures it). A stream's shots go
-// with no charge and do their full damage.
 func chargeFactor(skill uint32, charge uint32) float64 {
 	hold := traitOf(skill).hold
 	if hold == 0 || charge == 0 {
@@ -42,8 +36,6 @@ func chargeFactor(skill uint32, charge uint32) float64 {
 	return float64(10+int(90*min(float64(charge), longest)/longest)) / 100
 }
 
-// press starts a keydown attack the way the client does when its key goes down (Skill_KeyDownStart 0x7BD712): it
-// sends the skill with the facing and the skill's prepare action, so the others see the character gather it.
 func (e *huntExec) press(a *BotActor, skill uint32, left bool) status {
 	sk := a.wz.Skills[skill]
 	flags := actionCodes[sk.Prepare] & 0x7F
@@ -58,9 +50,6 @@ func (e *huntExec) press(a *BotActor, skill uint32, left bool) status {
 	return status{kind: running}
 }
 
-// hold goes on with the keydown attack held. A stream shoots at what is in front each interval and lets go once
-// nothing is or it cannot shoot; another lets go at the longest hold and strikes then with the time held, at least
-// 30 ms (Skill_KeyDownRelease 0x7B17F5).
 func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 	k := a.held
 	if traitOf(k.skill).stream {
@@ -98,8 +87,6 @@ func (e *huntExec) hold(a *BotActor, me types.Point[int16]) status {
 	return status{kind: running}
 }
 
-// release lets go of a held stream: the client sends the skill as cancelled, which ends the gathering the others see
-// (Skill_SendCancel 0x7C01CE).
 func (e *huntExec) release(a *BotActor) status {
 	k := a.held
 	a.held = nil

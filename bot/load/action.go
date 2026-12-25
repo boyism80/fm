@@ -22,17 +22,12 @@ type status struct {
 
 func failWith(reason string) status { return status{kind: failed, reason: reason} }
 
-// executor runs one action against the server: it sends at the client's pace and reads the answers.
 type executor interface {
 	tick(a *BotActor) status
 	receive(a *BotActor, pkt any)
 	stop(a *BotActor)
 }
 
-// Action is what the brain decided, in the brain's words; its executor is made when it starts. Order is the number
-// the brain gave the action in its plan, 0 for none, by which it reads how the action ended. Why names the steps of
-// a travel ("go") after the errand it serves, and Town is the town its map belongs to, for the taxis there. Till is
-// when a hold ends, so a hold that a reflex cut into still ends then.
 type Action struct {
 	Kind   string
 	Map    uint32
@@ -57,15 +52,13 @@ type Action struct {
 	HPUse float64
 	// DeathTime is the seconds from a death on the ground back to it.
 	DeathTime float64
-	// Boost is the attack the potion the bot keeps up on the ground adds (BotActor.boost).
-	Boost int
-	Until map[string]float64
-	// Surplus is how many of each potion a sale sells besides the loot.
-	Surplus map[uint32]int
-	Order   int
-	Why     string
-	Town    uint32
-	Till    time.Time
+	Boost     int
+	Until     map[string]float64
+	Surplus   map[uint32]int
+	Order     int
+	Why       string
+	Town      uint32
+	Till      time.Time
 }
 
 func (act *Action) key() string {
@@ -76,8 +69,6 @@ func (act *Action) same(o *Action) bool {
 	return act.key() == o.key() && act.Pos == o.Pos
 }
 
-// anytime reports whether the character makes the action whatever it does: the client uses an item as it falls, walks
-// or strikes (SendUseItem 0x83C227), but starts nothing else before it lands.
 func (act *Action) anytime() bool {
 	return act.Kind == "use"
 }
@@ -117,7 +108,6 @@ func (act *Action) executor(a *BotActor) executor {
 	}
 }
 
-// failure blocks an action longer each time it fails again, so the brain picks something else meanwhile.
 type failure struct {
 	count int
 	until time.Time
@@ -132,7 +122,6 @@ func (a *BotActor) fail(key, why string) {
 	a.fails[key] = f
 }
 
-// keepOff blocks an action until what stands in its way leaves.
 func (a *BotActor) keepOff(key, why string, until time.Time) {
 	f := a.fails[key]
 	f.count++

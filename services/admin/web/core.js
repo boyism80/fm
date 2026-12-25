@@ -58,7 +58,6 @@ const CLASSES = {
 const KNIGHTS = { 11: "소울마스터", 12: "플레임위자드", 13: "윈드브레이커", 14: "나이트워커", 15: "스트라이커" };
 const classOf = (id) => CLASSES[id] ?? KNIGHTS[Math.floor(id / 100)] ?? `클래스 ${id}`;
 
-/** An answer of the server that is not what was asked for. */
 class Refused extends Error {
     constructor(message, status) {
         super(message);
@@ -82,7 +81,6 @@ const get = (path, params = {}) => {
 const post = (path, body = {}) =>
     ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-/** The worlds with their channels as of the last look, and who is signed in. */
 let worlds = [];
 let me = null;
 async function refreshWorlds() {
@@ -134,7 +132,6 @@ const MENU = [
     ],
 ];
 
-/** The address says it all: #/<world or all>/<page>/<rest>?<filters>. A link to it opens the same view. */
 const now = { scope: null, page: "home", rest: [], params: new URLSearchParams() };
 function readAddress() {
     const [path, query = ""] = location.hash.slice(2).split("?");
@@ -153,7 +150,6 @@ function link(page, params = {}, scope = now.scope) {
 const addressOf = (page, params, scope) => link(page, params, scope).replaceAll("&amp;", "&");
 const here = (changed) => [[now.page, ...now.rest].join("/"), { ...Object.fromEntries(now.params), ...changed }];
 const param = (name) => now.params.get(name) ?? "";
-/** What is asked of the server about the page in view: its world and its filters. */
 const asked = (more = {}) => ({ world: now.scope, ...Object.fromEntries(now.params), ...more });
 const worldOf = (id) => worlds.find((one) => one.id === id);
 const world = () => worldOf(now.scope);
@@ -185,7 +181,6 @@ function when(text) {
     return dayOf(at) === dayOf(yesterday) ? `어제 ${clockOf(at)}` : `${dayOf(at)} ${clockOf(at)}`;
 }
 
-/** The looks of who is on the page, for the canvases that name them. */
 const looks = new Map();
 function face(one) {
     if (!one || !me.hasArt) {
@@ -285,7 +280,6 @@ function pagerOf({ total, page, size, rows }) {
     return `<div class="pager"><small>전체 ${comma(total)}개 중 ${comma(from + 1)}~${comma(from + rows.length)}</small><div class="row">${move("이전", page - 1, page > 1)}<small>${comma(page)} / ${comma(last)}</small>${move("다음", page + 1, page < last)}</div></div>`;
 }
 
-/** A field that finds an item by name and keeps the number of the chosen one. */
 const picker = (source, name, label, value = "") =>
     `<div class="field picker" data-picker="${source}"><span>${label}</span><input type="search" autocomplete="off" value="${esc(value)}" aria-label="${label}" placeholder="이름이나 번호로 찾아 고르기" /><input type="hidden" name="${name}" /><div class="panel" hidden></div></div>`;
 
@@ -300,7 +294,6 @@ const oddOf = (one) =>
 const legend = `<div class="legend"><span><i class="cell" style="--load:5"></i>한산</span><span><i class="cell" style="--load:50"></i>절반</span><span><i class="cell" style="--load:100"></i>가득 참</span><span><i class="cell down"></i>멈춤</span></div>`;
 const barOf = (channel) => `<div class="bar"><i style="width:${loadOf(channel)}%"></i></div>`;
 
-/** The pages of one world ask which one while all of them are chosen. */
 const chooseWorld = (title, note) =>
     head(title, note) +
     card(

@@ -172,8 +172,6 @@ func (s *AllianceSystem) broadcastMemberFieldsChanged(allianceID uint32, subject
 	}
 }
 
-// BroadcastGuildsChanged sends every online alliance member the alliance info and guild list again, after a guild's
-// members changed.
 func (s *AllianceSystem) BroadcastGuildsChanged(allianceID uint32) {
 	info, guilds := s.ShowData(allianceID)
 	if info == nil {

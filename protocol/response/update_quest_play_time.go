@@ -7,7 +7,6 @@ import (
 	"github.com/boyism80/fm/util"
 )
 
-// UpdateQuestPlayTime is the binary PTR record of a daily play time quest: today's seconds and the days counted.
 type UpdateQuestPlayTime struct {
 	QuestID uint16
 	Today   uint16

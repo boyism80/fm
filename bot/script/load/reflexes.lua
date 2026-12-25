@@ -1,11 +1,8 @@
--- Reflexes cut into whatever the living bot is doing and leave it to go on afterwards: potions and buffs.
-
 local bag = require("lib.bag")
 local skills = require("lib.skills")
 local travel = require("lib.travel")
 local hunt = require("node.hunt")
 
--- Drink toward the top of the band of HP or MP (stat) once under its drink line.
 local function survive(stat)
     return function(s)
         local band = bag.band(s, stat)

@@ -333,7 +333,6 @@ func (t *CarnivalTeam) broadcastPartyCP(origin *Character) {
 	}
 }
 
-// Only members standing on field can be hit; a skill that targets all still misses each one by chance.
 func (t *CarnivalTeam) Debuff(field *Map, skillID uint32) bool {
 	if t.match == nil || t.match.GetState() != CarnivalStateBattle {
 		return false

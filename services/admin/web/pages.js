@@ -17,7 +17,6 @@ const COUPON_VALUES = {
     3: (one) => `${comma(one.value)}메소`,
 };
 
-/** Each page asks for what it shows and answers with its content. */
 const PAGES = {
     async home() {
         const [summary, users] = await Promise.all([
@@ -432,7 +431,6 @@ function tiles(list = channelsOf(now.scope), chosen = null) {
     return `<div class="tiles">${list.map(({ channel }) => `<a class="${channel.alive ? "" : "down"}" ${channel.id === chosen ? `aria-current="true"` : ""} href="${link("servers", { ...kept, channel: channel.id })}"><small>${channel.id + 1}채널</small><b class="${channel.alive ? "" : "bad"}">${channel.alive ? comma(channel.online) : "멈춤"}</b>${barOf(channel)}</a>`).join("")}</div>`;
 }
 
-/** Which worlds an action goes to. With one world in view only that one is marked, so nothing reaches the rest unasked. */
 function worldChecks() {
     if (worlds.length === 1) {
         return "";

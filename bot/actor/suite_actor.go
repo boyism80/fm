@@ -170,7 +170,6 @@ func (a *SuiteActor) start(ctx actor.Context) {
 	}
 }
 
-// load runs the suite file, which only defines the suite; no scenario runs until bots enter.
 func (a *SuiteActor) load() error {
 	a.L = luax.NewState()
 	a.register()

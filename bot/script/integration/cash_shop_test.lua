@@ -578,7 +578,6 @@ local function ring_flow(ctx)
     return true
 end
 
--- A cash item got in game has a serial like one bought in the cash shop, so it goes into the locker, as in the original.
 local function game_cash_item_flow(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/아이템생성 " .. GAME_CASH_ITEM .. " 1", "아이템 생성:") == false then

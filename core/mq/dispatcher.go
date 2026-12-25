@@ -25,7 +25,6 @@ func (d *Dispatcher) Register(h JSONHandler) {
 	d.mu.Unlock()
 }
 
-// Dispatch invokes the handler for the JSON body (RabbitActor only).
 func (d *Dispatcher) Dispatch(ctx actor.Context, body []byte) {
 	var head struct {
 		EventType string `json:"event_type"`

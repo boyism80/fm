@@ -14,7 +14,6 @@ const (
 	ExchangeOK ExchangeResult = iota
 	ExchangeLackCost
 	ExchangeLackCapacity
-	// ExchangeOnlyHeld refuses a one-of-a-kind reward the character already holds, or more than one of it.
 	ExchangeOnlyHeld
 )
 
@@ -48,7 +47,6 @@ type ExchangeSpec struct {
 	Reward ExchangeSide
 }
 
-// include adds count of an existing item; its kind and expiration decide its slots, as when it is added.
 func (side *ExchangeSide) include(item Item, count uint16) {
 	side.objects = append(side.objects, exchangeObject{item: item, count: count})
 }
@@ -120,7 +118,6 @@ func (spec ExchangeSpec) Valid(ch *Character, escrow *Escrow) ExchangeResult {
 	return spec.validateItems(ch, escrow)
 }
 
-// validateItems runs the cost and the reward through a slot plan of each tab, the same plan a real add uses.
 func (spec ExchangeSpec) validateItems(ch *Character, escrow *Escrow) ExchangeResult {
 	type tabPlan struct {
 		plan *slotPlan

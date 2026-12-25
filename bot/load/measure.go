@@ -22,18 +22,12 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// huntWay is one way for a character to hunt: the skills it learned, the ground, and the seconds of hunting a bar of HP and
-// of MP is worth to it.
 type huntWay struct {
 	Skills string  `json:"skills"`
 	Ground uint32  `json:"ground"`
 	Refill float64 `json:"refill"`
 }
 
-// measured is one run of a way as the store keeps it, a JSON object a line. Everything is what the run did in the
-// Seconds it spent on the ground once settled, or since it came there for one that died; Away is the seconds it was off
-// the ground since. Due is what the drops of its kills bring on average (mobDrops), Toll the exp its death took. Windfall is the exp of the bosses it killed, which
-// come hours apart and tell nothing of what hunting there earns; Due leaves them out.
 type measured struct {
 	Version string `json:"version"`
 	Class   uint16 `json:"class"`
@@ -62,10 +56,8 @@ type measured struct {
 	Uncast   map[uint32]int `json:"uncast,omitempty"`
 }
 
-// deathWay is the seconds a death is taken to keep a character off its ground, besides the exp it takes.
 const deathWay = 60
 
-// rates is the exp and the meso a second the run earned, and the meso it spent.
 func (m *measured) rates() (exp, income, spent float64) {
 	seconds := float64(m.Seconds)
 	if m.Died {
@@ -112,8 +104,6 @@ const evenLoss = 0.05
 // pays reports whether the way earns the meso it spends, or breaks even.
 func (t *tried) pays() bool { return t.income >= t.spent*(1-evenLoss) }
 
-// subject is a character measured: its ways, what each came to, and by ground the most exp a second the ground can
-// give it (ceiling).
 type subject struct {
 	config.MeasureCharacter
 	ways    []huntWay
@@ -125,15 +115,12 @@ type subject struct {
 	settled bool
 }
 
-// guess is what a value is expected to be, and how far off that may be.
 type guess struct{ at, off float64 }
 
-// draw is a value the guess allows.
 func (g guess) draw(rng *rand.Rand) float64 {
 	return g.at + g.off*rng.NormFloat64()
 }
 
-// over is the chance that the value is over least.
 func (g guess) over(least float64) float64 {
 	return 0.5 * math.Erfc((least-g.at)/g.off/math.Sqrt2)
 }
@@ -143,17 +130,12 @@ func (g guess) again(running, n int) guess {
 	return guess{at: g.at, off: g.off / math.Sqrt(1+float64(running)/float64(n))}
 }
 
-// outlook is what a way is expected to earn: the log of its exp a second, and the log of its income over what it spends,
-// which pays from even up.
-// Whether a way pays is told only by its own runs (ran): what it spends turns on how its skills and its potions go with
-// the mobs of the ground, and no run of other skills or another refill there told it (docs/bot-history.ko.md 2026-12-23).
 type outlook struct {
 	exp, gain guess
 	even      float64
 	ran       bool
 }
 
-// pays is the chance that the way earns the meso it spends, taken as certain until it ran.
 func (o outlook) pays() float64 {
 	if !o.ran {
 		return 1
@@ -161,7 +143,6 @@ func (o outlook) pays() float64 {
 	return o.gain.over(o.even)
 }
 
-// spread is how far a value of a way lies from the mean, as the variance each side of it adds, and a run around it.
 type spread struct {
 	skills, refill, skillsRefill                           float64
 	ground, groundSkills, groundRefill, groundSkillsRefill float64
@@ -174,22 +155,16 @@ var (
 	gainSpread = spread{0.03, 0.034, 0.0055, 0.489, 0.012, 0.02, 0.003, 0.02}
 )
 
-// ceilingPull is how much of the most exp a ground can give shows in what it gives, as a power.
 const ceilingPull = 0.5
 
-// leastMeso is the share of a bar of potions a second added to both income and spending, so that a way that spends next
-// to nothing does not stand far from one that spends a little more.
 const leastMeso = 1.0 / 300
 
-// closeCall is the difference two ways are not told apart by, unlikely the chance that is let go of a better way on any
-// ground, and sureRuns the runs the best one takes to be told so.
 const (
 	closeCall = 0.05
 	unlikely  = 0.2
 	sureRuns  = 8
 )
 
-// matrix is a square matrix, a row after another.
 type matrix [][]float64
 
 func newMatrix(n int) matrix {
@@ -200,7 +175,6 @@ func newMatrix(n int) matrix {
 	return m
 }
 
-// inverse is the inverse of a matrix of variances, whose pivots are all over 0.
 func (m matrix) inverse() matrix {
 	n := len(m)
 	left, right := newMatrix(n), newMatrix(n)
@@ -228,10 +202,6 @@ func (m matrix) inverse() matrix {
 	return right
 }
 
-// forecast guesses a value of any way from the ways tried. The value is the mean, what the way's skills, its refill and the
-// two together add anywhere (sides), and what its ground adds to all, to those skills, to that refill and to the way alone,
-// each as likely as its spread. The runs of a ground tell of the others only through the sides, so each ground is worked
-// out on its own.
 type forecast struct {
 	spread  spread
 	skills  map[string]int
@@ -241,20 +211,17 @@ type forecast struct {
 	unsure  matrix
 }
 
-// groundRuns is the ways tried on a ground with what each came to, and the inverse of their variances.
 type groundRuns struct {
 	ways  []huntWay
 	found []float64
 	held  matrix
 }
 
-// sidesOf is where the sides of a way lie among those of all.
 func (f *forecast) sidesOf(c huntWay) [4]int {
 	skills, refill := f.skills[c.Skills], f.refills[c.Refill]
 	return [4]int{0, 1 + skills, 1 + len(f.skills) + refill, 1 + len(f.skills) + len(f.refills) + skills*len(f.refills) + refill}
 }
 
-// shared is the variance two ways of one ground have in common through it.
 func (s spread) shared(x, y huntWay) float64 {
 	v := s.ground
 	if x.Skills == y.Skills {
@@ -269,7 +236,6 @@ func (s spread) shared(x, y huntWay) float64 {
 	return v
 }
 
-// forecast works out the forecast of the value found gives of what a way came to.
 func (s *subject) forecast(spread spread, found func(c huntWay, t *tried) float64) *forecast {
 	f := &forecast{spread: spread, skills: make(map[string]int), refills: make(map[float64]int), grounds: make(map[uint32]*groundRuns)}
 	for _, c := range s.ways {
@@ -295,7 +261,6 @@ func (s *subject) forecast(spread spread, found func(c huntWay, t *tried) float6
 	for i := range n {
 		switch {
 		case i == 0:
-			// Nothing is taken of the mean.
 			known[i][i] = 1e-3
 		case i <= len(f.skills):
 			known[i][i] = 1 / spread.skills
@@ -335,7 +300,6 @@ func (s *subject) forecast(spread spread, found func(c huntWay, t *tried) float6
 	return f
 }
 
-// of is the guess of a way.
 func (f *forecast) of(c huntWay) guess {
 	at, vary := 0.0, f.spread.shared(c, c)
 	sides := make([]float64, len(f.sides))
@@ -367,7 +331,6 @@ func (f *forecast) of(c huntWay) guess {
 	return guess{at: at, off: math.Sqrt(max(vary, 1e-9))}
 }
 
-// outlooks is what each way is expected to earn, by all runs so far.
 func (s *subject) outlooks() map[huntWay]outlook {
 	least := s.bar * leastMeso
 	ceiling := func(c huntWay) float64 { return math.Log(max(s.most[c.Ground], 1)) }
@@ -381,7 +344,6 @@ func (s *subject) outlooks() map[huntWay]outlook {
 		if t := s.tried[c]; t != nil && t.n > 0 {
 			o.ran, o.even = true, math.Log((t.spent*(1-evenLoss)+least)/(t.spent+least))
 		} else {
-			// No ground gives more than its most.
 			o.exp.at = min(o.exp.at, ceiling(c))
 		}
 		out[c] = o
@@ -389,8 +351,6 @@ func (s *subject) outlooks() map[huntWay]outlook {
 	return out
 }
 
-// best is the way tried that earns the most exp, of all or of those that earn the meso they spend; false where none
-// was tried.
 func (s *subject) best(looks map[huntWay]outlook, paying bool) (huntWay, bool) {
 	var best huntWay
 	found := false
@@ -405,9 +365,6 @@ func (s *subject) best(looks map[huntWay]outlook, paying bool) (huntWay, bool) {
 	return best, found
 }
 
-// told reports whether the best way, of all or of those that pay, is told from the rest: it ran sureRuns times, and there
-// is no more than an unlikely chance that some ground has a way that earns closeCall more, and pays. The ways of a ground
-// stand or fall together, so a ground counts by its likeliest one; many grounds each unlikely are together not.
 func (s *subject) told(looks map[huntWay]outlook, paying bool) bool {
 	best, ok := s.best(looks, paying)
 	if !ok || s.tried[best].n < sureRuns {
@@ -432,10 +389,6 @@ func (s *subject) told(looks map[huntWay]outlook, paying bool) bool {
 	return any <= unlikely
 }
 
-// next is the way to run next, toward the best of all and the best of those that pay in turn, whichever is not told yet
-// (told): the way that earns the most by a guess drawn for each from what is expected of it, and pays by one, so what may
-// yet be the best is tried and what is far from it is not. A way that never ran is taken to pay, and one under way counts as
-// run. False once both are told.
 func (s *subject) next(rng *rand.Rand) (huntWay, bool) {
 	looks := s.outlooks()
 	all, pays := s.told(looks, false), s.told(looks, true)
@@ -465,7 +418,6 @@ func (s *subject) next(rng *rand.Rand) (huntWay, bool) {
 	return pick, found
 }
 
-// measurement is a run of the measure mode: it picks the runs, has them played, and keeps what came of them.
 type measurement struct {
 	*Player
 	mu       sync.Mutex
@@ -477,7 +429,6 @@ type measurement struct {
 	subjects []*subject
 }
 
-// errSettled ends a measurement whose every character is settled.
 var errSettled = errors.New("every character is settled")
 
 func newMeasurement(p *Player) (*measurement, error) {
@@ -486,8 +437,6 @@ func newMeasurement(p *Player) (*measurement, error) {
 	return m, m.open()
 }
 
-// RunMeasure plays the characters of the config's measure in the simulator, as many runs at a time as there are CPUs,
-// until budget is up or every one is settled (subject.next), and reports what is best for each by all runs in the store.
 func RunMeasure(p *Player, budget time.Duration) error {
 	end := time.Now().Add(budget)
 	m, err := newMeasurement(p)
@@ -512,8 +461,6 @@ func RunMeasure(p *Player, budget time.Duration) error {
 	return nil
 }
 
-// work has play play one run after another until ctx ends, and returns why it ended, or errSettled once no run is left.
-// A run play fails to finish is as if it was never picked.
 func (m *measurement) work(ctx context.Context, play func(*measured) error) error {
 	defer context.AfterFunc(ctx, func() {
 		m.mu.Lock()
@@ -536,7 +483,6 @@ func (m *measurement) work(ctx context.Context, play func(*measured) error) erro
 	}
 }
 
-// open makes the subjects and reads what the store has of them.
 func (m *measurement) open() error {
 	settings := m.cfg.Measure
 	if len(settings.Characters) == 0 || len(settings.Refills) == 0 || settings.Store == "" {
@@ -593,7 +539,6 @@ func (m *measurement) open() error {
 	return err
 }
 
-// of is what the runs of a way came to so far.
 func (s *subject) of(c huntWay) *tried {
 	t := s.tried[c]
 	if t == nil {
@@ -603,8 +548,6 @@ func (s *subject) of(c huntWay) *tried {
 	return t
 }
 
-// subject is the character with its ways: the skills each order comes to at its level, those that come to the same
-// once, on every ground of a level it hunts, at every refill.
 func (m *measurement) subject(c config.MeasureCharacter) (*subject, error) {
 	s := &subject{MeasureCharacter: c, orders: make(map[string]string), most: make(map[uint32]float64), tried: make(map[huntWay]*tried)}
 	orders := []config.MeasureOrder{{Name: "own"}}
@@ -655,12 +598,8 @@ func (m *measurement) subject(c config.MeasureCharacter) (*subject, error) {
 	return s, nil
 }
 
-// groundsAbove is how far above its level a character is measured on grounds, as far as the bot weighs them (grounds.lua
-// ABOVE).
 const groundsAbove = 3
 
-// take is the next run: of the character run least so far that is not settled; errSettled when all are. A run under way
-// may yet unsettle one, so it waits for those before it gives up.
 func (m *measurement) take(ctx context.Context) (*subject, *measured, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -693,7 +632,6 @@ func (m *measurement) take(ctx context.Context) (*subject, *measured, error) {
 	}
 }
 
-// land takes note that a run is no longer under way, kept or not.
 func (m *measurement) land(s *subject, row *measured, kept bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -705,7 +643,6 @@ func (m *measurement) land(s *subject, row *measured, kept bool) {
 	m.landed.Broadcast()
 }
 
-// keep adds the run to the store and to what its way came to.
 func (m *measurement) keep(s *subject, row *measured) error {
 	line, err := json.Marshal(row)
 	if err != nil {
@@ -720,15 +657,12 @@ func (m *measurement) keep(s *subject, row *measured) error {
 	return err
 }
 
-// MeasureReport is how a measurement stands.
 type MeasureReport struct {
-	// Kept is the runs this measurement added to the store, and Running those under way.
 	Kept       int                 `json:"kept"`
 	Running    int                 `json:"running"`
 	Characters []MeasuredCharacter `json:"characters"`
 }
 
-// MeasuredCharacter is a character with the ways that earn it the most exp, of all and of those that pay.
 type MeasuredCharacter struct {
 	Class   uint16        `json:"class"`
 	Level   uint8         `json:"level"`
@@ -742,8 +676,6 @@ type MeasuredCharacter struct {
 	Pays    []MeasuredWay `json:"pays"`
 }
 
-// MeasuredWay is what the runs of a way came to: its exp a second, how far off that may be, and the meso a second it is
-// left with.
 type MeasuredWay struct {
 	Ground     uint32  `json:"ground"`
 	GroundName string  `json:"ground_name"`
@@ -756,10 +688,8 @@ type MeasuredWay struct {
 	Died       int     `json:"died"`
 }
 
-// waysShown is how many of a character's best ways a report lists.
 const waysShown = 5
 
-// standing is how the character stands.
 func (s *subject) standing(resources *wz.Resources) MeasuredCharacter {
 	c := MeasuredCharacter{Class: s.Class, Level: s.Level, Ways: len(s.ways), Settled: s.settled, Bar: s.bar}
 	for _, t := range s.tried {
@@ -793,7 +723,6 @@ func (s *subject) standing(resources *wz.Resources) MeasuredCharacter {
 	return c
 }
 
-// report logs how each character stands.
 func (m *measurement) report() *MeasureReport {
 	r := m.standings()
 	for _, c := range r.Characters {

@@ -13,7 +13,6 @@ import (
 
 const summonedMobRespawn = 4 * time.Second
 
-// Respawn fills every empty spawn point at once, as a script asks; it ignores the map's limit and each point's wait.
 func (m *Map) Respawn(includeNegativeMobTime bool) int {
 	if m == nil {
 		return 0
@@ -40,7 +39,8 @@ func (m *Map) Respawn(includeNegativeMobTime bool) int {
 }
 
 // TickMobSpawns refills the field once per MobSpawnInterval, as the original server did: up to MobLimit mobs, put on
-// spawn points taken in random order, so mobs left alive in one part of the map keep new ones from another part.
+// spawn points taken in random order, so mobs left alive in one part of the map keep new ones from another part. A boss
+// comes out whenever its point is ready: the ordinary mobs of a full map must not keep it away.
 func (m *Map) TickMobSpawns() {
 	if m == nil {
 		return
@@ -81,7 +81,6 @@ func (m *Map) TickMobSpawns() {
 	}
 }
 
-// Summoned spawn points stay until Reset, respawning their mob summonedMobRespawn after it dies.
 func (m *Map) SummonMob(mobID uint32, position types.Point[int16], team constant.CarnivalTeam) error {
 	mobSpawn := &MobSpawn{
 		Wz: &wz.MobSpawn{

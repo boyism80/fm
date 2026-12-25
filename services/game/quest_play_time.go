@@ -6,14 +6,10 @@ import (
 )
 
 const (
-	// playTimeDays is the days of play a daily play time quest asks for; WZ has no value for it.
-	playTimeDays = 27
-	// playTimeShownAfter is the seconds of today's play before the original server sent the record.
+	playTimeDays       = 27
 	playTimeShownAfter = 257
 )
 
-// CountPlayTime adds play time to every started quest that counts daily play time. A day counts once today's play
-// reaches the quest's dailyPlayTime, and the day's tally starts over at midnight.
 func (qc *Quests) CountPlayTime(d time.Duration) {
 	daily := RecordReset{kind: RecordResetDaily}
 	for id, qp := range qc.progress {

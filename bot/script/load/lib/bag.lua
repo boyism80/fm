@@ -1,40 +1,24 @@
--- What the bot carries: potions, scrolls and projectiles, and whether it runs short of them.
-
 local skills = require("lib.skills")
 
 local bag = {}
 
 bag.NEAREST_TOWN_SCROLL = 2030000
 
--- The share of its HP the bot keeps above the hardest blow it may meet (`danger`), so that blow never finds it under.
 local DANGER_ROOM = 0.05
 
--- The share of its wealth (bag.wealth) the bot puts into potions; the rest pays its ways (scrolls, taxis, tickets).
 bag.SPEND = 0.8
 
--- The seconds of hunting the bot wants potions for as it leaves town, and the most it buys them for, as a player fills
--- up and hunts for long.
 bag.STOCK = 1800
 bag.FULL = 3600
 
--- The seconds of hunting the bot buys its pet food for: food costs little and few towns sell it, so a player stocks up
--- for a day, as the kit does.
 bag.FOOD = 86400
 
--- The drinks of HP and of MP the bot keeps to get back to town on (needs_town).
 bag.RESERVE = 2
 
 -- The least the bot hunts on with of what its weapon fires, and of free etc and equipment slots: below either it goes
 -- back to town (needs_town), and its hunt stops (limits).
 local SHOTS, SLOTS = 50, 2
 
--- The band of its HP or MP the bot keeps to, as shares of the most: it drinks below low, and a drink fills it toward
--- high. Half its HP, or Berserk's: Berserk adds its damage only while HP is at most x percent, so a bot that has it
--- fights under that and drinks only back up to it; a third of its MP. In a map whose mobs' hardest blow takes more of
--- either (`s.danger` and `s.danger_mp`, Magic Guard's share, or `danger` of a ground weighed), the bot drinks
--- before that blow could kill it, and fills a fifth above that. Its MP keeps, above that share, the MP of its
--- dearest attack: under it the bot would cast a cheaper attack only for want of MP, and it drinks the MP it spends
--- either way.
 function bag.band(s, stat, danger)
     local band = { low = 0.5, high = 1 }
     local max = s.max_hp
@@ -49,8 +33,6 @@ function bag.band(s, stat, danger)
         end
         danger = danger or s.danger
     end
-    -- A blow that takes more than all it has leaves it at full: over that, no drink would end (a Night Lord 150 drank at
-    -- full HP in town and never left it, docs/bot-history.ko.md 2026-12-20).
     local line = math.min((danger or 0) / math.max(max, 1) + DANGER_ROOM, 1)
     if line > band.low then
         band.low = line
@@ -59,8 +41,6 @@ function bag.band(s, stat, danger)
     return band
 end
 
--- What one drink fills of HP or MP: the band between the drink line and the top, and how far under the line the blow
--- that takes the bot past it leaves it, half of the blow on average.
 function bag.missing(s, stat)
     local band = bag.band(s, stat)
     if stat == "hp" then
@@ -69,8 +49,6 @@ function bag.missing(s, stat)
     return s.max_mp * (band.high - band.low) + math.min(s.danger_mp, s.max_mp * band.low) / 2
 end
 
--- What drinking a potion `it` gives back of `stat` with `missing` of it missing, what a drink finds missing (bag.missing)
--- unless told.
 function bag.gain(s, it, stat, missing)
     local max = stat == "hp" and s.max_hp or s.max_mp
     local gain = it[stat] + it[stat .. "_rate"] * max / 100
@@ -81,11 +59,6 @@ function bag.count(s, id)
     return s.items[id] or 0
 end
 
--- Potions the bot carries for HP or MP (stat): what each fills with `missing` missing (bag.gain), how many, the price of
--- one, to buy and as a shop takes it (`sale`), and that price a point (`per`). One that fills both, as the Power Elixirs
--- a player carries, counts for each: the bot drinks it for whichever runs low. One no shop sells costs what the shops
--- ask for the HP and MP a drink of it fills (point_prices): taken at what a shop pays for it, an event's Power Elixir
--- cost nothing, and the mages that drank one at every blow looked to spend nothing (docs/bot-history.ko.md 2026-12-18).
 function bag.potions(s, stat, missing)
     local list = {}
     local hp_point, mp_point = point_prices()
@@ -102,15 +75,11 @@ function bag.potions(s, stat, missing)
     return list
 end
 
--- The potions the shops of town sell for HP or MP (stat): what each fills of a drink, its price, and
--- that price a point (`per`). One that fills both counts at its whole price for each.
 function bag.sold(s, town, stat)
     local list = {}
     for _, sh in ipairs(shops(town)) do
         for id, price in pairs(sh.items) do
             local it = price > 0 and item(id) or nil
-            -- A good a shop sells only so many of a day (`left`) cannot keep up a hunt: the errands buy it besides
-            -- (upkeep), and the hunt drinks it in place of its potion where it does better (bag.drunk).
             if it ~= nil and it.move_to <= 0 and (sh.left == nil or sh.left[id] == nil) then
                 local gain = bag.gain(s, it, stat)
                 if gain > 0 then
@@ -122,8 +91,6 @@ function bag.sold(s, town, stat)
     return list
 end
 
--- The meso the bot has, with what a shop pays for its loot and what the potions it carries for HP and MP cost at the
--- shops, so buying, which turns the one into the other, leaves it where it was. A potion that fills both counts once.
 function bag.wealth(s)
     local worth, counted = s.meso + s.loot, {}
     for _, stat in ipairs({ "hp", "mp" }) do
@@ -137,7 +104,6 @@ function bag.wealth(s)
     return worth
 end
 
--- The fullness the food the bot carries gives its pet (s.pet.foods); 0 without a pet.
 function bag.food(s)
     local total = 0
     for id, fill in pairs(s.pet ~= nil and s.pet.foods or {}) do
@@ -146,7 +112,6 @@ function bag.food(s)
     return total
 end
 
--- What of its wealth the bot puts into the potions of one trip out, and what it keeps for its ways.
 function bag.outlay(s)
     return bag.SPEND * bag.wealth(s)
 end
@@ -155,7 +120,6 @@ function bag.kept(s)
     return (1 - bag.SPEND) * bag.wealth(s)
 end
 
--- What the potions the bot carries for HP or MP fill, a drink at a time.
 function bag.held(s, stat)
     local total = 0
     for _, p in ipairs(bag.potions(s, stat)) do
@@ -164,16 +128,10 @@ function bag.held(s, stat)
     return total
 end
 
--- How many drinks the potions the bot carries for HP or MP make: each drink fills what it finds missing,
--- so a bot with more HP needs more of the same potion for one.
 function bag.drinks(s, stat)
     return bag.held(s, stat) / bag.missing(s, stat)
 end
 
--- The potions the hunt at `n` drinks for HP or MP (stat), by id, and whether it drinks any (none listed): those the
--- ground was weighed with (n.drinks), and any the bot carries that fill at least what the potion it buys (n.pot) fills
--- a drink for less a point, as the Elixirs a shop sells only so many of a day: how fast a drink fills is what set the
--- cost of the blows there, and such a potion fills no slower.
 function bag.drunk(s, n, stat)
     local drunk = {}
     for _, id in ipairs(n.drinks or {}) do
@@ -190,12 +148,6 @@ function bag.drunk(s, n, stat)
     return drunk, false
 end
 
--- What the shops of town sell only so many of a day (shop.left) that the hunt at `needs` would drink in place of its
--- potion (bag.drunk): each good once, for the first stat it fills as a drink of the potion does for less a point, all
--- that is left of it today that the bot's meso pays for (the sale takes as many talks as it needs), with the meso that
--- saves on the potion (`saved`). A hunt drinks far more than a day's sale and the good keeps, so the bot takes all of
--- it whatever it carries: bought for the seconds of one trip out, the errands of El Nath took one Elixir after the
--- trip there was weighed by the day's 150 (docs/bot-history.ko.md 2026-12-17).
 function bag.rations(s, town, needs)
     local list, taken = {}, {}
     for _, sh in ipairs(shops(town)) do
@@ -226,13 +178,6 @@ function bag.rations(s, town, needs)
     return list
 end
 
--- What the potions the bot carries for HP or MP (stat) are to the hunt at `n`: the drinks it keeps to get back to town
--- (bag.RESERVE) any of them fill, those it fills least a point first, and past those the hunt counts only the potions
--- it drinks (n.drinks) as its stock (`drinks`: `spare` points, what they fetch at a shop, `sale`), as how fast they fill is what the
--- ground was weighed with; the others are goods for a shop (`goods`, those the stock leaves past the reserve, `extra`
--- of them a stat's worth). Counted as points of any potion, a Marksman that bought white potions by the thousand
--- bought none of the potion its ground chose after one killed it, and died again on the white ones
--- (docs/bot-history.ko.md 2026-12-16).
 function bag.stock(s, n, stat)
     local drunk, all = bag.drunk(s, n, stat)
     local stock = { spare = 0, sale = 0, drinks = {}, goods = {}, extra = 0 }
@@ -256,12 +201,6 @@ function bag.stock(s, n, stat)
     return stock
 end
 
--- How many seconds the bot hunts on what it has, all but `owes` meso of it, at `needs`: the potion it buys for HP and
--- for MP (`pot`) and how much of it a second there takes (`rate`). Its meso and loot past what it keeps for its ways buy
--- what it runs short of, and so do the potions it carries for the other that it has no use for in that time and those
--- the hunt does not drink (bag.stock), at what a shop pays for them. What it has of both lasts until the first of the
--- two is gone; from then on it buys that one, and spends on each what a second takes of it. The drinks it keeps to get
--- back to town on (bag.RESERVE) are none of it.
 function bag.lasts(s, needs, owes)
     local meso = s.meso + s.loot - bag.kept(s) - (owes or 0)
     local burn, ends = 0, {}
@@ -296,9 +235,6 @@ function bag.lasts(s, needs, owes)
     return burn > 0 and seconds + meso / burn or math.huge
 end
 
--- The potions the bot has no use for in `seconds` of hunting at `needs`, as item -> count: those the hunt does not
--- drink past the reserve (bag.stock), and of those it drinks what `seconds` leave, those a shop pays most a point for
--- first.
 function bag.surplus(s, needs, seconds)
     local extra, drunk = {}, {}
     for stat, n in pairs(needs) do
@@ -309,7 +245,6 @@ function bag.surplus(s, needs, seconds)
     for stat, n in pairs(needs) do
         local stock = bag.stock(s, n, stat)
         for _, p in ipairs(stock.goods) do
-            -- A potion that fills both is no good to sell for the one while the hunt drinks it for the other.
             if p.sale > 0 and p.extra > 0 and not drunk[p.id] then
                 extra[p.id] = p.extra
             end
@@ -332,15 +267,10 @@ function bag.needs_projectiles(s)
     return s.ammo ~= nil and not s.soul_arrow
 end
 
--- Whether item `id` is what the bot's weapon fires (s.ammo).
 function bag.fires(s, id)
     return s.ammo ~= nil and math.floor(id / s.ammo.of) == s.ammo.kind
 end
 
--- The drink lines Go's hunt asks the brain again below, as shares: of HP, and of MP while the bot has a drink of it.
--- They move with what a blow takes (bag.band), so every decision tells them anew. With them go the HP line where no
--- blow lands (hp_floor) and the HP the bot keeps above the hardest blow (hp_room), from which Go finds the line of a
--- ground it weighs.
 function bag.lines(s)
     return {
         hp = bag.band(s, "hp").low,
@@ -350,7 +280,6 @@ function bag.lines(s)
     }
 end
 
--- What sends the bot back to town from Go's hunt.
 function bag.limits(s)
     return {
         projectiles = bag.needs_projectiles(s) and SHOTS or nil,
@@ -358,10 +287,6 @@ function bag.limits(s)
     }
 end
 
--- Why the bot must go back to town, or nil when it carries enough. It carries drinks for every pool its hunt drinks
--- from: HP for the blows, MP for its attacks and for Magic Guard's share of a blow, which takes it all from HP where it
--- finds no MP; a mage out of MP drinks hunts on with the swing of its staff. Town has those only for a bot that affords
--- them (affords(s, stat)).
 function bag.needs_town(s, affords)
     for _, stat in ipairs({ "hp", "mp" }) do
         if bag.drinks(s, stat) < bag.RESERVE and affords(s, stat) then

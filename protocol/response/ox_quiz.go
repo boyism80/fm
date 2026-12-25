@@ -2,7 +2,6 @@ package response
 
 import "github.com/boyism80/fm/stream"
 
-// OXQuiz shows a question of Etc.wz/OXQuiz.img, or its answer when Ask is false.
 type OXQuiz struct {
 	Ask bool
 	Set uint8

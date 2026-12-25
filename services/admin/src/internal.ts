@@ -18,7 +18,6 @@ type Unary<Request, Reply> = (
     callback: (error: ServiceError | null, reply: Reply) => void,
 ) => ClientUnaryCall;
 
-/** The internal service, through which everything is changed. */
 export class Internal {
     readonly client: InternalClient;
 

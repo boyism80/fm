@@ -71,7 +71,6 @@ local function add(bot, target)
     return bot:send(req.buddy { mode = MODE.add, name = target:name(), group = GROUP })
 end
 
--- Adding or accepting a friend sends the whole list, so earlier friends stay on the client.
 local function list_flow(ctx)
     local a, b, c = ctx:bot(0), ctx:bot(1), ctx:bot(2)
     for _, bot in ipairs({ a, b, c }) do

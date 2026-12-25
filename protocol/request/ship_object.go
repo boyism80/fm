@@ -2,7 +2,6 @@ package request
 
 import "github.com/boyism80/fm/stream"
 
-// ShipObject asks the state of the ship a ship field shows; the client sends it as the field starts (0x50B83B).
 type ShipObject struct {
 	MapID uint32
 	Kind  uint8

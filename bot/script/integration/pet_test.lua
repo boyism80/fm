@@ -337,8 +337,6 @@ local function auto_potion(ctx)
     return check(ctx, (bot:items()[POTION] or 0) == 4, "펫이 물약을 먹이지 않음")
 end
 
--- A pet potion that is not a consume item (here -1) clears the setting; stored as is, it overflowed the save and
--- broke the save of everyone on the map.
 local function invalid_auto_potion(ctx)
     local bot = ctx:bot(5)
     if setup(ctx, bot, PET .. ":1") == false then

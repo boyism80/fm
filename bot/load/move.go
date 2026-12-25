@@ -12,8 +12,6 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// moveExec sends the walk the client would send, each packet when the time of the one before has passed; the
-// server and the bot both take the end of the last packet sent as where the bot is.
 type moveExec struct {
 	route   func(start time.Time) ([]bot.Outbound, types.Point[int16], bool)
 	packets []bot.Outbound
@@ -30,7 +28,6 @@ type moveExec struct {
 	anchored bool
 }
 
-// newMoveExec walks to target, making on the way the attacks choose picks, if any.
 func newMoveExec(a *BotActor, target types.Point[int16], choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map}
 	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
@@ -40,7 +37,6 @@ func newMoveExec(a *BotActor, target types.Point[int16], choose strikeChoice) *m
 	return e
 }
 
-// newPortalWalk walks to where the client takes portal p.
 func newPortalWalk(a *BotActor, p wz.Portal, choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map}
 	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
@@ -50,7 +46,6 @@ func newPortalWalk(a *BotActor, p wz.Portal, choose strikeChoice) *moveExec {
 	return e
 }
 
-// newLeap jumps toward dir and attacks in the air with what choose picks; turn faces back after the takeoff.
 func newLeap(a *BotActor, dir int, turn bool, choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map, anchored: true}
 	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
@@ -60,7 +55,6 @@ func newLeap(a *BotActor, dir int, turn bool, choose strikeChoice) *moveExec {
 	return e
 }
 
-// newKnock plays the flight of a hit's push (vx, vy) and attacks in the air with what choose picks, if any.
 func newKnock(a *BotActor, vx, vy float64, choose strikeChoice) *moveExec {
 	e := &moveExec{mapID: a.b.Map, anchored: true}
 	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
@@ -70,7 +64,6 @@ func newKnock(a *BotActor, vx, vy float64, choose strikeChoice) *moveExec {
 	return e
 }
 
-// newSlide plays the rest of the last attack's action where the character stands, with the slide it gives.
 func newSlide(a *BotActor) *moveExec {
 	e := &moveExec{mapID: a.b.Map, anchored: true}
 	e.route = func(start time.Time) ([]bot.Outbound, types.Point[int16], bool) {
@@ -80,8 +73,6 @@ func newSlide(a *BotActor) *moveExec {
 	return e
 }
 
-// plan starts the strikes of a new route that goes at start, and gives what is left then of the last attack; a walk with
-// nothing to choose from makes the Final Attack still to come alone.
 func (e *moveExec) plan(a *BotActor, choose strikeChoice, start time.Time) (bot.Strike, bot.Striker) {
 	e.strikes = a.newStriker(choose)
 	last := bot.Strike{Action: max(a.acting.Sub(start), 0)}
@@ -97,7 +88,6 @@ func (e *moveExec) plan(a *BotActor, choose strikeChoice, start time.Time) (bot.
 	return last, e.strikes.strike
 }
 
-// span is how long the planned route plays.
 func (e *moveExec) span() time.Duration {
 	var ms int
 	for _, pkt := range e.packets {
@@ -117,7 +107,6 @@ func (e *moveExec) span() time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
-// struck reports whether the planned route holds an attack the bot chose on it.
 func (e *moveExec) struck() bool {
 	return e.strikes != nil && len(e.strikes.hit) > 0
 }
@@ -153,13 +142,6 @@ func (e *moveExec) tick(a *BotActor) status {
 			e.packets, e.at = e.packets[:e.next], a.now
 			break
 		}
-		// A walk goes on from where the character is: one knocked or put elsewhere since the route was planned walks
-		// the route found from there.
-		// The route climbs no rope and walks no floor where a mob would strike the character off it, and a mob that
-		// came at one since the route was planned does too: the walk finds its way again around it before it goes
-		// there, once, since the route found then is the one left. A character in the air flies on as it jumped,
-		// so the walk finds its way again only where it stands or holds a rope. An attack planned on the MP the bot
-		// had then that the MP left no longer pays, a hit having taken it since, makes it find its way again as well.
 		exposed := moves && !rerouted && a.b.Foothold != 0 && a.b.Exposed(a.wz, move, a.mobs.fire())
 		unpaid := !moves && !rerouted && e.strikes != nil && !e.strikes.pays(pkt)
 		if moves && !e.holds(a) || exposed || unpaid {
@@ -200,16 +182,11 @@ func (e *moveExec) tick(a *BotActor) status {
 	return status{kind: done}
 }
 
-// prepare plans the route if it is not yet, sending none of it; false where the map leaves none. A route goes from
-// where the character is: one whose first move starts elsewhere, as a dodge planned before a hit put the character
-// elsewhere, is no way from here.
 func (e *moveExec) prepare(a *BotActor) bool {
 	if e.routed {
 		return true
 	}
 	e.routed = true
-	// The walk goes out after the moves sent before it, and the action of the last attack still holds its keys off and
-	// its next attack back.
 	start := a.now
 	if a.played.After(start) {
 		start = a.played
@@ -228,17 +205,6 @@ func (e *moveExec) prepare(a *BotActor) bool {
 	return true
 }
 
-// moveLead is how long before the other clients play a move packet the bot sends it. Another client queues the
-// paths it gets and plays them in turn, letting the queue grow up to its flush time plus 5 s before it jumps to the
-// end (MovePath_Decode 0x5C8396); a queue that runs dry leaves the character on its last fragment, in the air or on
-// a ladder, and every such wait delays the rest of the walk. A packet one flush ahead keeps the queue from running
-// dry; an attack still goes out when the walk reaches it.
-//
-// A walk on a floor and a plain flight or climb go out once played (Bot.Play), as a player breaks a walk off to strike
-// or to turn at any moment and a hit breaks a flight off where it finds the character, and what leaves the floor goes
-// out from there on. The half second ahead had the bot walk on up to a second past each choice, find the mobs
-// elsewhere by then and choose again, in steps of 30 px with a stop between (docs/bot-history.ko.md 2026-12-10). A
-// Flash Jump, a jump down and a teleport still go a flush ahead.
 func moveLead(on int16, move *request.MovePlayer) time.Duration {
 	if on > 0 || bot.Playable(move.Fragments) {
 		return 0
@@ -248,8 +214,6 @@ func moveLead(on int16, move *request.MovePlayer) time.Duration {
 
 const offFloorLead = 500 * time.Millisecond
 
-// play has the character where the move it plays leaves it now, and sends the move once it has played it:
-// true then, or when it plays none.
 func (a *BotActor) play() (bool, error) {
 	if !a.b.Playing() {
 		return true, nil
@@ -264,7 +228,6 @@ func (a *BotActor) play() (bool, error) {
 	return true, nil
 }
 
-// playTime is how long the client takes to play move.
 func playTime(move *request.MovePlayer) time.Duration {
 	var d time.Duration
 	for _, frag := range move.Fragments {
@@ -278,8 +241,6 @@ func playTime(move *request.MovePlayer) time.Duration {
 	return d
 }
 
-// sent returns how long the client takes to play the move packet it sent, and queues that after the moves sent
-// before.
 func sent(a *BotActor, pkt bot.Outbound) time.Duration {
 	move, ok := pkt.(*request.MovePlayer)
 	if !ok {
@@ -309,14 +270,11 @@ func sent(a *BotActor, pkt bot.Outbound) time.Duration {
 	return a.played.Sub(start)
 }
 
-// footstep is where a move puts the character at a time.
 type footstep struct {
 	at  time.Time
 	pos types.Point[int16]
 }
 
-// place is where the character is now on the moves the bot sent, which go out ahead of their play (moveLead): the
-// server has it at the end of the last one.
 func (a *BotActor) place() (types.Point[int16], bool) {
 	end, ok := a.b.Position(a.wz)
 	n := len(a.trail)
@@ -336,7 +294,6 @@ func (a *BotActor) place() (types.Point[int16], bool) {
 	}, true
 }
 
-// moving reports whether a walk is still being played; the client neither regenerates nor attacks meanwhile.
 func (e *moveExec) moving(a *BotActor) bool {
 	return e.routed && (e.next < len(e.packets) || a.now.Before(e.at))
 }
@@ -346,7 +303,6 @@ func (e *moveExec) receive(a *BotActor, pkt any) {}
 // cut drops the packets not yet sent and breaks off the walk on a floor the character plays where it is, leaving it in
 // its stride for what comes next to go on from; one that comes to nothing rests (rest).
 func (e *moveExec) cut(a *BotActor) {
-	// A character in the air flies on as it jumped, striking on its way: there is nothing to break off.
 	if a.b.Aloft() {
 		return
 	}
@@ -358,7 +314,6 @@ func (e *moveExec) cut(a *BotActor) {
 	e.at = a.now
 }
 
-// rest lets a character left in its stride on a floor come to a stop, as one whose player lets go of the keys.
 func (a *BotActor) rest() {
 	if a.b.Foothold <= 0 || a.b.Pace == 0 || a.now.Before(a.played) || a.b.Playing() || a.body.fall != nil {
 		return
@@ -375,8 +330,6 @@ func (a *BotActor) rest() {
 	}
 }
 
-// holds reports whether the character is where the walk's packets left it, so the rest of the walk goes on from there.
-// Another move sent since, as the flight of a hit, put it elsewhere: that move has the character now.
 func (e *moveExec) holds(a *BotActor) bool {
 	here, _ := a.b.Position(a.wz)
 	for _, pkt := range e.packets[e.next:] {
@@ -387,11 +340,6 @@ func (e *moveExec) holds(a *BotActor) bool {
 	return false
 }
 
-// stop drops the packets not yet sent. The other clients play the character's last fragment until the next one
-// comes, so a walk cut on its way ends with the character coming to rest where the last packet sent left it. The
-// client records that rest while the character goes on acting, so the bot does not wait for it to play. A character
-// the walk has in the air flies on as it jumped, keeping its speed and catching the rope it holds up for, so the walk
-// goes on until it stands or holds a rope; one a hit threw off is the flight's, which plays on by itself.
 func (e *moveExec) stop(a *BotActor) {
 	if a.b.Playing() && !a.b.Aloft() {
 		e.cut(a)
@@ -434,7 +382,6 @@ func (e *moveExec) stop(a *BotActor) {
 	}
 }
 
-// portalExec walks to a portal and asks to go through it, then waits for the server to move the bot.
 type portalExec struct {
 	name   string
 	choose strikeChoice
@@ -443,7 +390,6 @@ type portalExec struct {
 	from   uint32
 }
 
-// newPortalExec goes through the portal, making on the way the attacks choose picks, if any.
 func newPortalExec(a *BotActor, name string, choose strikeChoice) *portalExec {
 	return &portalExec{name: name, choose: choose, from: a.b.Map}
 }
@@ -473,7 +419,6 @@ func (e *portalExec) tick(a *BotActor) status {
 		}
 		return status{kind: running}
 	}
-	// The walk asks for the portal where the client takes it.
 	switch st := e.walk.tick(a); st.kind {
 	case running:
 		return st

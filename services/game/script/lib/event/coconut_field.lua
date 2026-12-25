@@ -2,7 +2,6 @@
 
 local M = {}
 
--- The map's WZ coconut node: how many may fall, blow up or stick, out of every coconut on the map.
 local FALLING = 401
 local BOMBING = 80
 local STOPPED = 20
@@ -41,7 +40,6 @@ local function start_round(sm, ms)
     sm:after("coconut", ms, "on_coconut_round_end")
 end
 
--- Each map is its own game: the event names the map and the portal its contestants enter by.
 function M.game(map_id)
     local game = { MAPS = { map_id }, ENTRY = "sp", hooks = M.hooks }
 

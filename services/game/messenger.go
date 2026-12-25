@@ -33,8 +33,6 @@ type Messenger struct {
 	lookChanged bool
 }
 
-// RequestAsync asks internal for one messenger action; one request is in flight at a time, and the room follows the
-// reply.
 func (m *Messenger) RequestAsync(actx actor.Context, action internal.MessengerAction, roomID uint32, text string) error {
 	if m.pending {
 		return ErrMessengerBusy
@@ -92,7 +90,6 @@ func (m *Messenger) fail(action internal.MessengerAction, name string) {
 	}
 }
 
-// shareLook shows the owner's new look to its room. A look changed while a join waits is shared once the join ends.
 func (m *Messenger) shareLook() {
 	if m.roomID == 0 {
 		m.lookChanged = m.joining != 0

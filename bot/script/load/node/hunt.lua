@@ -1,22 +1,15 @@
--- Hunting is what the bot does once it has a ground: the errands of the town it comes through, the way back to town
--- when it runs short, the way to the ground, and the hunt there. Its children are put together in brain.lua.
-
 local grounds = require("lib.grounds")
 local memory = require("lib.memory")
 
 local hunt = {
     name = "hunt",
-    ground = nil, -- the hunting ground it chose
+    ground = nil,
 }
 
 hunt.when = function(s)
     return hunt.ground ~= nil
 end
 
--- The ground stands until the hunt there fails, ends a trip out there, which tells how long its potions last there and
--- leaves it the meso that prices them, or yields so little that the ground it scored next best is worth more by now
--- (grounds.outdone). A new level changes which grounds suit the character, so the leader or a solo bot looks again;
--- mates hunt where the leader leads.
 function hunt.observe(s)
     local g = hunt.ground
     if g == nil then

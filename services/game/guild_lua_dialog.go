@@ -10,7 +10,6 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// start returns the request, or nil and the code to answer with when it never went out.
 func luaYieldGuildRPC(L *lua.LState, ch *Character, failCode int, start func(ctx actor.Context) (*async.Promise[int], int)) int {
 	cfg, ok := luax.GetConfiguration(L)
 	if !ok || cfg.ActorContext == nil {

@@ -21,7 +21,6 @@ local function step(bot, portal)
     bot:send(req.warp { target = ALL_PLAYERS, portal_name = portal })
 end
 
--- Every portal of a stage is tried; the wrong ones send the bot back to the start of the map.
 local function climb(ctx, bot, stage)
     local from = bot:map()
     for i = 0, PORTALS[stage] - 1 do

@@ -109,7 +109,6 @@ func (inv *Inventory) RemoveItem(invType constant.InventoryType, slot int16, cou
 	return true
 }
 
-// restoreItem gives back one of item, taken from slot by RemoveItem for a use that failed.
 func (inv *Inventory) restoreItem(invType constant.InventoryType, slot int16, item Item) {
 	ch := inv.owner
 	current := inv.GetItem(invType, slot)
@@ -229,7 +228,6 @@ func (inv *Inventory) hasUniqueItem(model wz.Item) bool {
 	return false
 }
 
-// carriesUniqueItem looks at the inventory and the worn equipment only.
 func (inv *Inventory) carriesUniqueItem(model wz.Item) bool {
 	if model == nil || model.GetTraits()&constant.ItemTraitUnique == 0 {
 		return false
@@ -527,7 +525,6 @@ func (inv *Inventory) notifyEquipmentChanged(parts constant.EquipmentPartsType, 
 	}
 }
 
-// takeOff clears an equipped slot, updates look and mount, and runs the equipment-changed hook.
 func (inv *Inventory) takeOff(parts constant.EquipmentPartsType) Equipment {
 	ch := inv.owner
 	before := inv.equipped[parts]

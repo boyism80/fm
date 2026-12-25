@@ -13,7 +13,6 @@ func (t *MobSpawnTimer) GetName() string {
 	return "MobSpawn"
 }
 
-// The timer only polls; each map refills on its own MobSpawnInterval (Map.TickMobSpawns).
 func (t *MobSpawnTimer) GetInterval() time.Duration {
 	return time.Second
 }

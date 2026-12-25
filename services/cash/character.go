@@ -187,7 +187,6 @@ func (ch *Character) SetMeso(meso int32) {
 	ch.meso = meso
 }
 
-// Update replaces what internal may have changed behind a request that timed out.
 func (ch *Character) Update(reply *internal.ReloadCashShopReply) {
 	ch.meso = reply.GetMeso()
 	ch.inventory = ch.inventory[:0]

@@ -6,7 +6,6 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// fieldBossSpawnID keys a field boss among a map's life spawns, past any WZ life index.
 const fieldBossSpawnID = ^uint32(0)
 
 // fieldBoss is a boss the original server spawned from its own table rather than from WZ life: one at a time, at

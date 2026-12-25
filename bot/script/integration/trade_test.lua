@@ -192,7 +192,6 @@ local function cancel_flow(ctx)
     return check(ctx, a:slot(POTION) == potion_slot and a:slot(SWORD) == sword_slot, "취소 후 원래 칸으로 돌아오지 않음")
 end
 
--- An item put into a trade keeps its slot, so a loot cannot take the slot the item must return to.
 local function restore_slot(ctx)
     local a = ctx:bot(0)
     local b = ctx:bot(1)

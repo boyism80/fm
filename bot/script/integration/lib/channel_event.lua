@@ -7,7 +7,6 @@ local GUIDE = 9000001
 local DIALOG_LIST = 4
 local JOIN = 2
 
--- Schedules the event, joins it through the guide NPC and checks the bot lands on the event's first map.
 function M.join(ctx, bot, key, name, first_map)
     if pq.command(bot, "/봇초기화 30 0 0 - -", "봇초기화 완료") == false then
         return ctx:fail("봇 초기화 실패")
@@ -37,7 +36,6 @@ function M.join(ctx, bot, key, name, first_map)
     return true
 end
 
--- Ends recruiting at once and waits for the countdown, matching the start with the game's own first packet.
 function M.start(ctx, bot, name, packet, match)
     local started = bot:request(packet, req.normal_chat { message = "/이벤트시작" }, match, 60000)
     if started == false then

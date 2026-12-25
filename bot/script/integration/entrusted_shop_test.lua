@@ -487,7 +487,6 @@ local function open_delay_move(ctx)
     return true
 end
 
--- A shop the owner empties while managing it closes when the owner leaves, instead of opening again with nothing.
 local function emptied_close(ctx)
     local owner = ctx:bot(0)
     local buyer = ctx:bot(1)

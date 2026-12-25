@@ -463,7 +463,6 @@ local function fault_command(label, key_name, fault)
     }
 end
 
--- A command that names no privilege is for GMs only.
 local function privilege(cmd_data)
     if type(cmd_data) == "table" and cmd_data.privilege ~= nil then
         return cmd_data.privilege
@@ -1925,7 +1924,6 @@ local command_funcs = {
                 me:message("몬스터 없음: " .. oid)
                 return true
             end
-            -- Instant kill turns any damage into the mob's remaining HP.
             local instant = me:instant_kill()
             me:instant_kill(false)
             local killed = mob:damage(me, math.floor(amount))

@@ -16,7 +16,6 @@ local function pull(bot)
     return bot:request(resp.healer_move, req.pulley_pull {}, nil, 3000)
 end
 
--- Each pull lowers Ergoth's healer, it climbs back on its own, and at the bottom it heals the field and returns to the top.
 local function healer(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 70 0 0 " .. GUILD_QUEST_EARRING .. ":1", "봇초기화 완료") == false then

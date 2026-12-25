@@ -6,7 +6,6 @@ import { Refusal } from "./refusal";
 export type ChannelState = { id: number; max: number; alive: boolean; online: number };
 export type WorldState = { id: number; name: string; channels: ChannelState[] };
 
-/** The worlds of the config, and which of their channels run now. */
 export class Worlds {
     readonly ids: number[];
     private readonly configs: Record<string, GameServerWorldConfig>;

@@ -1,5 +1,3 @@
-// Package sim is a game server a load bot plays against in its own process, at a clock of its own: it keeps the
-// field the bot hunts on by the game server's rules, and moves its clock from one event to the next without waiting.
 package sim
 
 import (
@@ -21,14 +19,11 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// packet is a packet the server sends.
 type packet interface {
 	Opcode() uint16
 	Serialize(writer *stream.StreamWriter) error
 }
 
-// World is the server of one bot: its clock, the events due at their times, the character as the bot knows it (me),
-// and the fields the bot has been on.
 type World struct {
 	wz      *wz.Resources
 	rates   config.BotRates
@@ -37,8 +32,7 @@ type World struct {
 	seq     uint64
 	events  events
 	latency time.Duration
-	// toBot gives the bot a packet the world sends it.
-	toBot func(opcode uint16, body []byte)
+	toBot   func(opcode uint16, body []byte)
 
 	me        *bot.Bot
 	rec       *recording
@@ -67,28 +61,21 @@ type World struct {
 	paid   map[uint32]int
 	points wz.PointPrices
 
-	// unanswered counts the packets the bot sent that the world has no answer for, and uncast the buff skills the bot cast
-	// that the recorded run never did.
 	unanswered map[string]int
 	uncast     map[uint32]int
 }
 
-// New is a world at clock start whose rolls follow seed, at the server's rates, which answers the bot after latency.
-// me holds the character as the bot will know it.
 func New(resources *wz.Resources, rates config.BotRates, me *bot.Bot, seed uint64, start time.Time, latency time.Duration) *World {
 	return &World{wz: resources, rates: rates, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), now: start,
 		latency: latency, me: me, fields: make(map[uint32]*field), casts: make(map[uint32]int), summons: make(map[uint32]*response.SpawnSummon), castAt: make(map[uint32]time.Time), cooled: make(map[uint32]time.Time), debuffs: make(map[constant.DebuffFlag]struct{}),
 		haul: Haul{Kills: make(map[uint32]int)}, paid: make(map[uint32]int), points: resources.PointPrices(), unanswered: make(map[string]int), uncast: make(map[uint32]int)}
 }
 
-// Lessons are the buff and the summon each skill gave in recorded runs, the first of them where several show it. They
-// are read once for all the worlds that learn them.
 type Lessons struct {
 	buffs   map[uint32]castBuff
 	summons map[uint32]response.SpawnSummon
 }
 
-// ReadLessons reads what the recorded runs at tapes show. scratch makes a bot to follow a recording on.
 func ReadLessons(tapes []string, scratch func() (*bot.Bot, error)) (*Lessons, error) {
 	l := &Lessons{buffs: make(map[uint32]castBuff), summons: make(map[uint32]response.SpawnSummon)}
 	for _, tape := range tapes {
@@ -118,8 +105,6 @@ func ReadLessons(tapes []string, scratch func() (*bot.Bot, error)) (*Lessons, er
 	return l, nil
 }
 
-// Learn takes from the lessons the buff and summon each skill gave that the world's own recording never shows: what a
-// skill gives belongs to the skill, and buffOf sets it to the character's level.
 func (w *World) Learn(l *Lessons) {
 	for skill, buff := range l.buffs {
 		if _, ok := w.rec.buffs[skill]; !ok {
@@ -133,10 +118,6 @@ func (w *World) Learn(l *Lessons) {
 	}
 }
 
-// Load makes the character of the recorded run at tape: the bot (through Listen) and the world take the packets the
-// live server sent it up to its ready notice, and the world learns from the rest what it takes as recorded. scratch
-// is a bot the world follows the whole recording on. The bot is then on the map its making left it on, whose field the
-// world shows it anew.
 func (w *World) Load(tape string, scratch *bot.Bot) error {
 	lines, err := readTape(tape)
 	if err != nil {
@@ -167,8 +148,6 @@ func (w *World) Load(tape string, scratch *bot.Bot) error {
 	return nil
 }
 
-// Teach puts the character's skills at levels, those of the fourth advancement with every mastery book read, and its
-// most HP and MP at maxHP and maxMP, both filled.
 func (w *World) Teach(levels map[uint32]int, maxHP, maxMP int) {
 	for _, id := range slices.Sorted(maps.Keys(levels)) {
 		master := int32(0)
@@ -182,49 +161,39 @@ func (w *World) Teach(levels map[uint32]int, maxHP, maxMP int) {
 	}, false)
 }
 
-// Died reports whether the character died; the world has no revival.
 func (w *World) Died() bool {
 	return w.died
 }
 
-// Earned is what the hunt made in meso: what the character looted less what it used up.
 func (w *World) Earned() int64 {
 	return w.haul.Looted - w.haul.UsedUp
 }
 
-// Haul is what a hunt brought: the meso looted and used up (World.haul), how many drops fell and how many of them the
-// character took, and the mobs it killed.
 type Haul struct {
 	Looted, UsedUp int64
 	Dropped, Taken int
 	Kills          map[uint32]int
 }
 
-// Haul is what the hunt brought so far.
 func (w *World) Haul() Haul {
 	h := w.haul
 	h.Kills = maps.Clone(h.Kills)
 	return h
 }
 
-// Unanswered is what the bot sent that the world has no answer for: packets by type, and skills the recorded run never
-// cast.
 func (w *World) Unanswered() (map[string]int, map[uint32]int) {
 	return w.unanswered, w.uncast
 }
 
-// Now is the world's clock.
 func (w *World) Now() time.Time {
 	return w.now
 }
 
-// At runs fn when the clock reaches t; events at the same time run in the order they were set.
 func (w *World) At(t time.Time, fn func()) {
 	w.seq++
 	heap.Push(&w.events, &event{at: t, seq: w.seq, fn: fn})
 }
 
-// Every runs fn each period from one period on.
 func (w *World) Every(period time.Duration, fn func()) {
 	var next func()
 	next = func() {
@@ -234,7 +203,6 @@ func (w *World) Every(period time.Duration, fn func()) {
 	w.At(w.now.Add(period), next)
 }
 
-// Run runs the events due up to until, moving the clock to each, and leaves the clock at until.
 func (w *World) Run(until time.Time) {
 	for len(w.events) > 0 && !w.events[0].at.After(until) {
 		e := heap.Pop(&w.events).(*event)
@@ -244,12 +212,10 @@ func (w *World) Run(until time.Time) {
 	w.now = until
 }
 
-// Listen gives the bot the packets the world sends it.
 func (w *World) Listen(toBot func(opcode uint16, body []byte)) {
 	w.toBot = toBot
 }
 
-// Link is the bot's connection to the world.
 func (w *World) Link() bot.Link {
 	return link{w}
 }

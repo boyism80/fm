@@ -34,8 +34,7 @@ type BaseClient struct {
 	pongReceived   atomic.Bool
 	latencyMu      sync.Mutex
 	latency        latencySamples
-	// tape records the client's packets while a player's hunt is recorded (Record), nil otherwise.
-	tape atomic.Pointer[Tape]
+	tape           atomic.Pointer[Tape]
 }
 
 func (c *BaseClient) GetConnection() net.Conn {
@@ -108,7 +107,6 @@ func (c *BaseClient) Send(packet types.Packet, policy types.SendPolicy) error {
 	}
 }
 
-// Close stops the writer; the reader sees the closed connection and ends the session.
 func (c *BaseClient) Close() {
 	c.closeOnce.Do(func() {
 		close(c.done)
@@ -119,13 +117,10 @@ func (c *BaseClient) Close() {
 	}
 }
 
-// Record puts the client's packets on t from now on, or on no tape when t is nil, and returns the tape it put them on
-// until now.
 func (c *BaseClient) Record(t *Tape) *Tape {
 	return c.tape.Swap(t)
 }
 
-// Tape is the tape the client's packets go on, nil when they go on none.
 func (c *BaseClient) Tape() *Tape {
 	return c.tape.Load()
 }

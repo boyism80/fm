@@ -14,8 +14,6 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// dataSum tells the game data of a machine from any other: the files of the WZ directory at wzPath and of the drops
-// beside it, with their names. The runs of machines whose data differ do not go in one store.
 func dataSum(wzPath string) (string, error) {
 	root := filepath.Dir(wz.FindWzPath(wzPath))
 	var files []string

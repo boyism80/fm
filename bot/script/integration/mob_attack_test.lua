@@ -52,7 +52,6 @@ local function hit(mob_id, oid, attack, damage)
     return req.damaged { type = attack, damage = damage, mob_id = mob_id, oid = oid }
 end
 
--- A mob with at most 500 max MP shows its controller full MP, even after its attack spent 30 of its 55.
 local function zeta_gray_mp(ctx)
     local actor = ctx:bot(0)
     if setup(ctx, actor) == false then
@@ -88,7 +87,6 @@ local function zeta_gray_mp(ctx)
     return true
 end
 
--- A mob attack carries its WZ disease, and a map hazard carries the mob skill in the packet.
 local function diseases(ctx)
     local actor, observer = ctx:bot(0), ctx:bot(1)
     if setup(ctx, actor) == false or setup(ctx, observer) == false then
@@ -130,7 +128,6 @@ local function diseases(ctx)
     return true
 end
 
--- A deadly attack leaves 1 HP and 1 MP, and an MP burn attack takes MP besides the damage.
 local function hp_mp(ctx)
     local actor = ctx:bot(0)
     if setup(ctx, actor) == false then
@@ -161,7 +158,6 @@ local function hp_mp(ctx)
     return true
 end
 
--- A mob that banishes on touch sends the player to its ban map.
 local function banish(ctx)
     local actor = ctx:bot(0)
     if setup(ctx, actor) == false then
@@ -180,7 +176,6 @@ local function banish(ctx)
     return true
 end
 
--- A touch that kills leaves the body where it fell instead of banishing it.
 local function lethal_touch(ctx)
     local actor = ctx:bot(0)
     if setup(ctx, actor) == false then
@@ -202,7 +197,6 @@ local function lethal_touch(ctx)
     return true
 end
 
--- A character that leaves dead logs in alive on the return map, without the revive request.
 local function left_dead(ctx)
     local actor = ctx:bot(0)
     if setup(ctx, actor) == false then
@@ -227,8 +221,6 @@ local function map_debuff(skill_id)
     return req.damaged { type = HIT_MAP_DEBUFF, damage = 1, level = 1, skill_id = skill_id }
 end
 
--- Holy Shield keeps off every disease but stun and seduce. The bishop is the bot the earlier scenarios left without
--- diseases, since a disease already there is not given again.
 local function holy_shield(ctx)
     local actor, observer = ctx:bot(1), ctx:bot(0)
     if setup(ctx, observer) == false then
@@ -268,7 +260,6 @@ local function holy_shield(ctx)
     return true
 end
 
--- A zombified character recovers half the HP a potion gives.
 local function zombify_potion(ctx)
     local actor = ctx:bot(0)
     if pq.command(actor, "/봇초기화 70 0 0 " .. RED_POTION .. ":2", "봇초기화 완료") == false then
@@ -313,8 +304,6 @@ local function zombify_potion(ctx)
     return true
 end
 
--- The I/L Arch Mage's Mana Reflection sends part of a mob's attack back to the mob, from the whole hit even while
--- Magic Guard takes most of it on MP.
 local function il_mana_reflection(ctx)
     local actor = ctx:bot(1)
     if pq.command(actor, "/봇초기화 120 " .. IL_ARCH_MAGE .. " 0 -", "봇초기화 완료") == false then
@@ -364,7 +353,6 @@ local function il_mana_reflection(ctx)
     return true
 end
 
--- The others on the map see a hit; the one hit does not get it back.
 local function hit_shown(ctx)
     local actor, observer = ctx:bot(0), ctx:bot(1)
     if setup(ctx, actor) == false or setup(ctx, observer) == false then

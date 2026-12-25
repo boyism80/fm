@@ -75,7 +75,6 @@ func (c *EquipmentCore) SetBonus(stats map[string]int16) {
 	}
 }
 
-// SetStats sets each ability to the given absolute value by writing the difference from the WZ base into bonusStats.
 func (c *EquipmentCore) SetStats(stats map[string]int16) {
 	if c == nil || len(stats) == 0 {
 		return

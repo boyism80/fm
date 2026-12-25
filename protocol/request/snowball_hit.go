@@ -2,7 +2,6 @@ package request
 
 import "github.com/boyism80/fm/stream"
 
-// SnowballHit reports an attack on a snowball (0 bottom, 1 top) or a snowman (2 bottom, 3 top).
 type SnowballHit struct {
 	Target uint8
 	Damage int16

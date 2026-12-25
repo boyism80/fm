@@ -17,8 +17,6 @@ function M.spawn_boss(map, x, y, ...)
     end
 end
 
--- Sends characters into a phase: its mobs come out, and its clock sends everyone back to the waiting room when it
--- runs out.
 local function enter_phase(characters, phase)
     run_on_map(phase.map, SCRIPT, "spawn_boss", phase.x, phase.y, phase.mobs[1], phase.mobs[2])
     local seconds = phase.time * 60

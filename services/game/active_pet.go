@@ -15,8 +15,7 @@ import (
 const (
 	petHungerTimer = "pet_hunger"
 	petLifeTimer   = "pet_life"
-	// The longest pet line in the WZ dialogs is 82 bytes.
-	petChatLimit = 100
+	petChatLimit   = 100
 )
 
 var (

@@ -37,8 +37,6 @@ func (ch *Character) GetMaxMp() uint32 {
 	return uint32(total)
 }
 
-// totalStats adds every equipped item to the base stats, as the legacy server's
-// total stats did.
 func (ch *Character) totalStats() damageStats {
 	t := damageStats{
 		STR:   float64(ch.stats.base.str),

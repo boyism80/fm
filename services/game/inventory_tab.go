@@ -40,7 +40,6 @@ func (m *InventoryTab) NextSlot() (uint8, bool) {
 	return 0, false
 }
 
-// Stackable reports whether a and b may share one slot.
 func (m *InventoryTab) Stackable(a, b Item) bool {
 	return stacks(a.GetModel().GetID(), a.GetExpiration(), b.GetModel(), b.GetExpiration())
 }

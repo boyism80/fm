@@ -5,8 +5,6 @@ import (
 	"github.com/boyism80/fm/core/system"
 )
 
-// ActorFactory builds the actors that own maps and state machines. The actor package implements it,
-// since that package depends on this one.
 type ActorFactory interface {
 	system.System
 	NewMapActor(m *Map) actor.Actor

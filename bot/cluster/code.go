@@ -24,27 +24,19 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// Code is the bot of a working tree as a master runs it: built for each platform, with its scripts, its configs, the
-// tapes they name and a manifest, laid out as in the repository. The master and the workers take whatever code is pushed
-// to them, so none of them has to change with the bot.
 const (
-	codeManifest = "manifest.json"
-	// BotConfig and MeasureConfig are the configs of a code as seen from its bot directory, where its bot runs.
+	codeManifest  = "manifest.json"
 	BotConfig     = "../config/bot.yaml"
 	MeasureConfig = "../config/bot-measure.yaml"
 )
 
-// Manifest is what a master has to know of a code without running it.
 type Manifest struct {
-	// Revision is the commit the working tree is at, with -dirty for one that differs from it, and From the computer.
 	Revision   string             `json:"revision"`
 	From       string             `json:"from"`
 	Suites     []*CatalogSuite    `json:"suites"`
 	Characters []CatalogCharacter `json:"characters"`
-	// Version is the one the config gives the runs of a measurement.
-	Version string `json:"version"`
-	// Data is the sum of the game data the code was pushed with (dataSum).
-	Data string `json:"data"`
+	Version    string             `json:"version"`
+	Data       string             `json:"data"`
 }
 
 type CatalogSuite struct {
@@ -57,13 +49,11 @@ type CatalogSuite struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// CatalogCharacter is a character the code can measure.
 type CatalogCharacter struct {
 	Class uint16 `json:"class"`
 	Level uint8  `json:"level"`
 }
 
-// programPath is where a code has the bot of a platform.
 func programPath(system, arch string) string {
 	name := "bot"
 	if system == "windows" {
@@ -72,13 +62,10 @@ func programPath(system, arch string) string {
 	return filepath.Join("bin", system+"-"+arch, name)
 }
 
-// program is the bot of the code at dir for this machine.
 func program(dir string) string {
 	return filepath.Join(dir, programPath(runtime.GOOS, runtime.GOARCH))
 }
 
-// Push builds the code of the working tree and gives it to the master at the address, which runs it from then on. It is
-// called in bot, with the configs at BotConfig and MeasureConfig.
 func Push(cfg, measure *config.Bot, resources *wz.Resources, master, token string) error {
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -171,7 +158,6 @@ func newManifest(cfg, measure *config.Bot, resources *wz.Resources) (*Manifest, 
 	return m, err
 }
 
-// copyTree copies the file or the directory at from.
 func copyTree(from, to string) error {
 	info, err := os.Stat(from)
 	if err != nil {
@@ -190,7 +176,6 @@ func copyTree(from, to string) error {
 	return os.WriteFile(to, data, 0o644)
 }
 
-// pack writes the files of dir to bundle, which may lie in dir. The same files make the same bundle.
 func pack(dir, bundle string) (err error) {
 	file, err := os.Create(bundle)
 	if err != nil {
@@ -219,7 +204,6 @@ func pack(dir, bundle string) (err error) {
 	})
 }
 
-// unpack lays a bundle out in dir.
 func unpack(bundle io.Reader, dir string) error {
 	zipped, err := gzip.NewReader(bundle)
 	if err != nil {

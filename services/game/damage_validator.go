@@ -20,7 +20,6 @@ type attackValidator struct {
 	ch *Character
 }
 
-// skill returns the attacker's learned skill; id 0 is the basic attack.
 func (v attackValidator) skill(id uint32) (*wz.Skill, int, error) {
 	if id == 0 {
 		return nil, 0, nil
@@ -32,7 +31,6 @@ func (v attackValidator) skill(id uint32) (*wz.Skill, int, error) {
 	return entry.wz, entry.Level(), nil
 }
 
-// start snapshots the attacker for one attack. A nil skill is the basic attack.
 func (v attackValidator) start(kind attackKind, skill *wz.Skill, level int) (attack, error) {
 	stats, modifiers := v.ch.damageStats()
 	a := attack{kind: kind, stats: stats, modifiers: modifiers, data: &wz.SkillLevelData{}}

@@ -83,7 +83,6 @@ local function set_select_remove(ctx)
             tostring(r.deleted)))
 end
 
--- A character holding a sealed item is not deleted, and the login server says why.
 local function sealed_item_blocks_delete(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 0 " .. SEALING_LOCK .. ":1," .. ETC_ITEM .. ":1", "봇초기화 완료") == false then

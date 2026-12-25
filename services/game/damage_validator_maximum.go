@@ -277,10 +277,8 @@ func (a attack) maximum() (uint32, error) {
 	return a.limit(max(ordinary, floor))
 }
 
-// mortalBlowDamage is the most the original server let a Mortal Blow hit report.
 const mortalBlowDamage = 1999999
 
-// mortalBlow is whether the mob's HP percent, rounded up, is under the Mortal Blow percent.
 func (a attack) mortalBlow() bool {
 	maxHp := a.mob.GetMaxHp()
 	if a.kind != attackPhysical || a.modifiers.MortalBlow <= 0 || maxHp == 0 {

@@ -632,7 +632,6 @@ local function note_not_sent(ctx, buyer, receiver)
     return settled(ctx, buyer, before + 1)
 end
 
--- Internal's own record, read through the pedigree, so a stale family window cannot hide a held cost.
 local function reputation(ctx, bot)
     send(bot, req.family_pedigree { name = bot:name() })
     local chart = expect(ctx, bot, "family_chart", nil, "가계도")
@@ -690,7 +689,6 @@ local function join(ctx, senior, junior)
     return true
 end
 
--- The junior's progress is credited to the senior on save.
 local function earn(ctx, senior, junior, need)
     for _ = 1, 5 do
         if pq.command(junior, "/경험치얻기 200000", "경험치 200000 획득") == false then
@@ -827,7 +825,6 @@ local function late_move_after_refund(ctx, senior, junior)
     return reputation_is(ctx, senior, before, "늦은 요청 뒤")
 end
 
--- Arrival completes the reservation, so neither the timer nor a relogin refunds it.
 local function teleport_succeeds(ctx, senior, junior)
     local before = prepare_family(ctx, senior, junior, TELEPORT_COST)
     if before == nil then
@@ -877,7 +874,6 @@ local function summon_succeeds(ctx, senior, junior)
     return reputation_is(ctx, senior, before - SUMMON_COST, "주기 정리 뒤 (환불 없음)")
 end
 
--- A declined summon tells the summoner and costs nothing, so the summon stays unused for summon_succeeds.
 local function summon_declined(ctx, senior, junior)
     local before = prepare_family(ctx, senior, junior, SUMMON_COST)
     if before == nil then

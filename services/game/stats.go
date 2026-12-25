@@ -83,7 +83,6 @@ func (s *Stats) add(stat constant.StatType, amount uint16, statUpdate map[consta
 	}
 }
 
-// removeOne takes one point off a base stat that stays at or above floor.
 func (s *Stats) removeOne(stat constant.StatType, floor uint16, statUpdate map[constant.Stat]int32) bool {
 	var base *uint16
 	var key constant.Stat
@@ -149,7 +148,6 @@ func (s *Stats) AddPopulation(delta int32) int32 {
 	return int32(s.population)
 }
 
-// gainPopulation is fame from quests, scripts, and thank-you notes; a loss may take it below zero.
 func (s *Stats) gainPopulation(delta int32) {
 	if delta == 0 {
 		return

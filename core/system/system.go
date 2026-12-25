@@ -41,7 +41,6 @@ func (s *Systems) Get[T System]() T {
 	return v.(T)
 }
 
-// Start runs in the order the systems were added, so a system starts after the systems it uses.
 func (s *Systems) Start() error {
 	for _, v := range s.order {
 		if err := v.Start(); err != nil {
@@ -51,7 +50,6 @@ func (s *Systems) Start() error {
 	return nil
 }
 
-// Stop runs in reverse order, so a system stops before the systems it uses.
 func (s *Systems) Stop() {
 	for i := len(s.order) - 1; i >= 0; i-- {
 		s.order[i].Stop()

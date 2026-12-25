@@ -7,8 +7,6 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// HurtByEnvironment takes the map's WZ decHP from every living character once per decInterval, the first time one
-// interval after someone is there.
 func (m *Map) HurtByEnvironment(now time.Time) {
 	if m.wz == nil || m.wz.DecHP <= 0 {
 		return
@@ -32,8 +30,6 @@ func (m *Map) HurtByEnvironment(now time.Time) {
 	}
 }
 
-// hurtByEnvironment spares a character wearing the map's protect item. An HP loss guard potion takes its thaw off the
-// damage, a negative thaw in water and a positive one out of it.
 func (ch *Character) hurtByEnvironment(field *wz.Map) {
 	if ch.invincible {
 		return

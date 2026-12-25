@@ -11,10 +11,8 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// reachWait is how long a run waits for its bot to come to its ground.
 const reachWait = 2 * time.Minute
 
-// Player plays the runs of a measurement in the simulator.
 type Player struct {
 	cfg       *config.Bot
 	resources *wz.Resources
@@ -33,7 +31,6 @@ func NewPlayer(cfg *config.Bot, resources *wz.Resources, brain *Brain) (*Player,
 	return &Player{cfg: cfg, resources: resources, brain: brain, lessons: lessons}, nil
 }
 
-// play plays the run row names and fills in what came of it.
 func (m *Player) play(row *measured) error {
 	profile := config.BotProfile{Class: row.Class, Level: row.Level, Ground: row.Ground, MesoTime: row.MesoTime, Skills: strings.Fields(row.Skills)}
 	p, err := newSimPlay(m.cfg, m.resources, m.brain, m.lessons, profile, row.Tape, "measure", row.Seed, nil, nil)

@@ -86,7 +86,6 @@ func (l *CharacterListenerImpl) OnAllianceUpdateInfo(ch *game.Character) {
 	_ = ch.Send(&response.AllianceUpdateInfo{Info: info}, types.SEND_POLICY_ENCRYPT)
 }
 
-// OnBroadcastGuildAppearance shows the character's guild name and emblem over its head, or none once it has no guild.
 func (l *CharacterListenerImpl) OnBroadcastGuildAppearance(ch *game.Character) {
 	characterID := ch.GetID()
 	namePkt := &response.LoadGuildName{CharacterID: characterID}

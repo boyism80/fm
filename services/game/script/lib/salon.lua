@@ -1,5 +1,3 @@
--- Coupon salons: a look off the NPC's list is paid for with one coupon.
-
 local M = {}
 
 local FACES = {
@@ -7,7 +5,6 @@ local FACES = {
     [1] = { 21000, 21001, 21002, 21003, 21004, 21005, 21006, 21007, 21008, 21012, 21014, 21016, 21020, 21017 },
 }
 
--- Returns the picked look, nil off the list, and whether the coupon was taken for it.
 function M.pick(me, npc, prompt, styles, coupon)
     local pick = me:dialog_style(npc, prompt, styles)
     if pick == nil or styles[pick] == nil then
@@ -16,7 +13,6 @@ function M.pick(me, npc, prompt, styles, coupon)
     return styles[pick], me:exchange({ item = { [coupon] = 1 } }) == ExchangeResult.OK
 end
 
--- The faces keep the current lens color.
 function M.faces(me)
     local face = me:face()
     local styles = {}

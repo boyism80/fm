@@ -8,10 +8,8 @@ import (
 	"time"
 )
 
-// onlineStale is how long a load run's bots stay listed without a report: a run that is killed sends no last one.
 const onlineStale = 10 * time.Second
 
-// onlineRun is the bots a load run last reported.
 type onlineRun struct {
 	Run  string      `json:"run"`
 	At   time.Time   `json:"at"`

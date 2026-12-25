@@ -1,16 +1,10 @@
--- The bot's skills by what it does with them: buffs it keeps up and attacks it swings.
-
 local skills = {}
 
 skills.HEAL = 2301002
 skills.BERSERK = 1320006
 
--- The share of a buff's time that may be left as the bot casts it again. A cast waits for the swing, the flight or the
--- hit under way, for the buffs that end with it, and for a place where no hit throws the bot off its floor, so a bot
--- that waits for the last moment stands without the buff: a mage whose Magic Guard is out dies of one blow.
 local RENEW = 0.1
 
--- Buffs a player keeps up while hunting, by skill id.
 skills.BUFFS = {
     [1001003] = true, -- Iron Body
     [1101004] = true, -- Sword Booster (Fighter)
@@ -79,9 +73,6 @@ skills.BUFFS = {
     [5221000] = true, -- Maple Warrior (Corsair)
 }
 
--- Summons the bot keeps out on its ground: the bot's client attacks with them on its own (summon.go). A warp leaves a
--- summon behind, so the bot casts none on the way. Gaviota (5211002) is none of them: it ends at its first attack
--- (the game's 5211002.lua on_attack), so its time is not how long it stays out.
 skills.SUMMONS = {
     [1321007] = true, -- Beholder
     [2121005] = true, -- Elquines
@@ -95,8 +86,6 @@ skills.SUMMONS = {
     [5211001] = true, -- Octopus
 }
 
--- Buffs that put out one another: of each list the bot keeps one. One charge sits on the weapon at a time, Super
--- Transformation is the morph Transformation grows into, and a summon of the fourth job replaces the third job's.
 skills.ONE_OF = {
     { 1221003, 1221004, 1211005, 1211006, 1211003, 1211004, 1211007, 1211008 },
     { 5121003, 5111005 },
@@ -105,9 +94,6 @@ skills.ONE_OF = {
     { 3221005, 3211005 },
 }
 
--- Whether the bot keeps buff or summon `id` up: a buff it has that is the best of its one-of list at the levels the bot
--- has, the earlier on a tie. A charge is best by what it does to the mobs of the map (charge), so one it put a point in
--- or whose element the mobs resist does not keep it recasting; another buff by how long it lasts.
 function skills.keeps(s, id)
     if not (skills.BUFFS[id] or skills.SUMMONS[id]) or s.skills[id] == nil then
         return false
@@ -130,9 +116,6 @@ function skills.keeps(s, id)
     return true
 end
 
--- How much of buff sk may be left as the bot casts it again. On a rope the cast holds the bot rope_seconds against
--- cast_seconds on a floor, so it is cast early there as long as the time it saves pays for the buff time it throws
--- away: rope_seconds over what the cast then keeps costs no more than cast_seconds over what one on the floor keeps.
 local function renew_at(s, sk)
     local late = RENEW * sk.time + sk.seconds
     if not s.on_rope or sk.rope_seconds >= sk.cast_seconds then
@@ -141,8 +124,6 @@ local function renew_at(s, sk)
     return math.max(late, sk.time - (sk.time - late) * sk.rope_seconds / sk.cast_seconds)
 end
 
--- The reflex that keeps the skills of a list (BUFFS or SUMMONS) up: it casts one again once no more of its time is
--- left than renew_at allows, the one that ends first before the others.
 function skills.keep_up(list, why)
     return function(s)
         local next_id, least = nil, nil

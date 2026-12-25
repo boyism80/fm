@@ -1,5 +1,3 @@
--- The bosses the boss waiting room's NPCs send a party to. A party fights the phases in order, each on its own map
--- with its own clock; a multi-phase boss names how its win is told to the world.
 return {
     hilla = {
         name = "힐라",

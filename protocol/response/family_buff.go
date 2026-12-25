@@ -8,7 +8,6 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-// ExpRate and DropRate are percentages; 100 means the buff does not raise it.
 type FamilyBuff struct {
 	Feature   internal.FamilyFeature
 	ExpRate   int

@@ -11,9 +11,6 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-// tape writes every packet a bot sends and receives, one line each: the bot's time in Unix milliseconds, in or out,
-// the opcode, and the body in hex. A recorded run gives the packets a server sends a character and what it answers
-// the bot's packets with.
 type tape struct {
 	mu    sync.Mutex
 	f     *os.File
@@ -37,7 +34,6 @@ func (t *tape) write(way string, opcode uint16, body []byte) {
 	_, _ = fmt.Fprintf(t.f, "%d %s %04x %s\n", t.clock().UnixMilli(), way, opcode, hex.EncodeToString(body))
 }
 
-// tapedLink is a link whose packets go on a tape.
 type tapedLink struct {
 	Link
 	tape *tape

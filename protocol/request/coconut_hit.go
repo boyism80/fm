@@ -2,7 +2,6 @@ package request
 
 import "github.com/boyism80/fm/stream"
 
-// CoconutHit reports the coconut a melee attack struck; ID is its index among the map's coconuts.
 type CoconutHit struct {
 	ID    int16
 	Delay int16

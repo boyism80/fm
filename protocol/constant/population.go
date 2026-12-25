@@ -7,7 +7,6 @@ const (
 	PopulationModeUp   PopulationMode = 1
 )
 
-// PopulationResult values are the client's population result codes.
 type PopulationResult uint8
 
 const (

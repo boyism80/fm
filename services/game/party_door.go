@@ -1,6 +1,5 @@
 package game
 
-// PartyDoor is in-game party door state (not the gRPC message type).
 type PartyDoor struct {
 	town   uint32
 	target uint32

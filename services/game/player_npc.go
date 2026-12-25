@@ -31,7 +31,6 @@ type PlayerNpc struct {
 	Position    types.Point[int16]
 }
 
-// NewPlayerNpc copies source's look onto the npc template and stands it where at is.
 func NewPlayerNpc(source *Character, npcID uint32, at *Character) (*PlayerNpc, error) {
 	if source.gameWorld.GetResources().Strings.NpcStrings[npcID] == nil {
 		return nil, ErrPlayerNpcUnknownTemplate
@@ -66,12 +65,10 @@ func newPlayerNpc(source *Character, npcID uint32, mapID uint32, position types.
 	}
 }
 
-// seatPosition is where a seat's npc stands: its x on the ground under it.
 func seatPosition(seat wz.NpcSpawn) types.Point[int16] {
 	return types.Point[int16]{X: seat.Position.X, Y: seat.CollisionY}
 }
 
-// hallOfFame are the job instructors' maps whose seats take a level 200 explorer's player npc, as the original did.
 var hallOfFame = []struct {
 	class constant.ClassType
 	mapID uint32
@@ -83,8 +80,6 @@ var hallOfFame = []struct {
 	{constant.ClassPirate, 120000000},
 }
 
-// celebrateMaxLevel tells the world ch reached level 200 and stands ch's player npc on the first free seat of its job
-// instructor's map.
 func (ch *Character) celebrateMaxLevel() {
 	ch.Post(func(actx actor.Context) {
 		medal := ""

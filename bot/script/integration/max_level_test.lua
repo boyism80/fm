@@ -4,7 +4,6 @@ local LEVEL = 0x10
 local EXP = 0x10000
 local WARRIOR = 100
 
--- Exp past the max level is dropped, not refused, so a large gain at 199 reaches 200.
 local function reach_max_level(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 199 " .. WARRIOR .. " 0 -", "봇초기화 완료") == false then

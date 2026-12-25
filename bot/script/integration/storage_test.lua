@@ -395,7 +395,6 @@ local function forged_requests(ctx)
     return has(ctx, bot, POTION, 10)
 end
 
--- Storage opened on one map closes when the character leaves it.
 local function closed_on_leave(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, 10000, SHELL .. ":1") == false then

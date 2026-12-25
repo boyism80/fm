@@ -17,7 +17,6 @@ func (ChangeKeymap) New(gs *GameServer) *ChangeKeymap {
 	}
 }
 
-// petPotion is the item the pets drink, or 0 to clear it when the client sends anything but a consume item.
 func (h *ChangeKeymap) petPotion(data int32) uint32 {
 	if data <= 0 {
 		return 0

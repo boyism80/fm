@@ -13,14 +13,11 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// petItem is the item of pet sn at fullness with skills, at level 1; a new pet is full with the skills its WZ info gives
-// (services/game NewItemFromInternalProto).
 func (w *World) petItem(model *wz.Pet, sn uint64, fullness uint8, skills constant.PetSkill) dto.Item {
 	return &dto.PetItem{ItemId: model.GetID(), UniqueId: &sn, PetName: w.wz.GetItemName(model.GetID()), PetLevel: 1,
 		PetFullness: fullness, PetFlags: uint16(skills)}
 }
 
-// petSlot is the cash slot of the pet out and its item, or false while none is.
 func (w *World) petSlot() (int16, bot.ItemSlot, bool) {
 	if w.pet == nil {
 		return 0, bot.ItemSlot{}, false
@@ -34,8 +31,6 @@ func (w *World) petSlot() (int16, bot.ItemSlot, bool) {
 	return 0, bot.ItemSlot{}, false
 }
 
-// summonPet calls out the pet at the slot where the character stands, or puts back the one out (services/game
-// Pets.Summon), and starts its hunger.
 func (w *World) summonPet(p *request.SummonPet) {
 	held := w.me.Items[constant.InventoryTypeCash][p.Slot]
 	model, ok := w.wz.Items[held.ItemID].(*wz.Pet)
@@ -51,13 +46,11 @@ func (w *World) summonPet(p *request.SummonPet) {
 	w.hunger(held.Serial)
 }
 
-// dismissPet puts the pet out back for reason.
 func (w *World) dismissPet(reason constant.PetRemoveReason) {
 	w.pet = nil
 	w.send(&response.SpawnPet{CharacterID: w.me.CharID, Reason: reason})
 }
 
-// showPet shows the pet out again as the character comes into a map, where the character stands.
 func (w *World) showPet() {
 	if w.pet == nil {
 		return
@@ -69,8 +62,6 @@ func (w *World) showPet() {
 	w.send(&response.SpawnPet{CharacterID: w.me.CharID, Pet: &shown})
 }
 
-// hunger takes the pet's WZ hunger from its fullness every PetHungerInterval while pet sn is out, and puts it back
-// once it starves (services/game ActivePet.hunger).
 func (w *World) hunger(sn uint64) {
 	w.At(w.now.Add(constant.PetHungerInterval), func() {
 		slot, held, ok := w.petSlot()
@@ -89,7 +80,6 @@ func (w *World) hunger(sn uint64) {
 	})
 }
 
-// movePet keeps where the pet's move ends, the place the server checks a pet's pick-up against.
 func (w *World) movePet(p *request.MovePet) {
 	if w.pet == nil {
 		return
@@ -98,8 +88,6 @@ func (w *World) movePet(p *request.MovePet) {
 	w.petAt = types.Vector2[int16]{X: pos.X, Y: pos.Y}
 }
 
-// petLoot picks up a drop for the pet: items only with its pickup skill, the drop within 100 of where the client says
-// the pet is and within 800 of where its moves left it (services/game ActivePet.Loot).
 func (w *World) petLoot(p *request.PetLoot) {
 	_, held, ok := w.petSlot()
 	dr, found := w.here.drops[p.OID]
@@ -114,8 +102,6 @@ func (w *World) petLoot(p *request.PetLoot) {
 	w.pickUp(dr, constant.RemoveItemTypeLootByPet)
 }
 
-// feedPet feeds the pet out the food at the slot, if it eats it and has room for any of it (services/game
-// ActivePet.Feed).
 func (w *World) feedPet(p *request.PetFood) {
 	slot, held, ok := w.petSlot()
 	food := w.me.Items[constant.InventoryTypeConsume][p.Slot]
@@ -130,8 +116,6 @@ func (w *World) feedPet(p *request.PetFood) {
 	w.stats(nil, true)
 }
 
-// teachPet uses a skill item on pet p.PetSN (script/item/519000x.lua, services/game Pets.ChangeSkill): the item goes,
-// and the pet learns its skill if it lacks it and has the skill that one needs; otherwise the item comes back.
 func (w *World) teachPet(p *request.UseCashItem) {
 	defer w.stats(nil, true)
 	held := w.me.Items[constant.InventoryTypeCash][int16(p.Slot)]

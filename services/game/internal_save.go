@@ -73,7 +73,6 @@ type SaveAllSummary struct {
 	Saved int
 }
 
-// SaveAllCharactersAsync asks every map actor, fixed and instance, to persist its online characters in parallel.
 func (s *InternalSystem) SaveAllCharactersAsync(ctx actor.Context) *async.Promise[*SaveAllSummary] {
 	return async.NewTask(ctx, SaveCharactersPromiseTimeout).ThenAsync(func() (*SaveAllSummary, error) {
 		root := s.gw.Systems().Get[*c_actor.ActorRegistry]().Root()

@@ -12,8 +12,6 @@ import (
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 )
 
-// CreateAsync creates a party led by ch and puts ch in it. A refusal tells ch why and fails the promise, so steps
-// chained after it run only once ch leads the new party.
 func (s *PartySystem) CreateAsync(ctx actor.Context, ch *Character) *async.Promise[*internal.CreatePartyReply] {
 	req := &internal.CreatePartyRequest{
 		WorldId: s.gw.GetWorldID(),

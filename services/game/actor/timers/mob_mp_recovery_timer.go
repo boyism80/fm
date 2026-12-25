@@ -7,7 +7,6 @@ import (
 	"github.com/boyism80/fm/services/game"
 )
 
-// MobMpRecoveryTimer runs on maps without players too, as the original server did.
 type MobMpRecoveryTimer struct{}
 
 func (t *MobMpRecoveryTimer) GetName() string {

@@ -2048,7 +2048,6 @@ func loadTamingMob(path string) (*TamingMob, error) {
 	return &TamingMob{ID: uint32(id), Fatigue: info.Int("fatigue", 1)}, nil
 }
 
-// mobHitActions names a mob's hit actions in the order of their numbers.
 var mobHitActions = []string{"hit1", "hit2", "hitF"}
 
 func loadMob(path string) (*Mob, error) {
@@ -2263,7 +2262,6 @@ func loadMob(path string) (*Mob, error) {
 			model.Die += time.Duration(frame.Int("delay", 0)) * time.Millisecond
 		}
 	}
-	// The bot does not follow the mob's frames, so it takes the first one the mob stands, moves or flies in.
 	for _, name := range []string{"stand", "move", "fly"} {
 		if motion := root.find(name); motion != nil && len(motion.Canvases) > 0 {
 			model.Body = GetRectFromWzNode(&motion.Canvases[0])
@@ -2641,11 +2639,9 @@ func loadSkillClassFile(path string) (map[uint32]*Skill, error) {
 			Charge:     skillChild.find("keydown") != nil,
 			PartyArea:  skillChild.find("affected") != nil,
 			Projectile: skillChild.find("ball") != nil,
-			// The client takes a skill with 0 in the thousands digit of its ID for passive and never uses it
-			// (0x638EB4), but for these three.
-			Passive: skillID/1000%10 == 0 && !slices.Contains([]int{5210000, 5220002, 5220011}, skillID),
-			Melee:   slices.Contains(meleeSkills, skillID),
-			Meso:    skillID == int(constant.SkillMesoExplosion),
+			Passive:    skillID/1000%10 == 0 && !slices.Contains([]int{5210000, 5220002, 5220011}, skillID),
+			Melee:      slices.Contains(meleeSkills, skillID),
+			Meso:       skillID == int(constant.SkillMesoExplosion),
 		}
 
 		if action := skillChild.find("action"); action != nil {

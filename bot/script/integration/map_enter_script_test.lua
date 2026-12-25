@@ -10,7 +10,6 @@ local function check(ctx, ok, message)
     return true
 end
 
--- The first user to enter an instance gets the stage hint the map's WZ names.
 local function stage_hint(ctx)
     local bot = ctx:bot(0)
     local hint = bot:request(resp.weather,
@@ -28,7 +27,6 @@ local function stage_hint(ctx)
     return check(ctx, hint ~= false, "로미오 단계 안내 문구가 오지 않음")
 end
 
--- onUserEnter names that send a title effect to the one who enters.
 local function title_effect(ctx)
     local bot = ctx:bot(0)
     local effect = bot:request(resp.environment_change,

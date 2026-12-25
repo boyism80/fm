@@ -85,7 +85,6 @@ local function consumed(ctx, bot, item_id, before, label)
     return true
 end
 
--- A refused cash item is taken before its script runs and given back after, so wait until the inventory settles.
 local function kept(ctx, bot, item_id, before, label)
     for _ = 1, 4 do
         if bot:request(resp.inventory_operation, nil, nil, 500) == false then
@@ -321,7 +320,6 @@ local function color_lens(ctx)
     return consumed(ctx, bot, BLACK_LENS, 1, "검은색 렌즈")
 end
 
--- Denma at the Henesys clinic turns a face coupon into the face picked from the style list.
 local function denma(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, FACE_COUPON .. ":1") == false then
@@ -354,7 +352,6 @@ local function denma(ctx)
     return consumed(ctx, bot, FACE_COUPON, 1, "헤네시스 성형외과 쿠폰")
 end
 
--- Without the coupon the Henesys skin care turns the pick away and leaves the skin as it is.
 local function skin_care_without_coupon(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, "-") == false then
@@ -445,7 +442,6 @@ local function unsupported(ctx)
     return kept(ctx, bot, SAFETY_CHARM, before, "지원하지 않는 호신부적")
 end
 
--- An incubator hatches one pigmy egg into an item; with no egg left it is given back.
 local function incubator(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, string.format("%d:2,%d:1", INCUBATOR, PIGMY_EGG)) == false then
@@ -475,7 +471,6 @@ local function incubator(ctx)
     return kept(ctx, bot, INCUBATOR, before, "피그미 에그 없이 부화기")
 end
 
--- Mu Mu opens the traveling merchant's store anywhere from level 10, and the store sells what it shows.
 local function mu_mu(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 5 0 10000 " .. MU_MU .. ":2", "봇초기화 완료") == false then
@@ -511,7 +506,6 @@ local function mu_mu(ctx)
     return true
 end
 
--- An AP reset moves one point between stats; the stat it leaves keeps the minimum.
 local function ap_reset(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, AP_RESET .. ":2") == false then
@@ -535,7 +529,6 @@ local function ap_reset(ctx)
     return kept(ctx, bot, AP_RESET, before, "같은 능력치 AP 되돌리기")
 end
 
--- An SP reset moves a level between skills of its own job advancement.
 local function sp_reset(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, SP_RESET_1 .. ":1") == false then
@@ -587,7 +580,6 @@ local function megaphones(ctx)
     end, "해골 확성기")
 end
 
--- The Holy Symbol weather gives everyone on the map Holy Symbol besides the weather.
 local function holy_symbol_weather(ctx)
     local actor = ctx:bot(0)
     local observer = ctx:bot(1)
@@ -624,7 +616,6 @@ local function holy_symbol_weather(ctx)
     return true
 end
 
--- A weather item shows to the whole map, and a second one waits until the first ends.
 local function weather(ctx)
     local actor = ctx:bot(0)
     local observer = ctx:bot(1)
@@ -652,7 +643,6 @@ local function used_once(ctx, bot, item_id, fields, label)
     return kept(ctx, bot, item_id, before, "이미 쓴 대상에 다시 " .. label)
 end
 
--- The item tag, sealing lock and scissors of karma each work once on their target.
 local function item_targets(ctx)
     local bot = ctx:bot(0)
     local items = string.format("%d:2,%d:2,%d:2,%d:1,%d:1,%d:1", ITEM_TAG, SEALING_LOCK, KARMA, HAT, KARMA_ACCESSORY,

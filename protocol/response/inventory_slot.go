@@ -80,8 +80,6 @@ type AddInventorySlot struct {
 	FromDrop      bool
 }
 
-// ReplaceInventorySlot shows the item at a slot anew where more than its count changed (a pet's fullness and
-// closeness): the client takes it out and puts it back in one operation, as the count update carries only a count.
 type ReplaceInventorySlot struct {
 	InventoryType constant.InventoryType
 	Slot          int16

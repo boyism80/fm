@@ -3,7 +3,6 @@
 local TIMER_KEY = "recovery"
 local INTERVAL_MS = 5000
 
--- A full HP ends the recovery at the next tick.
 local function on_tick(me, amount)
     if me:hp() >= me:max_hp() then
         me:unbuff(BuffFlag.Recovery)

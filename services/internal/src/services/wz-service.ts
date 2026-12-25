@@ -101,7 +101,6 @@ export class WzService {
                 stack.pop();
                 continue;
             }
-            // MakeCharInfo.img / CharMale / {part}
             if (stack.length !== 3) {
                 continue;
             }
@@ -127,7 +126,6 @@ export class WzService {
         }
     }
 
-    /** face, hair, top, bottom, shoes and weapon must all be in the gender's MakeCharInfo lists. */
     canMakeCharacter(gender: number, looks: [number, number, number, number, number, number]): boolean {
         const parts = this.makeCharInfo.get(gender);
         if (parts == null) {

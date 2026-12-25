@@ -70,7 +70,6 @@ func (ch *Character) luaSkillFuncs() map[string]lua.LGFunction {
 				}
 				return true, true
 			}
-			// buff(skill) gives the skill's WZ stats alone.
 			if ud, ok := L.Get(2).(*lua.LUserData); ok && argc == 2 {
 				skillEntry, ok := ud.Value.(*SkillEntry)
 				if !ok || skillEntry == nil || skillEntry.wz == nil {
@@ -199,7 +198,6 @@ func (ch *Character) luaSkillFuncs() map[string]lua.LGFunction {
 						return 0
 					}
 					values = parsedValues
-					// A skill's table buff carries its WZ stats too; a flag the table names keeps the table's value.
 					if skillEntry != nil {
 						if ld := skillEntry.wz.GetLevelData(skillEntry.Level()); ld != nil {
 							for flag, value := range ld.StatBuffs() {
@@ -522,8 +520,6 @@ func (ch *Character) luaSkillFuncs() map[string]lua.LGFunction {
 			L.Push(skillUD)
 			return 1
 		},
-		// skill_at(skill_id, level) is a skill at a level the character has not learned, for a skill's effect an item
-		// or an NPC gives; nothing is added to the character's skills.
 		"skill_at": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			wzSkill := ch.gameWorld.GetResources().GetSkill(uint32(L.CheckInt(2)))

@@ -13,7 +13,6 @@ func (SnowballTouch) New(gs *GameServer) *SnowballTouch {
 	return &SnowballTouch{gs: gs}
 }
 
-// Running into a snowball knocks the character back.
 func (h *SnowballTouch) Handle(ctx *core.ClientContext, req *request.SnowballTouch) error {
 	ch := h.gs.character(ctx)
 	if ch == nil {

@@ -12,29 +12,10 @@ import (
 )
 
 const (
-	// kiteGap is how close a mob comes before the bot gets away from it while it attacks.
-	kiteGap = 70
-	// sameFloor is how far up or down a mob may stand and still count as on the bot's floor.
+	kiteGap   = 70
 	sameFloor = 40
 )
 
-// aim is what pick finds in front of the bot, facing the way it faces, where it earns at the bot's pace what it costs
-// the walk: a strike on the floor holds the walk for its action (VecCtrlUser_ReadInput 0x809EF5 reads no input while
-// an attack plays), and one in the air holds it only for what is left of the action once it lands (flight), as the
-// character flies on as it jumped and then stands until the action ends; both spend MP. Taking the whole action off
-// one in the air had the bot shoot a weak air attack just before it landed and wait out the action there for the
-// crowd attack it would have made at once. What a strike on the way earns is what it adds to the plan (huntExec.lap):
-// what it takes of the mobs the plan does not strike, and the casts it saves the plan, which strikes until the mob it
-// takes longest to kill dies. Counting what it took of the plan's mobs had the bot hit the crowd it went for one mob at
-// a time: its Crusher struck 1.78 mobs, the user's 2.17 (docs/work-2026-12-12.ko.md 12-13). The walk held there costs
-// the blows that land meanwhile as standing there does (exposure), and the bot strikes on no point where one throws it
-// below every floor: a strike on the way that cost only the held walk had a Dark Knight shoot on the edge of the top
-// floor, fall to the floor below, climb back and shoot there again: 26 falls in 10 minutes live, and 12.4 in 5 minutes
-// of the sim, 7.6 once the blows were priced (docs/bot-history.ko.md 2026-12-13). A second the strike holds the walk
-// puts off the plan and all the hunting after it, so it is worth what the plan earns a second and no less than what the
-// hunt on the ground earns (huntRate): a plan that walks far to its mobs earns less than that, and weighed by it alone
-// a Fire/Poison mage cast Meteor on the way at one or two mobs, 4.85 a cast against 7.61 standing (docs/bot-history.ko.md
-// 2026-12-15).
 func (e *huntExec) aim(a *BotActor) strikeChoice {
 	return func(me types.Point[int16], facing bool, flight time.Duration, fall bot.Fall, hit map[uint32]bool, left purse) (uint32, bool) {
 		o := e.pick(a, me, arrival{}, e.walkAttacks(a), []bool{facing}, flight > 0, hit, left)
@@ -56,8 +37,6 @@ func (e *huntExec) aim(a *BotActor) strikeChoice {
 	}
 }
 
-// walkAttacks are the hunt's attacks a walk makes on its way: all but the keydown ones, which hold the character
-// where it stands, and the ambushes, which go out as a skill use and not as an attack the walk puts among its moves.
 func (e *huntExec) walkAttacks(a *BotActor) []uint32 {
 	var list []uint32
 	for _, skill := range a.attacks() {
@@ -98,7 +77,6 @@ func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption) (*
 	for oid := range a.b.Mobs {
 		others[oid] = !dead[oid]
 	}
-	// then is what the hunt earns a second from the kill, exp in secs at from, on.
 	then := func(from types.Point[int16], on *lane, way func(types.Point[int16]) (bot.Way, bool), exp, secs float64) float64 {
 		rate := exp / secs
 		struck := func([]uint32) float64 { return exp }
@@ -122,8 +100,6 @@ func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption) (*
 		if on == nil {
 			continue
 		}
-		// The strike in the air is one of the casts that kill the targets, the rest made where it lands after the flight
-		// (stay), the action going on past it as long as it holds the character.
 		flight := leap.span()
 		mobs := arrival{herd: herd, after: flight}
 		rest := e.pick(a, leap.end, mobs, []uint32{o.skill}, []bool{false, true}, false, others, spare)
@@ -262,12 +238,10 @@ func (e *huntExec) jump(a *BotActor, me types.Point[int16], leap *moveExec, stri
 	return true
 }
 
-// lands reports whether the leap or teleport planned ends in the zone, no lower than the floor it leaves and secure.
 func (e *huntExec) lands(a *BotActor, me types.Point[int16], move *moveExec) bool {
 	return move.prepare(a) && e.inZone(a, move.end) && move.end.Y <= me.Y+sameFloor && e.secure(a, move.end)
 }
 
-// takeOff makes the leap or teleport planned in place of the walk under way.
 func (e *huntExec) takeOff(a *BotActor, move *moveExec) {
 	if e.walk != nil {
 		e.walk.stop(a)
@@ -276,9 +250,6 @@ func (e *huntExec) takeOff(a *BotActor, move *moveExec) {
 	e.walk.tick(a)
 }
 
-// secure reports whether a hit would leave the bot standing at at on that floor, or no mob can hit it there: a hit
-// pushes the bot away from the mob that lands it, so a mob keeps it on the floor where its push does, and one at the
-// bot's x where a push either way does.
 func (e *huntExec) secure(a *BotActor, at types.Point[int16]) bool {
 	m := a.wz.Maps[a.b.Map]
 	floor := lanes.find(m, at)
@@ -321,11 +292,6 @@ const (
 // tells how fast it pays them.
 type prices struct{ hp, mp, death, dispel, hpDrink, mpDrink float64 }
 
-// exposure is what standing somewhere for a while costs the bot in blows: how many strike it, how many of those push
-// it to the left, the chance that one lands, the HP and MP each takes on average, those that miss too, and the mean square of that HP, the most the hardest takes
-// (top), the chance that the blows kill it and of that the chance that one does at all the bot's HP (sure), which no
-// potion helps (recovery.deaths), the flight each throws it into and the way back where it throws the bot off that
-// floor (Bot.Fall), lost where one comes down on no floor; and how many times a mob takes the bot's buffs off.
 type exposure struct {
 	blows, left  float64
 	lands        float64
@@ -337,16 +303,8 @@ type exposure struct {
 	lost         bool
 }
 
-// recovery is how the bot holds its HP up as blows land: it drinks back up to its line, the hardest blow and room
-// above it, at least floor and at most full, hpDrink HP a drink. Its drinks of HP and of MP go one each slot seconds:
-// the client lets an item use through once none waits for the server's answer and 200 ms passed since the last
-// (useGap, UserLocal_CanSendExclusiveRequest), and the bot's tick comes half a tick after that on average
-// (tickInterval). So the drinks of mpDrink MP that pay Magic Guard's share of a blow and the MP its attacks cast a
-// second (cast) take the turns of the HP ones.
 type recovery struct{ floor, room, full, slot, hpDrink, mpDrink, cast float64 }
 
-// recovery is how the bot holds its HP up drinking the potions it pays HP and MP with (p), at the lines its brain last
-// told, as its attacks cast MP a second.
 func (a *BotActor) recovery(p prices, cast float64) recovery {
 	full := float64(a.b.MaxHP)
 	floor := full
@@ -357,13 +315,6 @@ func (a *BotActor) recovery(p prices, cast float64) recovery {
 		hpDrink: p.hpDrink, mpDrink: p.mpDrink, cast: cast}
 }
 
-// deaths is the chance that each blow of mean hp and mp (mean square hp2 of the HP) that lands every gap seconds, the
-// hardest taking at most top HP, kills the bot along with those before it: each takes the bot under its line by what
-// the drinks since the last did not give back, and one that finds less HP than it takes kills it. A point of MP the
-// blow or the casts take costs as many HP as the drink of HP the drink of MP would have been, and a blow's MP no more
-// than itself, as one that finds no MP takes it of HP. The bot's deficit under its line walks up by the blow and down
-// by the drinks, never under nothing, as a drift with that spread; the chance is one over the blows it takes to reach
-// the line less a mean blow (Harrison, reflected Brownian motion's first passage).
 func (r recovery) deaths(hp, mp, hp2, top, gap float64) float64 {
 	line := min(max(r.floor, top+r.room), r.full)
 	reach := line - hp
@@ -395,8 +346,6 @@ func (r recovery) deaths(hp, mp, hp2, top, gap float64) float64 {
 	return min(1/max(blows, 1), 1)
 }
 
-// exposure is what standing at at for stand seconds costs the bot in blows, from the mobs of its map as it finds them
-// there; fall is what a blow there costs it, and r how it drinks back what they take.
 func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mobs arrival, stand float64, fall bot.Fall, r recovery) exposure {
 	var x exposure
 	m := a.wz.Maps[a.b.Map]
@@ -415,7 +364,6 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 	return x
 }
 
-// mobSkillDispel is the mob skill that takes the buffs off the character it reaches (the game's script/mob/skill/127.lua).
 const mobSkillDispel = 127
 
 // approach is how a mob of the harm h, model at pos, comes at the character standing at at, the mob on its floor where
@@ -433,9 +381,6 @@ func (h harm) approach(model *wz.Mob, pos, at types.Point[int16], onFloor, chasi
 			p.dispels = 1 / (float64(d.CooltimeMs) / 1000)
 		}
 	}
-	// A blow pushes the character away from the mob that lands it, and one standing at its x either way: 26 falls of
-	// 219 knocks off a floor of the user's, where pushing either way would have made 75 (docs/bot-history.ko.md
-	// 2026-12-14).
 	switch {
 	case pos.X > at.X:
 		p.left = 1
@@ -444,7 +389,6 @@ func (h harm) approach(model *wz.Mob, pos, at types.Point[int16], onFloor, chasi
 	}
 	window := invincibleAfterHit.Seconds()
 	across := math.Abs(float64(at.X) - float64(pos.X))
-	// arrive is when the mob comes within reach across of at, height up or down still to close.
 	arrive := func(reach, height float64) float64 {
 		gap := math.Max(across-reach, 0)
 		switch {
@@ -486,25 +430,17 @@ func (h harm) approach(model *wz.Mob, pos, at types.Point[int16], onFloor, chasi
 	return p
 }
 
-// approach is how one mob comes at the character where it stands (harm.approach): the ways it strikes, the Dispels it
-// casts a second, and the share of its blows that push the character left.
 type approach struct {
 	harm
 	ways          []strikeWay
 	dispels, left float64
 }
 
-// strikeWay is one way a mob strikes the character: a blow every so many seconds from the second it reaches it, each
-// taking what that way does.
 type strikeWay struct {
 	every, from float64
 	by          hurt
 }
 
-// meet adds the blows n mobs that come at the bot as p does land on it standing there for stand seconds. Each blow
-// takes what its way of striking does (hurt), Magic Guard's share from MP, or the bot's life. The mob strikes by the
-// way that comes most, as each leaves the bot invincible to the others, and they share its blows as often as each
-// comes.
 func (x *exposure) meet(p *approach, n, stand float64) {
 	x.dispels += n * stand * p.dispels
 	blows, sum := 0.0, 0.0
@@ -532,11 +468,6 @@ func (x *exposure) meet(p *approach, n, stand float64) {
 	x.deaths += blows * kills
 }
 
-// end takes the blows the mobs met land at most: none within the bot's invincibility of the one before
-// (invincibleAfterHit), and none after the one that kills it, one at all its HP (hurt.kills) or one that finds
-// it under as its drinks fall behind the blows before (recovery.deaths). Where any lands, fall tells the way back from
-// where a hit pushing to either side throws the bot, and each costs the bot as the blows pushing to that side share
-// them.
 func (x *exposure) end(stand float64, fall bot.Fall, r recovery) {
 	if x.blows == 0 {
 		return
@@ -566,8 +497,6 @@ func (x *exposure) end(stand float64, fall bot.Fall, r recovery) {
 	}
 }
 
-// over is what the blows cost: the HP and MP of each, the flight one that lands throws the bot into, and the way back after each
-// that throws the bot off its floor, and the death one may bring; and the buffs each Dispel takes off.
 func (x exposure) over(p prices) float64 {
 	return x.blows*(x.hp*p.hp+x.mp*p.mp+x.lands*(x.flight.Seconds()+x.back.Seconds())) + x.deaths*p.death + x.dispels*p.dispel
 }
@@ -585,7 +514,6 @@ func (a *BotActor) rebuff(mpPrice float64) float64 {
 	return cost
 }
 
-// near is the closest mob on the bot's floor, its whole lane up or down a slope, within kiteGap of it.
 func (e *huntExec) near(a *BotActor, me types.Point[int16]) (types.Point[int16], bool) {
 	m := a.wz.Maps[a.b.Map]
 	floor := lanes.find(m, me)
@@ -603,9 +531,6 @@ func (e *huntExec) near(a *BotActor, me types.Point[int16]) (types.Point[int16],
 	return best, found
 }
 
-// blink teleports, from a floor as the client does, while the spell just cast plays: away from a mob that came close,
-// else past it. It lands only where it is secure, never below the floor it leaves. mp is what the spell cast took. It
-// reports whether it teleports. A teleport to close in on mobs is a step of the walk to the spot (Bot.Travel).
 func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 	skill := e.teleport(a)
 	if skill == 0 || a.b.Foothold <= 0 {
@@ -636,7 +561,6 @@ func (e *huntExec) blink(a *BotActor, me types.Point[int16], mp int) bool {
 	return false
 }
 
-// teleport is the teleport skill the bot has learned, or 0.
 func (e *huntExec) teleport(a *BotActor) uint32 {
 	for skill, level := range a.b.Skills {
 		if level > 0 && traitOf(skill).teleport {
@@ -646,8 +570,6 @@ func (e *huntExec) teleport(a *BotActor) uint32 {
 	return 0
 }
 
-// rush makes the gathering swing (gather) where it is worth more a second than beat, the strike here or the walk
-// under way, and than every spot the bot may walk to.
 func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], beat float64, walking bool, plans [2]plan) (status, bool) {
 	g, rate := e.gather(a, me, plans)
 	if rate <= beat {
@@ -666,8 +588,6 @@ func (e *huntExec) rush(a *BotActor, me, prey types.Point[int16], beat float64, 
 	return e.swing(a, me, g), true
 }
 
-// await walks or stands for the mobs that come on (bide) where that is worth more a second than beat, the strike here
-// or the walk under way, and than every spot the bot may walk to.
 func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], beat float64, walking bool, plans [2]plan) (status, bool) {
 	p := plans[0]
 	if plans[1].rate > p.rate {
@@ -681,7 +601,6 @@ func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], beat float64,
 		e.head(a, me, p.rate, c)
 		return status{kind: running}, true
 	}
-	// The walk there strikes on its way by what the plan earns (aim), as one to a spot does (head).
 	e.aimFor(p.rate, p.lap)
 	switch {
 	case !near && e.bound(a, me, p.to, p.rate):
@@ -693,8 +612,6 @@ func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], beat float64,
 	return status{kind: running}, true
 }
 
-// plan is a walk along the floor to the point to and a wait, after in all, before the strikes lap that kill what they
-// hit there, and what that is worth a second (onward).
 type plan struct {
 	to    types.Point[int16]
 	after time.Duration
@@ -702,10 +619,6 @@ type plan struct {
 	lap   attackOption
 }
 
-// bide is the walk along its floor and the wait for the mobs that chase the bot (onward) it gains most by, to the left
-// and to the right. A player steps up to the mobs that come on, or stands for them, rather than striking the one
-// already in reach and then the next: this is also what the strikes after a gathering swing are weighed by (gather),
-// which the bot did not follow when it struck what stood in front at once.
 func (e *huntExec) bide(a *BotActor, me types.Point[int16]) [2]plan {
 	var plans [2]plan
 	floor := lanes.find(a.wz.Maps[a.b.Map], me)
@@ -724,24 +637,12 @@ func (e *huntExec) bide(a *BotActor, me types.Point[int16]) [2]plan {
 	return plans
 }
 
-// gathers are the waits for the mobs that chase the bot to come on that it weighs, gatherSteps the walks on the way a
-// gathering swing went after it, and bideSteps those from where it stands, as far as such a swing and a walk after it
-// take the character.
 var (
 	gathers     = []time.Duration{0, 450 * time.Millisecond, 900 * time.Millisecond}
 	gatherSteps = []int16{0, 40, 80, 120}
 	bideSteps   = []int16{0, 40, 80, 120, 160, 200, 240}
 )
 
-// gather is the swing that shoves the mobs it hits along (a Rush) the bot gains most by now, and what it is worth a
-// second: what its hits take of the mobs it leaves out, and the casts that kill those it puts together, from where the
-// swing leaves the character, after a walk of gatherSteps on and a wait of gathers for them to come on. A player
-// rushes the mobs that stand apart into one point and strikes them all there; weighed by its one swing, the Rush lost
-// to any strike and the bot hunted them one by one (docs/bot-brain.ko.md 17). The swing counts only for what the
-// gathering gives: it goes where it beats the same walks and waits from here without it, as far as the swing takes
-// the character on. Against the strike here alone, a Rush on one mob won by the walk and the wait it came with, and
-// the strike after it found no more (docs/work-2026-12-12.ko.md 23:55). Without a crowd attack the casts there are
-// worth no more than those here, so it rushes nothing.
 func (e *huntExec) gather(a *BotActor, me types.Point[int16], plans [2]plan) (attackOption, float64) {
 	var best attackOption
 	rate := 0.0
@@ -822,11 +723,6 @@ func (e *huntExec) gather(a *BotActor, me types.Point[int16], plans [2]plan) (at
 	return best, rate
 }
 
-// onward is the plan the bot gains most by from from on, walking one of steps along its floor the way dir goes (way) and
-// waiting one of gathers for the mobs of herd that chase it to come on, then striking standing until those it hits
-// are dead:
-// lead is the seconds it spends before it walks, struck the exp it takes before of the mobs the strikes then leave
-// out, and dead the mobs it kills before, which the strikes then find no more.
 func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], floor *lane, way func(types.Point[int16]) (bot.Way, bool), herd herd, dir int16, steps []int16, left purse, lead float64, struck func(next []uint32) float64, dead map[uint32]bool) plan {
 	best := plan{to: from}
 	last := from

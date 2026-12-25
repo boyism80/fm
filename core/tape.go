@@ -10,9 +10,6 @@ import (
 	"github.com/boyism80/fm/core/clock"
 )
 
-// Tape writes the packets of one client as a load bot's tape does, from the client's side: one line each, the time in
-// Unix milliseconds, "in" for what the server sends and "out" for what the client sends, the opcode, and the body in
-// hex. The bot reads a player's tape as it reads its own.
 type Tape struct {
 	mu   sync.Mutex
 	f    *os.File

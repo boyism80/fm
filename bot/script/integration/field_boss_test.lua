@@ -69,7 +69,6 @@ local function kill_boss(ctx, bot, mob_id)
     return true
 end
 
--- A field boss comes back mobTime after it died, however long it lived first.
 local function respawn_after_death(ctx)
     local bot = ctx:bot(0)
     local mushmom, field = 6130101, 100000005
@@ -132,8 +131,6 @@ local function kill_shows_mob_hp(ctx, bot, oid)
     return shown
 end
 
--- A boss with an HP tag shows the boss HP bar when hit and clears it when it dies; a boss without one shows no HP.
--- Other mobs show the attacker their HP while alive, and no kill shows the small HP bar.
 local function boss_hp_bar(ctx, bot, oid)
     local mano, zakum_arm, snail = 2220000, 8800003, 100100
     if pq.command(bot, "/즉사 off", "즉사 상태: disabled") == false then
@@ -212,7 +209,6 @@ local function boss_hp_bar(ctx, bot, oid)
     return true
 end
 
--- Mano is not in its map's WZ life; it comes from the field boss table with a notice to the map.
 local function mano_from_table(ctx)
     local bot = ctx:bot(0)
     local mano, field = 2220000, 104000400

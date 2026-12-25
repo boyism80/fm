@@ -14,9 +14,6 @@ const (
 
 var swimDirs = [8][2]int{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}
 
-// swimTo takes the bot through the water of a swim map to the goal node: along the shortest path of water cells,
-// steering toward a point a little ahead on it and searching again when the path is old or the bot drifts off it.
-// A goal on a floor is reached by sinking onto that floor and walking; a goal on a rope by catching it.
 func (w *walker) swimTo(goal int, tx, ty float64) bool {
 	end := w.g.nodes[goal]
 	aimX, aimY := tx, ty
@@ -53,7 +50,6 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 			}
 			continue
 		}
-		// Standing on a floor, the search starts just above it so the floor still holds the first step.
 		fromY := w.y
 		if w.fh != 0 {
 			fromY--
@@ -68,8 +64,6 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 			left += math.Hypot(p[0]-at[0], p[1]-at[1])
 			at = p
 		}
-		// A stroke under a floor can lift the bot through it onto the floor, a place the last plan did not lead to:
-		// progress is measured anew from the plan that starts there.
 		if w.fh != 0 && w.g.chainOf[w.fh] != floor {
 			best, floor = math.Inf(1), w.g.chainOf[w.fh]
 		}
@@ -108,9 +102,6 @@ func (w *walker) swimTo(goal int, tx, ty float64) bool {
 	return false
 }
 
-// stroke steers one tick toward (x, y). Every key but the stroke sinks the bot, up the least, so it holds up unless
-// it needs to dive. A stroke lifts it some 160 px, so it strokes only for a point well above and once the last
-// stroke has worn off. On a floor it walks or jumps.
 func (w *walker) stroke(x, y float64) bool {
 	side := 0
 	if math.Abs(x-w.x) > 4 {
@@ -119,7 +110,6 @@ func (w *walker) stroke(x, y float64) bool {
 	vertical, jump := -1, false
 	switch {
 	case w.fh != 0 && y > w.y+swimCell/2:
-		// A point below the floor is reached by walking off its end, the nearer one when the point is right under.
 		vertical = 0
 		if side == 0 {
 			span := w.g.chains[w.g.chainOf[w.fh]]
@@ -138,11 +128,6 @@ func (w *walker) stroke(x, y float64) bool {
 	return w.step(side, vertical, jump)
 }
 
-// swimPath is the shortest path by A* over water cells from (x0, y0) to (x1, y1), as the centers of its cells after
-// the first, ending at (x1, y1). A step between cells may not cross a floor from above, nor a wall or a ceiling from
-// its blocking side, nor leave the map's bounds, where the client holds the character (VecCtrl_ClampToMBR 0x7F9011):
-// a way round the end of a floor out there is no way the character swims. A floor runs past those bounds, and the
-// first stroke off it takes the character back within them, so the path starts there.
 func (g *routeMap) swimPath(x0, y0, x1, y1 float64) ([][2]float64, bool) {
 	if g.tree == nil {
 		return nil, false

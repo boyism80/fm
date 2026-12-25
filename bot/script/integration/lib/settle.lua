@@ -8,7 +8,6 @@ local MARGIN_MS   = 2000
 local POLL_MS     = 500
 local DEADLINE_MS = 30000
 
--- Sleeps through at least one run of the settle timer.
 function M.tick(ctx)
     ctx:sleep(INTERVAL_MS + MARGIN_MS)
 end

@@ -118,7 +118,6 @@ local function busy_while_open(ctx)
     return true
 end
 
--- Setup items stack like the others: three ornaments and two more make five, for five prices.
 local function stacked_setup_items(ctx)
     local bot = ctx:bot(0)
     bot:send(req.npc_shop { mode = SHOP_LEAVE })

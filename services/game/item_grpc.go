@@ -19,7 +19,6 @@ func expirationUnixMs(t time.Time) int64 {
 	return t.UnixMilli()
 }
 
-// expirationFromUnixMs is the expiration a saved item comes back with; no expiration is util.TimeMax.
 func expirationFromUnixMs(ms int64) time.Time {
 	if ms > 0 {
 		return time.UnixMilli(ms)

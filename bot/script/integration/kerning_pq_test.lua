@@ -46,8 +46,6 @@ local function enter_stage1(ctx, i)
     return true
 end
 
--- A member that disconnects while its entry waits for the machine's actor leaves the machine, so the party, now
--- below four, is sent out instead of entering with that member still counted.
 local function disconnect_on_entry(ctx)
     local leader = ctx:bot(0)
     local leaver = ctx:bot(3)

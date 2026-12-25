@@ -10,7 +10,6 @@ import (
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 )
 
-// Note is one social note. Internal stays the source of truth and is copied in.
 type Note struct {
 	id      uint32
 	sender  string

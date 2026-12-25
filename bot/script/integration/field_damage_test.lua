@@ -9,7 +9,6 @@ local COLD_CAPE = 1102109
 local CAPE_SLOT = -9
 local START_HP = 1000
 
--- A map's WZ decHP takes HP every decInterval, and its protect item keeps it off.
 local function cold_field(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 50 100 0 " .. COLD_CAPE .. ":1", "봇초기화 완료") == false then

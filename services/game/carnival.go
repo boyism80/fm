@@ -42,7 +42,6 @@ type CarnivalChallenge struct {
 	requestedAt time.Time
 }
 
-// PendingChallenge returns the waiting challenge's leader, which accepting or rejecting it must name, and its members.
 func (m *CarnivalMatch) PendingChallenge() (uint32, []*CarnivalMember) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

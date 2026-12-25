@@ -9,7 +9,6 @@ return {
     end,
 
     on_activated = function(me, skill, params)
-        -- Dawn Warrior Coma consumes combo orbs the same way as Hero Coma.
         util.consume_combo_orbs(me)
     end
 }

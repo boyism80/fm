@@ -5,7 +5,6 @@ import (
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 )
 
-// PartyMemberFromProto builds an entity PartyMember from protobuf.
 func PartyMemberFromProto(pb *internal.PartyMember) *PartyMember {
 	if pb == nil {
 		return nil
@@ -26,7 +25,6 @@ func PartyMemberFromProto(pb *internal.PartyMember) *PartyMember {
 	return m
 }
 
-// BuildRPC serializes this member to protobuf.
 func (m *PartyMember) BuildRPC() *internal.PartyMember {
 	if m == nil {
 		return nil
@@ -47,7 +45,6 @@ func (m *PartyMember) BuildRPC() *internal.PartyMember {
 	return pm
 }
 
-// PartyMemberFromCharacter builds a PartyMember snapshot from an online character.
 func PartyMemberFromCharacter(ch *Character, worldID uint32, channelID int32) *PartyMember {
 	if ch == nil {
 		return nil

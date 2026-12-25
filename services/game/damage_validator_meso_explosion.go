@@ -9,8 +9,6 @@ import (
 	"github.com/boyism80/fm/protocol/dto"
 )
 
-// MesoExplosionValidator checks meso explosion, whose hits are the exploded
-// mesos rather than the skill's attack count.
 type MesoExplosionValidator struct {
 	attackValidator
 }
@@ -77,7 +75,6 @@ func (v *MesoExplosionValidator) maximumDamages(info dto.AttackInfo) ([]dto.Atta
 	})
 }
 
-// amounts returns the exploded meso amounts, largest first.
 func (v *MesoExplosionValidator) amounts(oids []uint32) ([]int32, error) {
 	area, ok := v.ch.mesoExplosionArea()
 	if !ok {

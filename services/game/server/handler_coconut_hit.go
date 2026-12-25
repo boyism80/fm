@@ -13,7 +13,6 @@ func (CoconutHit) New(gs *GameServer) *CoconutHit {
 	return &CoconutHit{gs: gs}
 }
 
-// The channel event decides what the struck coconut does.
 func (h *CoconutHit) Handle(ctx *core.ClientContext, req *request.CoconutHit) error {
 	ch := h.gs.character(ctx)
 	if ch == nil {

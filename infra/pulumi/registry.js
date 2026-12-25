@@ -10,7 +10,6 @@ function need(name) {
     return value;
 }
 
-// image names an image as the build of this commit pushed it (.github/workflows/build.yml).
 function image(name) {
     return `${REGISTRY}/${OWNER}/fm-assets/${name}:${need("IMAGE_TAG")}`;
 }

@@ -33,7 +33,6 @@ func ParseTable(L *lua.LState, argument lua.LValue, argIndex int) (map[lua.LValu
 	return out, true
 }
 
-// ParsePoint reads {x, y} or {x = x, y = y}.
 func ParsePoint(table *lua.LTable) types.Point[int16] {
 	var point types.Point[int16]
 	if x := table.RawGetInt(1); x != lua.LNil {

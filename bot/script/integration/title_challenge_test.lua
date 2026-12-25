@@ -20,7 +20,6 @@ local function status(bot, quest)
     return p.message
 end
 
--- Closing the notices of the popularity title challenge leaves it unstarted.
 local function close_notices(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/퀘스트초기화 " .. POPULARITY, "퀘스트 " .. POPULARITY .. " ") == false then
@@ -52,8 +51,6 @@ local function close_notices(ctx)
     return true
 end
 
--- The diligent explorer counts a day once today's play reaches 3 hours, sends today's seconds and the days, and its
--- 27th day shows the challenge complete.
 local function diligent_explorer(ctx)
     local bot = ctx:bot(0)
     local records = string.format("quest.%d.play_time.today=10795,quest.%d.play_time.days=26", DILIGENT, DILIGENT)

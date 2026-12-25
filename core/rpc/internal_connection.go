@@ -22,7 +22,6 @@ type InternalConnection struct {
 	cancel    context.CancelFunc
 }
 
-// NewInternalConnection dials the internal server. With a nil ping or a zero heartbeat the connection sends no heartbeat.
 func NewInternalConnection(addr string, heartbeat time.Duration, ping func() *internal.PingRequest) (*InternalConnection, error) {
 	if addr == "" {
 		return nil, fmt.Errorf("internal gRPC endpoint is required")

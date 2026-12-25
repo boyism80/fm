@@ -1,6 +1,3 @@
--- On the deck once the ship sails: the bot walks into the cabin of a ship that has one, or waits on the deck when no
--- walk leads in (trains, flights and the genie have none).
-
 local travel = require("lib.travel")
 
 local deck = { name = "deck" }

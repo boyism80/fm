@@ -337,7 +337,6 @@ func (w *Wedding) Refresh(actx actor.Context, event string) {
 	})
 }
 
-// apply shows a marriage change to this character, the requester from its reply and the partner from internal's notice.
 func (w *Wedding) apply(actx actor.Context, event string) {
 	switch event {
 	case "broken":

@@ -7,7 +7,6 @@ import (
 	"sync"
 )
 
-// runLog is one of the run's records in its report directory, one line each, which all bots write to.
 type runLog struct {
 	mu   sync.Mutex
 	file *os.File

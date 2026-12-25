@@ -67,7 +67,6 @@ local function beginner_skills_rejected(ctx)
     return true
 end
 
--- Slash blast needs power strike first; until then the SP stays.
 local function required_skill_first(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 " .. WARRIOR .. " 0 -", "봇초기화 완료") == false then
@@ -105,7 +104,6 @@ local function reset_sp(bot, to, from)
     end, 2000)
 end
 
--- The SP reset scroll keeps the same prerequisites as SP distribution, on both the raised and the lowered skill.
 local function sp_reset_keeps_requirements(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 " .. WARRIOR .. " 0 " .. SP_RESET_1 .. ":3", "봇초기화 완료") == false then

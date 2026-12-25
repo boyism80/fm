@@ -13,22 +13,16 @@ import (
 	"github.com/boyism80/fm/protocol/request"
 )
 
-// The four stats by the names the admin commands take, and the stat each raises with an ability point.
 var (
 	statNames = []string{"힘", "덱스", "인트", "럭"}
 	statTypes = map[string]constant.Stat{"힘": constant.StatStr, "덱스": constant.StatDex, "인트": constant.StatInt, "럭": constant.StatLuk}
 )
 
-// Replies of the admin commands that mark each setup step done.
 const (
 	initDone       = "봇초기화 완료"
 	playerModeDone = "플레이어 모드: enabled"
 )
 
-// prepare makes the bot the character of its profile through the admin commands the integration bots use:
-// level, class, meso, items, and the quests that open the shops of its level (World.openers) first; stats, skills,
-// and worn equipment once the items are in; and last the player mode, so the server judges the bot as it judges a
-// player.
 func (a *BotActor) prepare() {
 	a.outfit()
 	items := append(slices.Clone(a.profile.Items), a.carried()...)
@@ -42,8 +36,6 @@ func (a *BotActor) prepare() {
 	a.say(fmt.Sprintf("/봇초기화 %d %d %d %s %s", a.profile.Level, a.profile.Class, a.profile.Meso, strings.Join(items, ","), strings.Join(quests, ",")))
 }
 
-// carried is what the bot carries on top of its gear and supplies, as the admin command's item:count entries: what the
-// profile names and the food its pet's hunger takes in kitFoodTime. The pet comes from the cash shop (cashShop).
 func (a *BotActor) carried() []string {
 	hunger := float64(a.wz.Items[kitPet].(*wz.Pet).Hungry) * kitFoodTime.Seconds() / constant.PetHungerInterval.Seconds()
 	foods := int(math.Ceil(hunger / float64(a.wz.Items[kitPetFood].(*wz.Consume).PetFood.Fullness)))
@@ -59,9 +51,6 @@ func (a *BotActor) setupStep(message string) {
 	}
 }
 
-// build gives the character the stats a player of its class would have put its points in, its skills, and
-// wears the equipment its profile gives, then sends it to the town it starts in. What else it carries, as the clothes
-// a new character starts in, stays in its bag: worn first, a starter top took the part of the overall the kit chose.
 func (a *BotActor) build() {
 	main, _, hp, mp := a.growth()
 	var gear []uint32
@@ -122,8 +111,6 @@ func (a *BotActor) build() {
 			}
 		}
 	}
-	// Each worn item takes the scrolls the bot carries for its kind, up to its upgrade slots; the server rolls each as
-	// it rolls a player's.
 	left := make(map[int16]int)
 	for slot, item := range a.b.Items[constant.InventoryTypeConsume] {
 		if slot > 0 && item.ItemID/10000 == 204 {
@@ -148,8 +135,6 @@ func (a *BotActor) build() {
 	a.session()
 }
 
-// session asks for the admin modes the server keeps for the connection only, and so again after each server change:
-// invincible if the profile is, and last the player mode, whose reply makes the bot ready.
 func (a *BotActor) session() {
 	if a.profile.Invincible {
 		a.say("/무적")
@@ -157,9 +142,6 @@ func (a *BotActor) session() {
 	a.say("/플레이어모드")
 }
 
-// growth is where the line puts its ability points and how far its HP and MP grow by its level, as the game's level-up
-// hook grows them: at each level the line's range, here its mean, and a tenth of the INT the character had then on MP,
-// at most maxHPMP.
 func (a *BotActor) growth() (main, second string, hp, mp int) {
 	line := lineOf(int(a.profile.Class))
 	hp, mp = 50, 5
@@ -173,16 +155,12 @@ func (a *BotActor) growth() (main, second string, hp, mp int) {
 	return line.main, line.second, min(hp, maxHPMP), min(mp, maxHPMP)
 }
 
-// maxHPMP is the most HP and MP the level-up hook grows (MAX_HP_MP).
 const maxHPMP = 30000
 
-// mainStat is the main stat of the build at the level: every ability point on it.
 func (a *BotActor) mainStat(level int) int {
 	return 25 + 5*(level-1)
 }
 
-// grown is the max HP and MP the growth skills of the profile added: their x at each level since the advancement that
-// teaches them (10 for the first, 30 for the second, 70 for the third), twice over for MP as the level-up hook adds it.
 func (a *BotActor) grown() (hp, mp int) {
 	for _, entry := range a.profile.Skills {
 		id, level, ok := strings.Cut(entry, ":")
@@ -219,10 +197,6 @@ func (a *BotActor) grown() (hp, mp int) {
 	return hp, mp
 }
 
-// statFloors is the least the character keeps each stat at, the rest of its points going on its main stat: what the
-// gear it wears asks for, as the server checks each piece against its stats with what it wears already on (worn in
-// wearOrder), and its second stat where a weapon's every hit lands on the most evasive mob of the ten levels below it
-// (aimFloor).
 func (a *BotActor) statFloors(level int, gear []uint32) map[string]int {
 	main, second, _, _ := a.growth()
 	floors := map[string]int{"힘": 4, "덱스": 4, "인트": 4, "럭": 4}
@@ -261,9 +235,6 @@ func (a *BotActor) statFloors(level int, gear []uint32) map[string]int {
 	return floors
 }
 
-// aimFloor is the accuracy whose every roll reaches the avoid of the most evasive mob a player of the level hunts:
-// of the grounds the brain hunts, the mobs up to twenty levels below the strongest not above it (physicalAim: the
-// roll is 0.7 to 1.3 of accuracy*100/255 against a mob not above).
 func (a *BotActor) aimFloor(level int) float64 {
 	var mobs []*wz.Mob
 	top := 0
@@ -284,8 +255,6 @@ func (a *BotActor) aimFloor(level int) float64 {
 	return math.Ceil(float64(most) * 255 / 70)
 }
 
-// wearOrder is the gear in the order the character puts it on: what asks least of the stats first, so what each
-// piece adds counts toward the next.
 func (a *BotActor) wearOrder(gear []uint32) []uint32 {
 	asks := func(id uint32) int {
 		model, ok := a.wz.Items[id].(wz.Equipment)

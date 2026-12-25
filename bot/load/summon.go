@@ -12,27 +12,23 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// summon is one the bot cast: where it stands, and when it last attacked.
 type summon struct {
-	oid      uint32
-	skill    uint32
-	kind     constant.SummonType
-	follows  bool
-	position types.Point[int16]
-	attacked time.Time
-	// healAt and buffAt are when a Beholder may next heal and buff its owner.
+	oid            uint32
+	skill          uint32
+	kind           constant.SummonType
+	follows        bool
+	position       types.Point[int16]
+	attacked       time.Time
 	healAt, buffAt time.Time
 }
 
 // summonGap is how far a following summon lags behind before the client moves it after its owner.
 const summonGap = 60
 
-// summonInterval is how long a summon waits between attacks (Summon_AttackInterval 0x639B10).
 func summonInterval(skill uint32) time.Duration {
 	return cmp.Or(traitOf(skill).every, 3*time.Second)
 }
 
-// receiveSummon keeps the bot's own summons as the server spawns and removes them; a warp leaves them behind.
 func (a *BotActor) receiveSummon(pkt any) {
 	switch p := pkt.(type) {
 	case *response.SpawnSummon:
@@ -56,9 +52,6 @@ func (a *BotActor) receiveSummon(pkt any) {
 	}
 }
 
-// tickSummons runs the bot's summons as its client does (Summon_Update 0x66762D): a following summon goes after the
-// bot, and an attacking one strikes the mobs in its range each interval (Summon_TryAttack 0x668417), on the side of
-// it that has more of them.
 func (a *BotActor) tickSummons() {
 	if len(a.summons) == 0 {
 		return
@@ -84,9 +77,6 @@ func (a *BotActor) tickSummons() {
 	}
 }
 
-// beholder runs the Beholder as its client does: it heals a hurt owner every x seconds (Summon_TryBeholderHeal
-// 0x669035), but not past Berserk's line, and otherwise buffs it every x seconds with one of the stats the skill
-// gives, the later ones the likelier (Summon_TryBeholderBuff 0x66921A).
 func (a *BotActor) beholder(s *summon) {
 	facing := uint8(0)
 	if a.b.Stance%2 != 0 {
@@ -124,7 +114,6 @@ func (a *BotActor) beholder(s *summon) {
 	s.buffAt = a.now.Add(time.Duration(buff.X) * time.Second)
 }
 
-// summonAttack strikes with the summon the mobs it reaches, up to its mob count.
 func (a *BotActor) summonAttack(s *summon) {
 	sk := a.wz.Skills[s.skill]
 	data := a.skill(s.skill)
@@ -163,7 +152,6 @@ func (a *BotActor) summonAttack(s *summon) {
 	a.struck(targets)
 }
 
-// sweep is the mobs in the summon's attack box on the side of it that has more, and whether that is its left.
 func (a *BotActor) sweep(s *summon, sk *wz.Skill) ([]uint32, bool) {
 	side := func(left bool) []uint32 {
 		area := types.Rect[int32]{Left: int32(s.position.X) + sk.SummonLT.X, Top: int32(s.position.Y) + sk.SummonLT.Y, Right: int32(s.position.X) + sk.SummonRB.X, Bottom: int32(s.position.Y) + sk.SummonRB.Y}
@@ -193,10 +181,6 @@ func (a *BotActor) sweep(s *summon, sk *wz.Skill) ([]uint32, bool) {
 	return right, false
 }
 
-// reach is the mob a reaching summon strikes and whether it lies on the summon's left. The client takes the mob
-// nearest the owner within 300 px across and 100 px up or down (MobPool_FindNearest 0x5B8CF7; Gaviota searches from
-// itself), and strikes it if its body meets the summon's reach on either side, its left first. An Octopus that
-// reaches no such mob tries once more from itself. A splash summon adds the mobs in its attack box around the first.
 func (a *BotActor) reach(s *summon, sk *wz.Skill) ([]uint32, bool) {
 	from, ok := a.b.Position(a.wz)
 	if !ok {
@@ -226,7 +210,6 @@ func (a *BotActor) reach(s *summon, sk *wz.Skill) ([]uint32, bool) {
 	}
 }
 
-// nearestMob is the mob nearest the point within 300 px across and 100 px up or down of it.
 func (a *BotActor) nearestMob(at types.Point[int16]) (uint32, bool) {
 	var best uint32
 	bestDist := int64(-1)
@@ -246,9 +229,6 @@ func (a *BotActor) nearestMob(at types.Point[int16]) (uint32, bool) {
 	return best, bestDist >= 0
 }
 
-// summonReaches reports whether the body meets a summon's reach from x0 across to x1: the client sweeps it in 20 px
-// slices, each as tall as a quarter of its near edge's distance from x up and down of y (MobPool_BodyInReach
-// 0x5B8E98), and meets the body as IntersectRect does.
 func summonReaches(body types.Rect[int32], x, x0, x1, y int32) bool {
 	leftward := x0 > x1
 	for at := x0; leftward && at > x1 || !leftward && at < x1; {
@@ -269,7 +249,6 @@ func summonReaches(body types.Rect[int32], x, x0, x1, y int32) bool {
 	return false
 }
 
-// splash is the first mob and, for a splash summon, the mobs in its attack box around it, up to its mob count.
 func (a *BotActor) splash(s *summon, sk *wz.Skill, first uint32) []uint32 {
 	targets := []uint32{first}
 	if !traitOf(s.skill).splash {

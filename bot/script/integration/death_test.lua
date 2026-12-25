@@ -51,7 +51,6 @@ local function revive(ctx, bot)
     return true
 end
 
--- Dying on a field takes the job's share of the level's EXP.
 local function field_loss(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, "-") == false or die(ctx, bot) == false then
@@ -64,7 +63,6 @@ local function field_loss(ctx)
     return revive(ctx, bot)
 end
 
--- A safety charm is used up instead of the EXP.
 local function safety_charm(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, SAFETY_CHARM .. ":2") == false or die(ctx, bot) == false then

@@ -53,7 +53,6 @@ func (s *PlayerNpcSystem) Find(npcID uint32) *PlayerNpc {
 	return s.npcs[npcID]
 }
 
-// FreeSeat is the WZ seat of the map with the lowest template that no player npc takes.
 func (s *PlayerNpcSystem) FreeSeat(mapID uint32) (wz.NpcSpawn, bool) {
 	m := s.gw.GetResources().Maps[mapID]
 	if m == nil {

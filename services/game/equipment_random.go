@@ -81,7 +81,6 @@ func (c *EquipmentCore) RandomizeStats(model wz.Equipment) {
 	}
 }
 
-// A maker catalyst raises each stat the result already has, gems included, by up to a tenth; it never lowers one.
 func (c *EquipmentCore) RandomizeStatsAbove(model wz.Equipment) {
 	if c.bonusStats == nil {
 		c.bonusStats = &EquipmentBonusStats{}
@@ -119,7 +118,6 @@ func (c *EquipmentCore) RandomizeStatsAbove(model wz.Equipment) {
 	}
 }
 
-// A black crystal (option) or dark crystal (stat) moves each attack or main stat the result already has up or down.
 func (c *EquipmentCore) RandomizeMakerOption(model wz.Equipment, option int16, stat int16) {
 	if option == 0 && stat == 0 {
 		return

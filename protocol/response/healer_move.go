@@ -2,7 +2,6 @@ package response
 
 import "github.com/boyism80/fm/stream"
 
-// HealerMove moves the field's healer to Y; the client animates it from where it last was.
 type HealerMove struct {
 	Y int16
 }

@@ -65,8 +65,6 @@ local function enter_and_kill(ctx, bot, boss)
     return true
 end
 
--- Suu is fought through three maps: each phase's death sends the party on to the next 5 seconds later, with the
--- next phase's boss there and a new clock, and the world hears of each.
 local function suu_phases(ctx)
     local bot = ctx:bot(0)
     local phases = {

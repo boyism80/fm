@@ -75,7 +75,6 @@ type ShopSale struct {
 	Buyer   string
 }
 
-// closedShop is goods waiting in the store bank until the shop save is accepted.
 type closedShop struct {
 	id    uint64
 	meso  int32

@@ -30,7 +30,6 @@ func NewQuadTreeNode[T constraints.Integer, U AnySpatial[T]](bounds Rect[T], dep
 	return &QuadTreeNode[T, U]{Bounds: bounds, Depth: depth, Items: []U{}}
 }
 
-// quadrant is the bounds of child idx of n.
 func (n *QuadTreeNode[T, U]) quadrant(idx int) Rect[T] {
 	midX, midY := (n.Bounds.Left+n.Bounds.Right)/2, (n.Bounds.Top+n.Bounds.Bottom)/2
 	switch idx {
@@ -45,8 +44,6 @@ func (n *QuadTreeNode[T, U]) quadrant(idx int) Rect[T] {
 	}
 }
 
-// Insert puts item in the deepest node whose quadrant holds it whole. A child is made only when an item goes in it, so
-// a query walks no empty quadrant.
 func (n *QuadTreeNode[T, U]) Insert(item U) bool {
 	b := item.Bounds()
 	if !n.Bounds.Intersects(b) {

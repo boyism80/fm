@@ -45,7 +45,6 @@ func (p *PartyMembership) Leave(partyID uint32, revision uint64) {
 	p.owner.doors.SetPartyID(nil)
 }
 
-// Size counts every member of the party wherever they are, 0 without a party.
 func (p *PartyMembership) Size() int {
 	partyID := p.ID()
 	if partyID == nil || p.owner.gameWorld == nil {

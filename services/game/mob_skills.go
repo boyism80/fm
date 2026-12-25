@@ -161,8 +161,6 @@ func (sc *MobSkills) Choice(controller *Character) *MobSkill {
 	return nil
 }
 
-// Cast runs the skill Choice gave the controller, which the client names in its cast packet: after the cast delay the
-// skill's on_mob_skill, then its MP cost.
 func (sc *MobSkills) Cast(skillID uint32, level uint8, delay time.Duration, controllerID uint32) {
 	skill := sc.takePending(skillID, level, clock.Now())
 	if skill == nil {
@@ -245,12 +243,10 @@ func (m *Mob) consumeSkillMP(skill *MobSkill) {
 	m.SetMp(max(next, m.mpFloor()), false)
 }
 
-// ControllerMP is the MP the controller is told the mob has.
 func (m *Mob) ControllerMP() uint32 {
 	return max(m.GetMp(), m.mpFloor())
 }
 
-// mpFloor is the least MP a mob is seen with: 500, or its full MP when it has less.
 func (m *Mob) mpFloor() uint32 {
 	return min(m.GetMaxMp(), 500)
 }

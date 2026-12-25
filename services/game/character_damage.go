@@ -38,7 +38,6 @@ const (
 	AttackEnergy
 )
 
-// Attack runs one attack packet: validation, skill costs, server attack hooks, damage, then the client update.
 func (ch *Character) Attack(actx actor.Context, kind AttackKind, payload dto.AttackPayload) error {
 	if ch.Spectating() {
 		return nil
@@ -106,8 +105,6 @@ func (ch *Character) Attack(actx actor.Context, kind AttackKind, payload dto.Att
 	return nil
 }
 
-// swingMastery is the mastery the client gives a swing of the weapon the character holds: none to a weapon that shoots
-// (Skill_WeaponMastery 0x6392AF).
 func (ch *Character) swingMastery() uint8 {
 	item := ch.inventory.equipped[constant.EquipmentPartsWeapon]
 	if item == nil {
@@ -157,8 +154,6 @@ func (ch *Character) markCriticals(info dto.AttackInfo) {
 // criticalSkillDisplay is the attack display of a skill that brings its own critical odds.
 const criticalSkillDisplay = 58
 
-// criticalOdds is the critical chance in percent and the critical damage the attack can show: the skill's own for
-// display 58, otherwise the bow or claw critical passive, plus Sharp Eyes.
 func (ch *Character) criticalOdds(info dto.AttackInfo) (prob int, param int) {
 	if info.Display == criticalSkillDisplay {
 		if data := ch.skills.LevelData(constant.SkillID(info.Skill)); data != nil {
@@ -322,8 +317,6 @@ func (ch *Character) damagesTable(L *lua.LState, damages []dto.AttackPair) *lua.
 	return tbl
 }
 
-// projectile is the ammo a ranged attack throws from info.Slot, nil when the attack throws none. ok is false when the
-// slot does not hold the ammo the weapon needs.
 func (ch *Character) projectile(info dto.AttackInfo) (item Item, projectile *wz.Consume, ok bool) {
 	switch constant.SkillID(info.Skill) {
 	case constant.SkillShadowMeso, constant.SkillBarrage, constant.SkillSoulBlade, constant.SkillSpark, constant.SkillSharkWave, constant.SkillShowdown4221003:
@@ -365,8 +358,6 @@ func (ch *Character) projectile(info dto.AttackInfo) (item Item, projectile *wz.
 	return item, projectile, true
 }
 
-// ammo is how many projectiles a ranged attack takes (Inventory.ammoLeft), 0 when it takes none, and the item the others
-// see thrown: the cash star in info.CsStar when the client names one, otherwise the ammo itself.
 func (ch *Character) ammo(info dto.AttackInfo) (uint16, uint32, bool) {
 	item, projectile, ok := ch.projectile(info)
 	if !ok || projectile == nil {

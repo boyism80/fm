@@ -12,7 +12,6 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-// MessengerAsync sends one messenger action for ch with its current look.
 func (s *InternalSystem) MessengerAsync(ctx actor.Context, ch *Character, action internal.MessengerAction, roomID uint32, text string) *async.Promise[*internal.MessengerReply] {
 	w := stream.NewStreamWriter(stream.LittleEndian)
 	ch.BuildS2C().SerializeLook(w)

@@ -586,7 +586,6 @@ func (m *Map) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			mapInstance.ShowCoconutScore(int16(L.CheckInt(2)), int16(L.CheckInt(3)))
 			return 0
 		},
-		// snowball_state(state, { hp, hp }, { position, position }, { stage, stage }, { damage, damage, damage })
 		"snowball_state": func(L *lua.LState) int {
 			mapInstance := luax.Check[Map](L, 1)
 			hp := L.CheckTable(3)

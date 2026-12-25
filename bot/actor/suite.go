@@ -16,7 +16,6 @@ type Suite struct {
 	TimeoutMs int
 }
 
-// Describe loads the suite file without bots and returns the test_suite name and bot count.
 func (s *Suite) Describe(cfg *config.Bot, resources *wz.Resources) (string, int, error) {
 	a := NewSuiteActor(cfg, resources, nil, s, 0, "", nil)
 	err := a.load()
@@ -29,7 +28,6 @@ func (s *Suite) Describe(cfg *config.Bot, resources *wz.Resources) (string, int,
 	return a.name, a.botCount(), nil
 }
 
-// LoadSuites reads registry.lua under dir and returns the suites in registration order.
 func LoadSuites(dir string) ([]*Suite, error) {
 	L := luax.NewState()
 	defer L.Close()

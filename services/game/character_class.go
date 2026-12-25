@@ -11,7 +11,6 @@ const (
 	inventorySlotMax     = 96
 )
 
-// ChangeClass sets the class; an advancement also brings the class change hook's gains and shows the others the effect.
 func (ch *Character) ChangeClass(newClass constant.ClassType, advance bool) {
 	oldClass := ch.class
 	ch.class = newClass
@@ -35,8 +34,6 @@ func (ch *Character) ChangeClass(newClass constant.ClassType, advance bool) {
 	ch.listener.OnShowEffect(ch, response.EffectTypeClassChange)
 }
 
-// openFourthClassSkills puts the class's visible fourth class skills on the skill list at level 0 and their WZ master
-// level, from the third advancement on, as the original baseSkills did.
 func (ch *Character) openFourthClassSkills(class constant.ClassType) {
 	if class%10 < 1 || ch.gameWorld == nil {
 		return
@@ -52,7 +49,6 @@ func (ch *Character) openFourthClassSkills(class constant.ClassType) {
 	}
 }
 
-// ExpandInventory adds slots to a tab, up to 96.
 func (ch *Character) ExpandInventory(invType constant.InventoryType, amount uint8) {
 	tab := ch.inventory.tabs[invType]
 	if tab == nil {
@@ -66,7 +62,6 @@ func (ch *Character) ExpandInventory(invType constant.InventoryType, amount uint
 	ch.listener.OnInventorySlotLimitChanged(ch, invType, limit)
 }
 
-// ResetInventorySlots puts every tab back to the slots a new character starts with.
 func (ch *Character) ResetInventorySlots() {
 	for invType, tab := range ch.inventory.tabs {
 		if tab == nil || tab.slotLimit == inventorySlotDefault {

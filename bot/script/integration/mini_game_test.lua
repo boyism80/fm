@@ -304,7 +304,6 @@ local function match_card_flow(ctx)
     return true
 end
 
--- A title past the limit opens nothing and shows nothing to the map.
 local function long_title_refused(ctx)
     local owner, watcher = ctx:bot(0), ctx:bot(1)
     if setup(ctx, owner, OMOK_SET .. ":1") == false or setup(ctx, watcher, "-") == false then

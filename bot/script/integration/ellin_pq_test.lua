@@ -140,7 +140,6 @@ local function wait_reactor_state(ctx, bot, oid, match)
     return false
 end
 
--- Looks for a poisoned stonebug at its spawn spots, and respawns them once every one is dead.
 local function find_poison_mob(ctx, bot)
     for _ = 1, 3 do
         local mob = bot:mobs(POISON_MOB)[1]

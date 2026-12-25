@@ -58,7 +58,6 @@ func allianceRefusal(code internal.AllianceErrorCode) bool {
 	return false
 }
 
-// guildChange sends a guild change and logs only a failure that is not a refusal.
 func guildChange[R guildReply](ctx actor.Context, what string, characterID uint32, call func(context.Context) (R, error)) {
 	async.NewTask(ctx, core.InternalRPCPerStepTimeout).ThenRPC(call, func(reply R) error {
 		if !reply.GetOk() && !guildRefusal(reply.GetErrorCode()) {
@@ -70,7 +69,6 @@ func guildChange[R guildReply](ctx actor.Context, what string, characterID uint3
 	})
 }
 
-// allianceChange sends an alliance change and logs only a failure that is not a refusal.
 func allianceChange[R allianceReply](ctx actor.Context, what string, characterID uint32, call func(context.Context) (R, error)) {
 	async.NewTask(ctx, core.InternalRPCPerStepTimeout).ThenRPC(call, func(reply R) error {
 		if !reply.GetOk() && !allianceRefusal(reply.GetErrorCode()) {
@@ -86,7 +84,6 @@ func (s *GuildSystem) client() internal.InternalClient {
 	return s.gw.Systems().Get[*InternalSystem]().client
 }
 
-// AcceptInviteAsync joins the guild that invited ch and shows it the guild and its alliance.
 func (s *GuildSystem) AcceptInviteAsync(ctx actor.Context, ch *Character, guildID uint32) {
 	worldID := s.gw.GetWorldID()
 	charID := ch.GetID()
@@ -162,7 +159,6 @@ func (s *AllianceSystem) client() internal.InternalClient {
 	return s.gw.Systems().Get[*InternalSystem]().client
 }
 
-// AcceptInviteAsync joins ch's guild to the alliance that invited it; a failure tells ch the join did not go through.
 func (s *AllianceSystem) AcceptInviteAsync(ctx actor.Context, ch *Character, guildID uint32, allianceID uint32) {
 	charID := ch.GetID()
 	req := &internal.AcceptAllianceInviteRequest{WorldId: s.gw.GetWorldID(), CharacterId: charID, AllianceId: allianceID, GuildId: guildID}
@@ -197,7 +193,6 @@ func (s *AllianceSystem) LeaveAsync(ctx actor.Context, ch *Character) {
 	})
 }
 
-// ExpelAsync expels a guild from the requester's alliance; allianceID is the one the client named, or 0.
 func (s *AllianceSystem) ExpelAsync(ctx actor.Context, ch *Character, targetGuildID uint32, allianceID uint32) {
 	req := &internal.ExpelAllianceGuildRequest{
 		WorldId:       s.gw.GetWorldID(),

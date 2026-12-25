@@ -4,7 +4,6 @@ const { server } = require("./server");
 
 const VHOST = "/fm";
 
-// password is made once and kept in the stack.
 function password(name) {
     return new random.RandomPassword(`${name}-password`, { length: 32, special: false }).result;
 }
@@ -54,7 +53,6 @@ function setup(namespace, dependsOn) {
         }),
     ];
 
-    // at points the databases and the caches of a config, which are all the same ones, at these.
     const at = (config) => {
         const each = (stores, place) => {
             Object.assign(stores.unified, place);

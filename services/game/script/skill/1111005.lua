@@ -9,7 +9,6 @@ return {
     end,
 
     on_activated = function(me, skill, params)
-        -- Coma (Sword) consumes all combo orbs (leaving at least 1) after the finisher attack.
         util.consume_combo_orbs(me)
     end
 }

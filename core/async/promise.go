@@ -12,7 +12,6 @@ import (
 
 const promiseKickTimeout = 5 * time.Second
 
-// Mailbox runs work on the logic actor that owns an object now.
 type Mailbox interface {
 	Post(fn func(ctx actor.Context))
 }

@@ -11,7 +11,6 @@ var ErrMapClosed = errors.New("map is closed")
 
 const InstanceLease = 60 * time.Second
 
-// instanceState is nil on shared maps.
 type instanceState struct {
 	mu      sync.Mutex
 	refs    int
@@ -20,7 +19,6 @@ type instanceState struct {
 	lease   *MapRef
 }
 
-// MapRef keeps an instance map open: characters on their way in and owners such as state machines each hold one.
 type MapRef struct {
 	m        *Map
 	released atomic.Bool
@@ -78,7 +76,6 @@ func (m *Map) endLease() {
 	lease.Release()
 }
 
-// Close stops new refs; the map is removed when the last character leaves and the last ref is released.
 func (m *Map) Close() {
 	if !m.IsInstance() {
 		return

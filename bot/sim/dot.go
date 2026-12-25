@@ -10,18 +10,12 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// dotCap is the most a tick of poison, venom or Ninja Ambush takes (script/lib/combat.lua).
 const dotCap = 30000
 
-// dotEvery is how often the server lets the poisons of the mobs tick (MobPoisonTickTimer).
 const dotEvery = time.Second
 
-// dotFlags are the mob buffs that take HP every tick, as their values say.
 var dotFlags = []constant.MobBuffFlag{constant.MobBuffPoison, constant.MobBuffVenom, constant.MobBuffNinjaAmbush}
 
-// poisoners are the attacks that poison the mobs they hit on their prop: the element the script leaves the mob weak to
-// first, if any, and the skill that raises the poison by its x percent, if any (script/skill 2101005, 2121003, 2221003,
-// 5211004).
 var poisoners = map[constant.SkillID]struct {
 	weakens string
 	boost   constant.SkillID
@@ -32,8 +26,6 @@ var poisoners = map[constant.SkillID]struct {
 	constant.SkillFlamethrower: {boost: constant.SkillElementBoost},
 }
 
-// venoms are the attacks that may put the thief's venom on the mobs they hit, and the venom skill they use (script/skill
-// 4001334, 4001344, 4111005, 4121007, 4201005, 4211002, 4221001, 4221007).
 var venoms = map[constant.SkillID]constant.SkillID{
 	constant.SkillLuckySeven:    constant.SkillVenom,
 	constant.SkillAvenger:       constant.SkillVenom,
@@ -45,11 +37,8 @@ var venoms = map[constant.SkillID]constant.SkillID{
 	constant.SkillBoomerangStep: constant.SkillVenom4220005,
 }
 
-// ambushes are the skills that set Ninja Ambush on the mobs in their area when cast (script/skill 4121004, 4221004).
 var ambushes = map[constant.SkillID]bool{constant.SkillNinjaAmbush: true, constant.SkillNinjaAmbush4221004: true}
 
-// tickDots takes from each living mob of the bot's field what its poisons tick for, leaving it 1 HP at least
-// (MobPoisonTickTimer.Handle).
 func (w *World) tickDots() {
 	if w.here == nil {
 		return
@@ -65,9 +54,6 @@ func (w *World) tickDots() {
 	}
 }
 
-// poisonAfter poisons the mobs an attack damaged as the skill's script does: on the skill's prop (all with none), a
-// tick of the mob's max HP over 70 less the skill level, more on a mob weak to the skill's element, with the caster's
-// Element Amplification and with the poisoner's boost (combat.lua apply_prob_status, compute_poison_tick_damage).
 func (w *World) poisonAfter(skill uint32, data *wz.SkillLevelData, damaged []*mob) {
 	poison, ok := poisoners[constant.SkillID(skill)]
 	sk := w.wz.Skills[skill]
@@ -106,8 +92,6 @@ func (w *World) poisonAfter(skill uint32, data *wz.SkillLevelData, damaged []*mo
 	}
 }
 
-// venomAfter puts the thief's venom on the mobs an attack damaged, on the venom's prop: a stack adds a roll of
-// matk·(DEX + 5·v)/49 to the tick, v about 0.8 to 1.8 times STR + LUK, three stacks at most (combat.lua apply_venom).
 func (w *World) venomAfter(skill uint32, damaged []*mob) {
 	venom, ok := venoms[constant.SkillID(skill)]
 	if !ok {
@@ -140,8 +124,6 @@ func (w *World) venomAfter(skill uint32, damaged []*mob) {
 	}
 }
 
-// ambushAt sets Ninja Ambush on the mobs in the skill's area around the caster, on its prop, as many as its mob count:
-// a tick of (level + 30)·damage·(STR + LUK)/2000 (combat.lua apply_ninja_ambush_skill).
 func (w *World) ambushAt(skill uint32, data *wz.SkillLevelData) {
 	sk := w.wz.Skills[skill]
 	if !ambushes[constant.SkillID(skill)] || data == nil || data.Time <= 0 || sk == nil {
@@ -173,8 +155,6 @@ func (w *World) ambushAt(skill uint32, data *wz.SkillLevelData) {
 	}
 }
 
-// takesDot reports whether the mob takes a poison of the skill: no boss, none a mob that resists the skill's element
-// unless the skill left it weak first (Mob.canReceiveMobBuff).
 func (w *World) takesDot(m *mob, sk *wz.Skill, weakened bool) bool {
 	if m.model.Boss || m.model.DamagedByMob {
 		return false
@@ -194,8 +174,6 @@ func (w *World) takesDot(m *mob, sk *wz.Skill, weakened bool) bool {
 	return true
 }
 
-// amplifier is what the caster's Element Amplification multiplies a poison by, 1 without it (combat.lua
-// element_amp_from_class).
 func (w *World) amplifier() float64 {
 	for _, id := range []constant.SkillID{constant.SkillElementAmplification, constant.SkillElementAmplification2210001} {
 		if d := w.levelData(uint32(id)); d != nil && d.Y > 0 {
@@ -205,12 +183,10 @@ func (w *World) amplifier() float64 {
 	return 1
 }
 
-// level is the character's level of the skill.
 func (w *World) level(skill uint32) int {
 	return int(w.me.Skills[skill])
 }
 
-// totalStats is the character's STR, DEX and LUK with what its equipment adds (Character.totalStats).
 func (w *World) totalStats() (str, dex, luk int) {
 	str, dex, luk = int(w.me.Str), int(w.me.Dex), int(w.me.Luk)
 	for slot, item := range w.me.Items[constant.InventoryTypeEquipment] {

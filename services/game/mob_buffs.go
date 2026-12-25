@@ -188,7 +188,6 @@ func (bc *MobBuffs) Add(duration time.Duration, skillWz *wz.Skill, skillLevel ui
 	mob.listener.OnMobBuffApplied(mob, ent, addedReflections, remaining)
 }
 
-// Remove cancels one status; the rest of the entry it came with stays.
 func (bc *MobBuffs) Remove(flag constant.MobBuffFlag) {
 	if bc == nil {
 		return

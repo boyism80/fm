@@ -13,15 +13,10 @@ import (
 // the talk key's reach around the NPC's spot.
 const npcTalkReach = 200
 
-// npcApproach walks the bot to the nearest floor spot it can talk to an NPC from. The server shows the bot only the
-// NPCs near it, so one out of sight is walked to where the map places it until it shows. An NPC drawn on a counter
-// or a box stands where no walk leads, so the walk goes to the floor in front of it.
 type npcApproach struct {
 	walk *moveExec
 }
 
-// tick reports the NPC once the bot can talk to it; until then it walks, and fails when the map has no such NPC or
-// no floor in reach can be walked to.
 func (p *npcApproach) tick(a *BotActor, id uint32) (uint32, status, bool) {
 	oid, seen := a.b.FindNPC(id)
 	var at types.Point[int16]
@@ -55,7 +50,6 @@ func (p *npcApproach) tick(a *BotActor, id uint32) (uint32, status, bool) {
 	return 0, st, false
 }
 
-// npcSpawn is where the map places an NPC: its spot and the height it is clicked at.
 func (a *BotActor) npcSpawn(id uint32) (types.Point[int16], bool) {
 	m := a.wz.Maps[a.b.Map]
 	if m == nil {
@@ -81,7 +75,6 @@ func talkable(me, npc types.Point[int16]) bool {
 	return dx <= npcTalkReach && dy <= edge || dx <= edge && dy <= npcTalkReach || dx <= corner && dy <= corner
 }
 
-// standNear is the floor spot in talk reach of npc nearest to it that the bot can walk to.
 func (a *BotActor) standNear(npc types.Point[int16]) (types.Point[int16], bool) {
 	m := a.wz.Maps[a.b.Map]
 	if m == nil || m.Footholds == nil {

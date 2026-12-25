@@ -19,14 +19,10 @@ import (
 )
 
 const (
-	// handPing is how often a measurement looks whether a hand is still there, and handLost how long it waits for the
-	// answer: a computer that lost its power closes no connection.
 	handPing = 10 * time.Second
 	handLost = 30 * time.Second
 )
 
-// playMessage is every message between a measurement and a hand, a process that plays its runs: the hand's first tells
-// how many runs it plays at a time (Slots), and each one after is a run to play, or that run played or failed (Error).
 type playMessage struct {
 	Slots int       `json:"slots,omitempty"`
 	ID    int       `json:"id,omitempty"`
@@ -34,15 +30,12 @@ type playMessage struct {
 	Error string    `json:"error,omitempty"`
 }
 
-// served is a measurement whose runs are played by the hands that connect to it.
 type served struct {
 	*measurement
 	ctx context.Context
 	end context.CancelCauseFunc
 }
 
-// ServeMeasure is RunMeasure with the runs played by the hands (JoinMeasure) that connect to listener, until budget is
-// up, stop closes or every character is settled. The runs under way as it ends are dropped.
 func ServeMeasure(p *Player, budget time.Duration, listener net.Listener, stop <-chan struct{}) (*MeasureReport, error) {
 	m, err := newMeasurement(p)
 	if err != nil {
@@ -79,7 +72,6 @@ func ServeMeasure(p *Player, budget time.Duration, listener net.Listener, stop <
 	}
 }
 
-// hand has a hand play runs for as long as it stays connected.
 func (s *served) hand(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
@@ -120,7 +112,6 @@ func (s *served) hand(w http.ResponseWriter, r *http.Request) {
 					return nil
 				}
 			})
-			// A slot stops with its hand, but a settled measurement and a store that cannot be written end it all.
 			if ctx.Err() == nil {
 				s.end(err)
 			}
@@ -162,8 +153,6 @@ func (s *served) hand(w http.ResponseWriter, r *http.Request) {
 	log.Printf("measure: a hand left: %v", context.Cause(ctx))
 }
 
-// JoinMeasure plays runs for the measurement at url (ServeMeasure), as many at a time as the process may use CPUs, and
-// connects again when the connection breaks. Whoever started the process ends it.
 func JoinMeasure(p *Player, url, token string) {
 	slots := runtime.GOMAXPROCS(0)
 	// The runs of a connection that broke still take their CPUs until they end.

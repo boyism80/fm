@@ -18,8 +18,6 @@ type Portal struct {
 	Type        uint8
 }
 
-// Touched reports whether the client takes the portal once the character enters its box, with no key: WZ types 3,
-// 9, and 12 (PortalList_Load 0x6018BE, UserLocal_TouchPortal 0x7A50CC).
 func (p Portal) Touched() bool {
 	return p.Type == 3 || p.Type == 9 || p.Type == 12
 }
@@ -99,7 +97,7 @@ type Map struct {
 	OnUserEnter      string
 	FieldLimit       constant.FieldLimit
 	FieldType        FieldType
-	ShipKind         int // shipObj/shipKind of a ship field: 0 at a station, 1 on board
+	ShipKind         int
 
 	Continent         uint32
 	FreeMarket        bool
@@ -127,14 +125,14 @@ type Map struct {
 	EntrustedShop     bool
 	Portals           map[uint8]Portal
 	NpcSpawns         map[uint32]NpcSpawn
-	PlayerNpcSeats    map[uint32]NpcSpawn // imitate npcs by template: where a player npc of that template stands
+	PlayerNpcSeats    map[uint32]NpcSpawn
 	MobSpawns         map[uint32]MobSpawn
 	ReactorSpawns     map[uint32]ReactorSpawn
 	Areas             []types.Rect[int16]
 	Footholds         *types.QuadTreeNode[int16, Foothold]
 	LadderRopes       []LadderRope
-	Swim              bool    // the whole map is water
-	FS                float64 // scales the force and friction of walking; ice is 0.2
+	Swim              bool
+	FS                float64
 	Carnival          *CarnivalField
 	Healer            *Healer
 	doorReturnPortals []Portal

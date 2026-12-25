@@ -42,7 +42,6 @@ func (p *SnowballState) Deserialize(reader *stream.StreamReader) {
 	}
 }
 
-// SnowballHit shows the damage an attack did to a snowball or snowman.
 type SnowballHit struct {
 	Target uint8
 	Damage int16
@@ -66,7 +65,6 @@ func (p *SnowballHit) Deserialize(reader *stream.StreamReader) {
 	p.Delay = reader.Read16()
 }
 
-// SnowballMessage shows a stage message for a team: 1-3 a stage passed, 4 its snowball stopped, 5 rolling again.
 type SnowballMessage struct {
 	Team    uint8
 	Message uint8
@@ -87,7 +85,6 @@ func (p *SnowballMessage) Deserialize(reader *stream.StreamReader) {
 	p.Message = reader.ReadU8()
 }
 
-// SnowballKnockback pushes the character back from a snowball it ran into.
 type SnowballKnockback struct{}
 
 func (p *SnowballKnockback) Opcode() uint16 {

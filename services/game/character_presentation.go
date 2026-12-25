@@ -19,12 +19,10 @@ func (ch *Character) Chat(message string, dontRecordHistory bool) {
 	ch.listener.OnChat(ch, message, false, dontRecordHistory)
 }
 
-// Forbidden is an event map rule; game masters running the event are not bound by it.
 func (ch *Character) Forbidden(action string) bool {
 	return !ch.HasRoleAtLeast(constant.RoleAdmin) && ch.GetMap().Forbids(action)
 }
 
-// ChatForbidden is true when the event map blocks chat or the account chat ban is still in force.
 func (ch *Character) ChatForbidden() bool {
 	if ch.HasRoleAtLeast(constant.RoleAdmin) {
 		return false

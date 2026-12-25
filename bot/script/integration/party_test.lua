@@ -112,7 +112,6 @@ local function spawn_snail(ctx, bot)
     return ctx:fail("생성한 달팽이를 찾지 못함")
 end
 
--- A party member on the map counts a hunting quest kill even when another member lands the last hit.
 local function shared_kill_count(ctx)
     local a, b = ctx:bot(0), ctx:bot(1)
     for _, bot in ipairs({ a, b, ctx:bot(2) }) do
@@ -156,7 +155,6 @@ local function shared_kill_count(ctx)
     return true
 end
 
--- A leader who logs off hands the party to the highest-level member on the same map.
 local function leader_disconnect(ctx)
     local a, b, c = ctx:bot(0), ctx:bot(1), ctx:bot(2)
     for _, bot in ipairs({ a, b, c }) do
@@ -200,7 +198,6 @@ local function leader_disconnect(ctx)
     return true
 end
 
--- An invite without a party and a party search without one each create one party led by the sender.
 local function create_paths(ctx)
     local a, b, c = ctx:bot(0), ctx:bot(1), ctx:bot(2)
     for _, bot in ipairs({ a, b, c }) do

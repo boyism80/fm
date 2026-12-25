@@ -40,7 +40,6 @@ func NewAgent(cfg *config.Bot, resources *wz.Resources, root *actor.RootContext,
 	return a
 }
 
-// Run keeps a connection to the master, waiting 1, 2, 4 ... 30 seconds between attempts.
 func (a *Agent) Run() {
 	wait := time.Second
 	for {

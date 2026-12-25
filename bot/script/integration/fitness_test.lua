@@ -5,7 +5,6 @@ local GUIDE = 9000001
 local DIALOG_LIST = 4
 local JOIN = 2
 local LOBBY = 109040000
--- The lobby and stages 1-4, each left through in00; the last in00 leads to the winner map.
 local MAPS = { 109040000, 109040001, 109040002, 109040003, 109040004 }
 local WINNER_MAP = 109050000
 local ALL_PLAYERS = 4294967295

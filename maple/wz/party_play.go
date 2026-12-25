@@ -13,7 +13,6 @@ var partyPlayMobs = map[uint32]struct {
 	5250002: {23000, 700},
 }
 
-// partyPlayMaps take a 25% party bonus; any other map takes half its WZ partyBonusR.
 var partyPlayMaps = map[uint32]bool{
 	300010000: true,
 	300010100: true,

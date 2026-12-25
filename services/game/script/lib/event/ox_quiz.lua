@@ -50,7 +50,6 @@ local function pick(sm)
     return q
 end
 
--- Standing on the side of the answer, on the floor; anywhere else is wrong.
 local function answered(player, o)
     local x, y = player:position()
     if y <= FLOOR_Y then

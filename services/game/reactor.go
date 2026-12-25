@@ -171,7 +171,6 @@ func (r *Reactor) Hit(trigger *Character, hitSide constant.ReactorHitSide, stanc
 	}
 }
 
-// cycles reports whether hits from state come back around without breaking, as a lever does.
 func (r *Reactor) cycles(state byte) bool {
 	seen := map[byte]bool{}
 	for event := r.eventAt(state); event != nil && event.NextState != state; event = r.eventAt(state) {

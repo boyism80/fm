@@ -258,7 +258,6 @@ export class AllianceService {
         await this.guildMemberRepo.setAll(worldId, updated, { txClient: dataTx });
     }
 
-    // Returns the members whose alliance rank it cleared.
     private async releaseGuild(worldId: number, guild: GuildModel, dataTx: PoolClient): Promise<number[]> {
         await this.guildRepo.set(worldId, { ...guild, allianceId: null }, { txClient: dataTx });
         const members = [

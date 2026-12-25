@@ -5,7 +5,6 @@ local M = {}
 local MAPS_BY_STAGE = { 109030001, 109030002, 109030003 }
 local WINNER_MAP = 109050000
 local DURATION_MS = 360000
--- Stage 1 has portals ch00-ch04, stage 2 ch00-ch07 and stage 3 ch00-ch15.
 local PORTALS = { 5, 8, 16 }
 
 M.MAPS = MAPS_BY_STAGE
@@ -49,7 +48,6 @@ function M.start(sm)
     sm:after("ola", DURATION_MS, "on_ola_end")
 end
 
--- Called by the rand_ola portals: the right portal of a stage leads up, any other one back to the start of the map.
 function M.pass(me, portal)
     local sm = me:state_machine()
     local map_id = me:map():wz():id()

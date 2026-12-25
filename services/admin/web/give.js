@@ -16,10 +16,6 @@ const GIVES = {
     },
 };
 
-/**
- * Who the form would give to. Each comes with an id that the gift is sent under, so sending again after a failure gives
- * nothing twice. They are looked up anew, with new ids, as soon as anything in the form changes.
- */
 const giving = { people: [], missing: [], asking: 0 };
 const giveForm = () => $("[data-send=give]");
 const giveKind = () => picked(giveForm());
@@ -60,7 +56,6 @@ PAGES.give = async () => {
     );
 };
 
-/** Shows the fields of the chosen way to give, and what the receiver sees of it. */
 function showGive() {
     const form = giveForm();
     if (form === null) {
@@ -137,7 +132,6 @@ function showTargets(wrong = "") {
     drawAll($("#give-target"));
 }
 
-/** What the form gives, or a refusal that says what is still missing. */
 function givenOf(form) {
     const kind = giveKind();
     const number = (name) => Number(form[name].value);

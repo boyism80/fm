@@ -9,10 +9,8 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// summonOIDs is where the object ids of the summons start, above those of a field's mobs and drops.
 const summonOIDs = 1 << 24
 
-// soulArrow reports whether the character shoots without arrows (services/game Character.thrown).
 func (w *World) soulArrow() bool {
 	_, ok := w.me.Buff(constant.BuffFlagSoulArrow)
 	weapon, held := w.me.Items[constant.InventoryTypeEquipment][-11]
@@ -52,8 +50,6 @@ func (w *World) dismiss(skill uint32) {
 	}
 }
 
-// follow takes the summons that go with the character to the map it came to, and the rest off (services/game
-// Map.RemoveCharacter).
 func (w *World) follow() {
 	for skill, s := range w.summons {
 		if s.MovementType == constant.SummonMoveFollow || s.MovementType == constant.SummonMoveCircleFollow {
@@ -64,7 +60,6 @@ func (w *World) follow() {
 	}
 }
 
-// summonAttack lands the hits of a summon on the mobs (services/game Summons.Attack).
 func (w *World) summonAttack(p *request.SummonAttack) {
 	for _, pair := range p.Damages {
 		m, ok := w.here.mobs[pair.OID]

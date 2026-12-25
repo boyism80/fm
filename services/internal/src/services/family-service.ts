@@ -57,13 +57,11 @@ export class FamilyService {
         private readonly distributedLockService: DistributedLockService,
     ) {}
 
-    // Everyone in the families of the ids, plus the ids themselves when they have no family.
     private async relatives(tx: PoolClient, ids: number[]) {
         const result = await tx.query<Relative>(RELATIVES, [ids]);
         return new Map(result.rows.map((r) => [r.character_id, r]));
     }
 
-    // The member and everyone below it.
     private subtree(rows: Map<number, Relative>, id: number): number[] {
         const ids = [id];
         for (let i = 0; i < ids.length; i++) {
@@ -147,7 +145,6 @@ export class FamilyService {
         };
     }
 
-    // Sends each family to its online members, one message per channel.
     private async publish(world: number, ids: number[]): Promise<Family[]> {
         const families = await this.families(world, ids);
         for (const family of families) {

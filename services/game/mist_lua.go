@@ -9,7 +9,6 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// Parse reads create_mist(skill, duration_ms, type[, bounds[, poison_delay_ms[, poison_tick_multiplier]]]) after the skill.
 func (spec *mistSpec) Parse(L *lua.LState) {
 	spec.duration = time.Duration(max(L.CheckInt(3), 0)) * time.Millisecond
 	spec.mistType = constant.MistType(L.CheckInt(4))

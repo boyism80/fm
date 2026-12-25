@@ -14,18 +14,12 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// kitPet is the pet the bot buys in the cash shop: of the pets on sale with no skills of their own (pet WZ info), the
-// one that grows hungry slowest; it learns its skills from the skill items the bot buys with it, as a player's pet does.
-// kitPetFood feeds every pet; a kit carries enough of it to keep the pet fed kitFoodTime, the day the brain stocks food
-// for (bag.FOOD).
 const (
 	kitPet      = 5000000
 	kitPetFood  = 2120008
 	kitFoodTime = 24 * time.Hour
 )
 
-// kitPetSkills are the skills the bot teaches its pet, each after the one it needs (constant.PetSkillRequires): what the
-// client's pet loots with, picking up items, sweeping for drops, from afar, and others' drops once they are free.
 var kitPetSkills = []constant.PetSkill{constant.PetSkillPickupItem, constant.PetSkillDropSweep, constant.PetSkillLongRange, constant.PetSkillPickupAll}
 
 // The pet follows an owner more than 80 px away and warps to the floor below one more than 300 px across or 200 px
@@ -78,13 +72,10 @@ type pet struct {
 	// feeding is whether the bot fed the pet at fullness fedAtLevel and the server has yet to show another.
 	feeding    bool
 	fedAtLevel uint8
-	// teaching is whether the bot used a skill item on the pet while it had skills taughtFrom and the server has yet to
-	// show others; a refused item comes back and is not used again.
 	teaching   bool
 	taughtFrom constant.PetSkill
 }
 
-// petMenu is the foods the shops sell that a pet eats, by the fullness each gives, and the towns whose shops sell one.
 type petMenu struct {
 	foods map[uint32]int
 	towns []uint32
@@ -94,7 +85,6 @@ func newPet(a *BotActor) *pet {
 	return &pet{a: a, face: 1, tries: make(map[uint32]time.Time)}
 }
 
-// item is the pet item of the pet out, or false while none is.
 func (p *pet) item() (bot.ItemSlot, bool) {
 	a := p.a
 	if a.b.Pet == nil {
@@ -108,7 +98,6 @@ func (p *pet) item() (bot.ItemSlot, bool) {
 	return bot.ItemSlot{}, false
 }
 
-// carried is the pet the bot calls out and its slot: the first pet it carries, or false when it carries none.
 func (p *pet) carried() (int16, *wz.Pet, bool) {
 	var first int16
 	var found *wz.Pet
@@ -120,7 +109,6 @@ func (p *pet) carried() (int16, *wz.Pet, bool) {
 	return first, found, found != nil
 }
 
-// foods is the menu of the pet the bot carries, made once for each pet, and false when it carries none.
 func (p *pet) foods() (petMenu, bool) {
 	_, model, ok := p.carried()
 	if !ok {
@@ -151,7 +139,6 @@ towns:
 	return menu, true
 }
 
-// fills is the fullness a food gives the pet the bot carries, 0 for an item it does not eat.
 func (p *pet) fills(itemID uint32) int {
 	_, model, ok := p.carried()
 	food, isFood := p.a.wz.Items[itemID].(*wz.Consume)
@@ -161,8 +148,6 @@ func (p *pet) fills(itemID uint32) int {
 	return food.PetFood.Fullness
 }
 
-// summon calls out the pet the bot carries while none is out, as a player keeps one out, and asks once until the
-// server shows it.
 func (p *pet) summon() {
 	a := p.a
 	if a.b.Pet != nil {
@@ -176,7 +161,6 @@ func (p *pet) summon() {
 	p.summoning = a.b.Send(&request.SummonPet{Tick: a.tick32(), Slot: slot}) == nil
 }
 
-// reach is how far across from the owner a pet with skills sweeps for drops.
 func (p *pet) reach(skills constant.PetSkill) int16 {
 	if skills&constant.PetSkillLongRange != 0 {
 		return petSweepLong
@@ -184,9 +168,6 @@ func (p *pet) reach(skills constant.PetSkill) int16 {
 	return petSweep
 }
 
-// sweeps tells which drops of map m the pet sweeps up while its owner stands at me: those on the owner's floor within
-// its reach across (DropPool_FindPetSweepDir 0x4D2013), none when no pet that sweeps is out. Drops on another floor
-// stay where they are until the owner goes there.
 func (p *pet) sweeps(m *wz.Map, me types.Point[int16]) func(at types.Point[int16]) bool {
 	it, ok := p.item()
 	if !ok || it.PetSkills&constant.PetSkillDropSweep == 0 {
@@ -198,7 +179,6 @@ func (p *pet) sweeps(m *wz.Map, me types.Point[int16]) func(at types.Point[int16
 	}
 }
 
-// tick walks the pet a beat, sends its path once a flush passed, feeds it and tries what its box touches.
 func (p *pet) tick() {
 	a := p.a
 	if !a.ready {
@@ -228,8 +208,6 @@ func (p *pet) tick() {
 	p.loot(it.PetSkills)
 }
 
-// walk moves the pet from where it stood at the last beat: onto the owner on a rope, to the floor below an owner too
-// far, else toward the owner or the drop it sweeps for, along its floor and off its end onto the floor below.
 func (p *pet) walk(me types.Point[int16], skills constant.PetSkill) {
 	a := p.a
 	dt := a.now.Sub(p.moved).Seconds()
@@ -281,8 +259,6 @@ func (p *pet) walk(me types.Point[int16], skills constant.PetSkill) {
 	p.place(types.Point[int16]{X: int16(x), Y: int16(y)}, fh, dir)
 }
 
-// sweepDir is the way to the first drop the pet may take within its window around the owner at me and at its own
-// height, 0 when there is none.
 func (p *pet) sweepDir(me types.Point[int16], skills constant.PetSkill) int {
 	a := p.a
 	reach := p.reach(skills)
@@ -302,9 +278,6 @@ func (p *pet) sweepDir(me types.Point[int16], skills constant.PetSkill) int {
 	return 0
 }
 
-// takes reports whether the pet picks up d: the bot's own drops, items only with the pickup skill and none WZ marks
-// pickUpBlock (Item_IsPickUpBlock 0x542AA5). The client does not skip an item the bot may hold one of and already
-// does: its pet asks again every 3 s and the server refuses it.
 func (p *pet) takes(d bot.Drop, skills constant.PetSkill) bool {
 	if !p.a.mayLoot(d) {
 		return false
@@ -364,8 +337,6 @@ func (p *pet) loot(skills constant.PetSkill) {
 	}
 }
 
-// teach uses on the pet the first skill item the bot carries for a kit skill the pet lacks and may learn now
-// (constant.PetSkillRequires), and waits for the server to show the skills it taught before it uses another.
 func (p *pet) teach(it bot.ItemSlot) {
 	a := p.a
 	if p.teaching && it.PetSkills == p.taughtFrom {
@@ -392,8 +363,6 @@ func (p *pet) teach(it bot.ItemSlot) {
 	}
 }
 
-// feed gives the pet a food it eats whole, the first the bag holds, once its fullness has room for all of it, and
-// waits for the server to show the fullness it gave before it feeds again.
 func (p *pet) feed(it bot.ItemSlot) {
 	a := p.a
 	if p.feeding && it.PetFullness == p.fedAtLevel {

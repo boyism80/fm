@@ -35,8 +35,6 @@ func (ch *Character) comboPercent(finisher bool) float64 {
 	return skill.ComboPercent(int(level), int(ch.buffs.value(constant.BuffFlagCombo))-1, finisher)
 }
 
-// damageStats snapshots what the client damage formula reads: the basic stats
-// actually serialized to this client, equipment, passive skills and buffs.
 func (ch *Character) damageStats() (damageStats, damageModifiers) {
 	// Include all equipped bonuses as an envelope when client eligibility is
 	// unavailable; ineligible pieces can only increase this nonnegative bound.

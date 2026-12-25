@@ -35,7 +35,6 @@ type Folders = { web: string; art: string; icon: string };
 type Read = (params: URLSearchParams) => Promise<unknown>;
 type Act = (operator: AccountModel, body: Record<string, unknown>) => Promise<unknown>;
 
-/** Answers the browser: the files of the page to anyone, everything else only to a signed-in operator. */
 export class Site {
     private readonly gets: Map<string, Read>;
     private readonly posts: Map<string, Act>;

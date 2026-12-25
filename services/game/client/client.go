@@ -42,7 +42,6 @@ func (c *GameClient) SetCharacter(character *game.Character) bool {
 	return true
 }
 
-// Logout takes the character off the client; later packets and the disconnect find no character.
 func (c *GameClient) Logout() *game.Character {
 	c.mu.Lock()
 	defer c.mu.Unlock()

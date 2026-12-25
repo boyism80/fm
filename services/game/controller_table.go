@@ -170,7 +170,6 @@ func (t *ControllerTable) reassign(mob *Mob) {
 	t.assign(mob, current, next, mob.wz.FirstAttack)
 }
 
-// AutoAggro hands a mob chasing ch to it, unless someone on the map already controls the mob.
 func (t *ControllerTable) AutoAggro(mob *Mob, ch *Character) {
 	if _, controlled := t.GetController(mob); controlled {
 		return

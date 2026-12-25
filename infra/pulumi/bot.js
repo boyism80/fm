@@ -34,7 +34,6 @@ function setup(namespace, dependsOn) {
         dependsOn,
     );
 
-    // worker keeps one worker of a job on each node the selector picks.
     const worker = (name, job, nodeSelector, resources, args = []) => {
         const labels = { app: name };
         new k8s.apps.v1.DaemonSet(

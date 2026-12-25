@@ -125,7 +125,6 @@ M.hooks = {
                 show(sm, STATE.Normal)
                 return
             end
-            -- Bringing a snowman down stops the other team's snowball for a while.
             set(sm, team, "hp", SNOWMAN_HP)
             local other = 1 - team
             set(sm, other, "stopped", "true")

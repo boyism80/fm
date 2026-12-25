@@ -25,22 +25,14 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// studyKinds are what a character's time on a tape goes to, in the order a study writes them: attacking, walking
-// (ropes and ladders too), in the air, standing, casting a buff, and away on a map it earned nothing on (a town, a
-// way between grounds).
 var studyKinds = []string{"attack", "walk", "air", "stand", "buff", "away"}
 
-// studySlot is the grain at which a study books the time.
 const studySlot = 50 * time.Millisecond
 
-// studyKillCredit is how long after the character last struck a mob a death of the mob is its kill.
 const studyKillCredit = 10 * time.Second
 
-// studySpot is the grid a study counts the places the character attacked from in.
 const studySpot = 100
 
-// The move commands of the client's path (MovePath_Record) a study tells apart: the teleport skill (UserLocal_ApplyTeleport
-// records 4), the flash jump (UserLocal_TryFlashJump records 6), and the jump down a floor (15).
 const (
 	moveTeleport  = 4
 	moveFlashJump = 6
@@ -49,14 +41,11 @@ const (
 
 var moveNames = map[uint8]string{moveTeleport: "TELEPORT", moveFlashJump: "FLASHJUMP", moveJumpDown: "JUMPDOWN"}
 
-// studyQuiet are the requests a client sends on its own all the time (pings, regen, the mobs it controls), left out of
-// the timeline.
 var studyQuiet = map[uint16]bool{
 	uint16((&request.Pong{}).Opcode()):         true,
 	uint16((&request.HealOverTime{}).Opcode()): true,
 }
 
-// studyRequests name the other requests the timeline shows by their type.
 var studyRequests = func() map[uint16]string {
 	names := make(map[uint16]string)
 	for _, r := range []interface{ Opcode() byte }{
@@ -69,50 +58,31 @@ var studyRequests = func() map[uint16]string {
 	return names
 }()
 
-// tapeStudy is what a tape shows a character did, from the ready notice of the setup (playerModeDone), which a load bot
-// gets at the end of its setup and a player's hunt at its start (/사냥시작), to the tape's end. A bot's tape and a
-// player's are read by the same rules, so the two set side by side.
 type tapeStudy struct {
-	wz *wz.Resources
-	me *bot.Bot
-	// opening is what the character held when the hunt began.
-	opening wealth
-	// deaths is how many times the character's HP fell to 0.
-	deaths int
-	// gained and paid are the meso the hunt took in (drops, sales) and paid out (shops, fares).
+	wz           *wz.Resources
+	me           *bot.Bot
+	opening      wealth
+	deaths       int
 	gained, paid int64
-	// fell is the meso that fell new on the maps the character was in, its kills' and anyone's there.
-	fell int64
-	// ahead is whether the character sends its moves before it plays them, as a load bot does (moveLead), rather than
-	// after, as a game client does; played is when the last move it sent ends.
-	ahead   bool
-	played  time.Time
-	ready   bool
-	start   time.Time
-	end     time.Time
-	maps    map[uint32]*studyMap
-	minutes []*studyMinute
+	fell         int64
+	ahead        bool
+	played       time.Time
+	ready        bool
+	start        time.Time
+	end          time.Time
+	maps         map[uint32]*studyMap
+	minutes      []*studyMinute
 
-	// spans are the intervals of each kind the tape shows, booked into the minutes at the end; moves are those of the
-	// moves alone, in the order played, which tell whether an attack was made in the air.
-	spans []studySpan
-	moves []studySpan
-	// track is where the moves put the character and when, in the order played.
-	track []studyPoint
-	// attacks are the attacks sent, placed and judged on the ground or in the air once every move is read: the client
-	// sends an attack as it starts and the moves around it later.
-	attacks []*studyAttack
-	events  []studyEvent
-	// struck is when the character last struck each mob.
-	struck map[uint32]time.Time
-	// airborne and climbing are whether the last move played left the character in the air and on a rope or ladder.
+	spans    []studySpan
+	moves    []studySpan
+	track    []studyPoint
+	attacks  []*studyAttack
+	events   []studyEvent
+	struck   map[uint32]time.Time
 	airborne bool
 	climbing bool
-	// floor is the floor the character last stood on, nil after a warp.
-	floor *lane
+	floor    *lane
 
-	// visit counts the maps the character entered; mobs are the mobs struck on this one that still live, engaged every
-	// mob struck, and mobTracks where the moves of each mob put it and when (mobPlayed: when its last path sent ends).
 	visit     int
 	mobs      map[uint32]*studyMob
 	engaged   []*studyMob
@@ -133,20 +103,16 @@ type studyPoint struct {
 }
 
 type studyAttack struct {
-	at    time.Time
-	mapID uint32
-	kind  string
-	info  dto.AttackInfo
-	delay time.Duration
-	air   bool
-	// targets are the mobs it hit; switched is whether it hit none of the mobs the attack before hit while one of them
-	// still lived.
+	at       time.Time
+	mapID    uint32
+	kind     string
+	info     dto.AttackInfo
+	delay    time.Duration
+	air      bool
 	targets  []studyTarget
 	switched bool
 }
 
-// studyEvent is one line of the timeline: what the character did or met at a time, on a map; an attack's line is
-// written once the attack is placed.
 type studyEvent struct {
 	at     time.Time
 	mapID  uint32
@@ -192,8 +158,6 @@ type studyMinute struct {
 	samples    int64
 }
 
-// StudyTapes reads the tapes of players and of load bots and writes what each shows, side by side, and the timeline of
-// each next to its tape (<tape>.timeline.txt).
 func StudyTapes(cfg *config.Bot, resources *wz.Resources, players, bots []string, out io.Writer) error {
 	for _, path := range append(slices.Clone(players), bots...) {
 		s, err := studyTape(cfg, resources, path, slices.Contains(bots, path))
@@ -325,7 +289,6 @@ func (s *tapeStudy) receive(at time.Time, opcode uint16, body []byte) {
 	}
 	s.end = at
 	s.minute(at).mapID = s.me.Map
-	// A drop already lying on a map the character comes into fell before it saw it, or is someone else's.
 	if p, ok := pkt.(*response.SpawnMeso); ok && p.Animation != constant.DropItemAnimationTypeNone {
 		s.fell += int64(p.Count)
 	}
@@ -425,8 +388,6 @@ func (s *tapeStudy) send(at time.Time, opcode uint16, body []byte) {
 		var p request.ActiveSkill
 		p.Deserialize(reader)
 		g.casts[p.SkillID]++
-		// A skill that lasts (a buff, a summon) takes the time of its action; one that does not (a teleport, a flash
-		// jump) is a move, and its moves take the time.
 		if sk := s.wz.Skills[p.SkillID]; sk != nil {
 			if d := sk.GetLevelData(int(p.SkillLevel)); d != nil && d.Time > 0 {
 				s.spans = append(s.spans, studySpan{from: at, to: at.Add(s.castDelay(p.SkillID)), kind: "buff", mapID: s.me.Map})
@@ -455,11 +416,6 @@ func (s *tapeStudy) send(at time.Time, opcode uint16, body []byte) {
 	}
 }
 
-// moved books the fragments of a move over the time they were played, puts each on the track and the timeline. A game
-// client sends what it played since its last move, so they end at the packet. A load bot sends a plain move so too
-// (Bot.Play), but on the tick after it ends: one that starts less than a tick after the one before goes on from where
-// that one ended. It plays its other moves in turn: the first of a walk from when it sends it, and the rest, which it
-// sends up to moveLead early, as the one before ends.
 func (s *tapeStudy) moved(at time.Time, start types.Vector2[int16], fragments []dto.MoveFragment) {
 	var total time.Duration
 	for _, f := range fragments {
@@ -531,8 +487,6 @@ func (s *tapeStudy) moved(at time.Time, start types.Vector2[int16], fragments []
 	}
 }
 
-// fragmentKind is what a fragment of a move spends its time on, whether it leaves the character in the air (off every
-// foothold, not on a rope or ladder), and whether on a rope or ladder.
 func (s *tapeStudy) fragmentKind(f dto.MoveFragment) (kind string, air, climb bool) {
 	stance := constant.StanceKind(f.GetStance() &^ 1)
 	if stance == constant.StanceLadder || stance == constant.StanceRope {
@@ -588,8 +542,6 @@ func (s *tapeStudy) attacked(at time.Time, kind string, info dto.AttackInfo) {
 	s.spans = append(s.spans, studySpan{from: at, to: at.Add(a.delay), kind: "attack", mapID: s.me.Map})
 }
 
-// place puts each attack where the moves had the character when it was sent, and in the air when a move in the air
-// covers it.
 func (s *tapeStudy) place() {
 	for _, a := range s.attacks {
 		g := s.ground(a.mapID)
@@ -605,7 +557,6 @@ func (s *tapeStudy) place() {
 	}
 }
 
-// position is where the track last put the character at or before a time on a map.
 func (s *tapeStudy) position(at time.Time, mapID uint32) (types.Point[int16], bool) {
 	i := sort.Search(len(s.track), func(i int) bool { return s.track[i].at.After(at) })
 	if i == 0 || s.track[i-1].mapID != mapID {
@@ -623,8 +574,6 @@ func (s *tapeStudy) castDelay(skill uint32) time.Duration {
 	return 600 * time.Millisecond
 }
 
-// book lays the spans over the tape's time slot by slot, an attack over a cast over a move, standing where nothing was
-// sent, and the time on a map the character earned nothing on away.
 func (s *tapeStudy) book() {
 	rank := map[string]int{"attack": 4, "buff": 3, "walk": 2, "air": 2, "stand": 1}
 	slots := int(s.end.Sub(s.start)/studySlot) + 1
@@ -711,8 +660,6 @@ func (s *tapeStudy) write(out io.Writer, path string) {
 	}
 }
 
-// writeTimeline writes every event of the tape from its ready notice, one a line: seconds since then, the map, where
-// the moves had the character, and what happened.
 func (s *tapeStudy) writeTimeline(w io.Writer) {
 	sort.SliceStable(s.events, func(i, j int) bool { return s.events[i].at.Before(s.events[j].at) })
 	for _, e := range s.events {

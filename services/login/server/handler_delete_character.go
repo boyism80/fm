@@ -25,7 +25,6 @@ func (DeleteCharacter) New(ls *LoginServer) *DeleteCharacter {
 	}
 }
 
-// deleteRefusals tell the player why internal kept the character.
 var deleteRefusals = map[internal.DeleteCharacterResult]string{
 	internal.DeleteCharacterResult_DELETE_CHARACTER_RESULT_SECOND_PASSWORD_SET: "2차 비밀번호가 설정된 상태에서는 캐릭터를 삭제할 수 없습니다. 먼저 2차 비밀번호를 해제해주세요.",
 	internal.DeleteCharacterResult_DELETE_CHARACTER_RESULT_UNSETTLED:           "처리 중인 거래가 남아 있어 캐릭터를 삭제할 수 없습니다. 게임에 접속해 정리된 뒤 다시 시도해주세요.",

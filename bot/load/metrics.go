@@ -56,15 +56,11 @@ type Metrics struct {
 	times    map[string]time.Duration
 }
 
-// attackTally sums a skill's attacks: how many went out, the mobs they hit, and the damage they dealt of the most
-// they do.
 type attackTally struct {
 	n, targets  int64
 	dealt, most float64
 }
 
-// choiceTally sums the hunt's choices of attack: how many, how many were the best, and the exp a second the attacks
-// chosen and the best ones earn.
 type choiceTally struct {
 	n, best     int64
 	rate, ideal float64
@@ -79,12 +75,10 @@ func (m *Metrics) add(counter *atomic.Int64, n int64) {
 	counter.Add(n)
 }
 
-// spent adds the time since start to a time counter.
 func (m *Metrics) spent(counter *atomic.Int64, start time.Time) {
 	counter.Add(int64(time.Since(start)))
 }
 
-// decided counts which branch of the brain chose the action.
 func (m *Metrics) decided(via string) {
 	m.mu.Lock()
 	m.via[via]++
@@ -97,7 +91,6 @@ func (m *Metrics) failed(key string) {
 	m.mu.Unlock()
 }
 
-// attacked tallies an attack of the skill on targets mobs that dealt of the most it does.
 func (m *Metrics) attacked(skill uint32, targets int, dealt, most float64) {
 	m.mu.Lock()
 	t := m.attacks[skill]
@@ -109,14 +102,12 @@ func (m *Metrics) attacked(skill uint32, targets int, dealt, most float64) {
 	m.mu.Unlock()
 }
 
-// passed adds time a bot spent on kind (pastimes).
 func (m *Metrics) passed(kind string, took time.Duration) {
 	m.mu.Lock()
 	m.times[kind] += took
 	m.mu.Unlock()
 }
 
-// reviewed tallies a choice of the hunt whose attack earns rate a second where the best earns ideal.
 func (m *Metrics) reviewed(rate, ideal float64) {
 	m.mu.Lock()
 	m.choices.n++

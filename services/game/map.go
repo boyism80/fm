@@ -591,7 +591,6 @@ func (m *Map) GetObject(objectType constant.ObjectType, id uint32) Object {
 	return bucket[id]
 }
 
-// alivePlayer returns the character when they are on this map and alive.
 func (m *Map) alivePlayer(id uint32) *Character {
 	ch := m.GetPlayer(id)
 	if ch == nil || ch.GetMap() != m || !ch.IsAlive() {
@@ -1048,7 +1047,6 @@ func (m *Map) SpawnNpc(npcId uint32, position types.Point[int16]) (*Npc, error) 
 	return m.addNpc(npcId, position, nil), nil
 }
 
-// addNpc puts a server-made npc on the map; a player npc is not removed by a map reset.
 func (m *Map) addNpc(npcId uint32, position types.Point[int16], player *PlayerNpc) *Npc {
 	oid := m.allocateOID()
 
@@ -1060,7 +1058,6 @@ func (m *Map) addNpc(npcId uint32, position types.Point[int16], player *PlayerNp
 	}
 
 	facing := wz.FACING_DIRECTION_RIGHT
-	// A player npc on a seat WZ placed for its template faces the way the seat does.
 	if seat, ok := m.wz.PlayerNpcSeats[npcId]; ok && player != nil {
 		facing = seat.FacingDirection
 	}
@@ -1555,7 +1552,6 @@ func (m *Map) StateMachine() *StateMachine {
 	return m.stateMachine
 }
 
-// An event script forbids an action on its maps with the state machine property "forbid_<action>".
 func (m *Map) Forbids(action string) bool {
 	sm := m.StateMachine()
 	return sm != nil && sm.GetProperty("forbid_"+action) == "true"

@@ -236,9 +236,8 @@ func (ch *Character) BuildRPC(worldID uint32) *internal.CharacterSaveEntry {
 		MonsterBookCover:  ch.monsterBook.cover,
 		TeleportStones:    ch.teleportStones.regular.Registered(),
 		VipTeleportStones: ch.teleportStones.vip.Registered(),
-		// Wall time, not clock.Now: internal drops a save older than the stored one, and GM time shifts move the game clock.
-		SavedAtUnixMs:    time.Now().UnixMilli(),
-		ExpReachedUnixMs: ch.expReachedAt.UnixMilli(),
+		SavedAtUnixMs:     time.Now().UnixMilli(),
+		ExpReachedUnixMs:  ch.expReachedAt.UnixMilli(),
 	}
 	return &internal.CharacterSaveEntry{
 		Character:         pb,

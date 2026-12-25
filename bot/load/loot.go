@@ -19,23 +19,16 @@ const lootInterval = 60 * time.Millisecond
 // The client tries a drop again only 3 s after it last tried it (DropPool_TryPickUp 0x4D2388).
 const lootRetry = 3 * time.Second
 
-// A drop still lying after this many tries is left alone.
 const lootTries = 2
 
-// lootBox is where around the character the client picks drops up from (DropPool_TryPickUp 0x4D2297).
 var lootBox = types.Rect[int16]{Left: -25, Top: -50, Right: 25, Bottom: 10}
 
-// looter picks up the bot's drops as a player holding the pick-up key does: the client lets the key through while
-// the character attacks or walks, and stops it only for a held keydown attack, Dark Sight and death
-// (UserLocal_OnFuncKey 0x7A6703). Orders walk the bot to its drops; the looter picks up what comes in its box, at
-// the pace of the key (lootInterval) rather than the bot's tick, and lets a request an order waits to send go first.
 type looter struct {
 	a     *BotActor
 	mapID uint32
 	tries map[uint32]lootTry
 }
 
-// lootTry is how often the looter tried a drop and when last.
 type lootTry struct {
 	n    int
 	last time.Time
@@ -45,13 +38,10 @@ func newLooter(a *BotActor) *looter {
 	return &looter{a: a, tries: make(map[uint32]lootTry)}
 }
 
-// reaches reports whether the character standing at me picks up the drop at at.
 func (l *looter) reaches(me, at types.Point[int16]) bool {
 	return lootBox.AtOrigin(me).ContainsPoint(at)
 }
 
-// passing tells which drops the character picks up on its walk from from to to: those along the floor both lie on, or
-// else those where the walk ends.
 func (l *looter) passing(from, to types.Point[int16]) func(at types.Point[int16]) bool {
 	m := l.a.wz.Maps[l.a.b.Map]
 	floor := lanes.find(m, to)
@@ -66,22 +56,17 @@ func (l *looter) passing(from, to types.Point[int16]) func(at types.Point[int16]
 	}
 }
 
-// gathering tells which drops the bot gets on its walk from from to to: what the character picks up on the way, and
-// what its pet sweeps up where the walk ends.
 func (a *BotActor) gathering(from, to types.Point[int16]) func(at types.Point[int16]) bool {
 	picks, sweeps := a.loot.passing(from, to), a.pet.sweeps(a.wz.Maps[a.b.Map], to)
 	return func(at types.Point[int16]) bool { return picks(at) || sweeps(at) }
 }
 
-// pickUp is a beat of the pick-up key: the character picks up what its box touches, and the pet walks and picks up
-// what its box touches.
 func (a *BotActor) pickUp() {
 	a.now = a.b.Now()
 	a.loot.tick()
 	a.pet.tick()
 }
 
-// tick tries the first of the bot's drops in its box that is due, and gives up on one that lies on after its tries.
 func (l *looter) tick() {
 	a := l.a
 	if !a.ready {

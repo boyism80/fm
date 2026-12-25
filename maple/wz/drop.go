@@ -8,28 +8,23 @@ type Drop struct {
 	Prob  float32
 	Min   uint16
 	Max   uint16
-	Quest uint32 // only those with this quest started see the drop
+	Quest uint32
 }
 
-// Meso is how much a meso row drops, anywhere in its range (mesoRange).
 func (d Drop) Meso() int32 {
 	return d.MesoAt(rand.Float64())
 }
 
-// MesoAt is how much a meso row drops at the roll u in [0, 1) of its range.
 func (d Drop) MesoAt(u float64) int32 {
 	min, max := d.mesoRange()
 	return int32(min + u*(max-min))
 }
 
-// MeanMeso is how much a meso row drops on average.
 func (d Drop) MeanMeso() float64 {
 	min, max := d.mesoRange()
 	return (min + max) / 2
 }
 
-// mesoRange is the least and the most a meso row drops: Reward.img gives the most, of which a drop takes 75% to all,
-// and the legacy table a range.
 func (d Drop) mesoRange() (float64, float64) {
 	if d.Max > 0 {
 		return float64(d.Min), float64(d.Max)
@@ -37,12 +32,10 @@ func (d Drop) mesoRange() (float64, float64) {
 	return float64(d.Money) * 0.75, float64(d.Money)
 }
 
-// Count is how many of its item a row drops: a count in the range when the row gives both ends, otherwise one.
 func (d Drop) Count() uint16 {
 	return d.CountAt(rand.Float64())
 }
 
-// CountAt is how many of its item a row drops at the roll u in [0, 1) of its range.
 func (d Drop) CountAt(u float64) uint16 {
 	if d.Max != 0 && d.Min != 0 {
 		return uint16(int(u*float64(int(d.Max-d.Min)+1)) + int(d.Min))
@@ -50,7 +43,6 @@ func (d Drop) CountAt(u float64) uint16 {
 	return 1
 }
 
-// mergeDrops adds to base each extra row whose item, or meso, base does not already drop.
 func mergeDrops(base, extra []Drop) []Drop {
 	items := make(map[uint32]bool, len(base))
 	meso := false
@@ -88,7 +80,6 @@ type GlobalDrop struct {
 // codedGlobalDrops are the global drops the original server added in code, not in its drop table, so they are there
 // whether or not GlobalReward.img.xml is.
 var codedGlobalDrops = []GlobalDrop{
-	// The monster card, the only source of the match card set.
 	{Drop: Drop{Item: 4030012, Prob: 1000.0 / 999999, Min: 1, Max: 1}, Continent: -1},
 }
 

@@ -1,5 +1,3 @@
--- Attack handlers: combo, pickpocket, ice charge, ammo consume
-
 local M = {}
 
 local function element_amp_from_class(me)
@@ -27,7 +25,6 @@ local function element_amp_from_class(me)
     return amp
 end
 
--- The mob's own resistance counts, so a weakness a skill left on it shows here.
 local function element_weak_multiplier(swz, mob)
     local weak = 1.0
     if mob == nil then
@@ -83,7 +80,6 @@ M.damaged = function(hits)
     return total_damage_to_mob(hits) > 0
 end
 
--- Whether the attack damaged any mob.
 M.any_damaged = function(damages)
     for _, hits in pairs(damages or {}) do
         if M.damaged(hits) then

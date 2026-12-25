@@ -88,7 +88,6 @@ func (c ClassType) parent() (ClassType, bool) {
 	}
 }
 
-// Advancement is the job advancement a class stands at: 0 for a beginner class, 1 for the first job, up to 4.
 func (c ClassType) Advancement() int {
 	advancement := 0
 	for {
@@ -104,7 +103,6 @@ func (c ClassType) Advancement() int {
 	}
 }
 
-// AdvanceLevels are the levels the second, third and fourth job advancement come at.
 var AdvanceLevels = []int{30, 70, 120}
 
 // SkillPointLimit is the most SP the client lets a character of the level put in the skills of the class together: what

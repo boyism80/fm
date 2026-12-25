@@ -28,7 +28,6 @@ const seconds = value => (value >= 60 ? clock(value * 1000) : `${value.toFixed(1
 const local = iso => (iso ? new Date(iso).toLocaleString('ko-KR', { hour12: false }) : '-');
 const minutes = ms => (ms >= 60000 ? `${Math.round(ms / 60000)}분` : `${Math.round(ms / 1000)}초`);
 
-// Changes only what differs, so that an open dropdown stays open while the page updates.
 function choices(select, list, value) {
   select.length = list.length;
   list.forEach(([key, text], i) => {

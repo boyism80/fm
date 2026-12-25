@@ -12,9 +12,8 @@ const (
 )
 
 const (
-	ItemShurikenBase uint32 = 2070000
-	ItemBulletBase   uint32 = 2330000
-	// Picking up the Longinus Spear skips the client-reported range check, as in the original server.
+	ItemShurikenBase  uint32 = 2070000
+	ItemBulletBase    uint32 = 2330000
 	ItemLonginusSpear uint32 = 4001025
 )
 
@@ -49,12 +48,9 @@ const (
 	ItemTraitPartyQuest
 	ItemTraitScroll
 	ItemTraitMakerGem
-	// ItemTraitKarma and ItemTraitPlatinumKarma name the scissors of karma an untradeable item takes.
 	ItemTraitKarma
 	ItemTraitPlatinumKarma
-	// ItemTraitSafetyCharm keeps the EXP a death would take, one charm per death.
 	ItemTraitSafetyCharm
-	// ItemTraitPickUpBlock marks an item that stays on the ground: neither a player nor a pet picks it up.
 	ItemTraitPickUpBlock
 )
 

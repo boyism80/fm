@@ -190,7 +190,6 @@ func (item *ItemCore) Increase(count uint16) uint16 {
 	return item.count
 }
 
-// copyOf is the core a clone starts from: off the field, holding count and the same flags and expiration.
 func (item *ItemCore) copyOf(count uint16) *ItemCore {
 	return &ItemCore{
 		wz:         item.wz,
@@ -200,8 +199,6 @@ func (item *ItemCore) copyOf(count uint16) *ItemCore {
 	}
 }
 
-// takeCount is how many of item leave its slot for a request of requested: a rechargeable leaves whole, even used up,
-// and anything else takes from 1 up to what the slot holds.
 func takeCount(item Item, requested uint16) (uint16, bool) {
 	if item.GetModel().GetTraits()&constant.ItemTraitRechargeable != 0 {
 		return item.GetCount(), true
@@ -283,7 +280,6 @@ func (fp *FieldPlacement) ShouldFFA(now time.Time) bool {
 	return fp.dropType != constant.DropTypeFFA && !fp.nextFFA.IsZero() && now.After(fp.nextFFA)
 }
 
-// NewItem makes a new item through the shared starting state, the same way a saved one is read back.
 func NewItem(itemId uint32, count uint16, gw ItemWorld) (Item, error) {
 	pb, err := item.NewInventory(itemId, count, 0, 0, gw.GetResources(), gw.NewUniqueID)
 	if err != nil {
@@ -292,7 +288,6 @@ func NewItem(itemId uint32, count uint16, gw ItemWorld) (Item, error) {
 	return NewItemFromInternalProto(pb, gw)
 }
 
-// newDropItem makes the item a drop row gives: its count, and the stats an equipment rolls as it drops.
 func newDropItem(entry wz.Drop, gw ItemWorld) (Item, error) {
 	item, err := NewItem(entry.Item, entry.Count(), gw)
 	if err != nil {

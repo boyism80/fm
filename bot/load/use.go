@@ -9,12 +9,10 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// The client lets one item use through every 200 ms once the server answered the last (sub_4C76DD).
 const useGap = 200 * time.Millisecond
 
 const answerTimeout = 3 * time.Second
 
-// slotOf is the first slot of the tab holding the item, 0 when the bot has none.
 func (a *BotActor) slotOf(typ constant.InventoryType, itemID uint32) int16 {
 	var slots []int16
 	for slot, item := range a.b.Items[typ] {
@@ -32,7 +30,6 @@ func (a *BotActor) tick32() uint32 {
 	return uint32(a.now.UnixMilli())
 }
 
-// useExec drinks one potion the way the client sends it: one at a time, after the server's answer.
 type useExec struct {
 	item   uint32
 	sentAt time.Time
@@ -70,9 +67,6 @@ func (e *useExec) tick(a *BotActor) status {
 func (e *useExec) receive(*BotActor, any) {}
 func (e *useExec) stop(*BotActor)         {}
 
-// castExec casts a buff on the bot (and the party in reach), or a skill that gives none such as a party heal, and
-// holds for the skill's action like the client. The server answers a buff with the buff, and a skill without one
-// with the stats that free the client's next request.
 type castExec struct {
 	skill    uint32
 	sentAt   time.Time
@@ -114,9 +108,6 @@ func (e *castExec) tick(a *BotActor) status {
 	return status{kind: running}
 }
 
-// castTime is how long the character holds still casting skill: on a rope or ladder the client plays rope2 or ladder2
-// in place of the skill's own action (Skill_SendGenericPacket 0x7BFE6F); on a floor the bot holds the skill's action,
-// a second at least.
 func (a *BotActor) castTime(skill uint32, rope bool) time.Duration {
 	if !rope {
 		return max(a.meanDelay(skill, a.stats()), time.Second)
@@ -147,7 +138,6 @@ func (e *castExec) receive(a *BotActor, pkt any) {
 
 func (e *castExec) stop(*BotActor) {}
 
-// scrollExec reads a return scroll; it ends when the bot lands in the town.
 type scrollExec struct {
 	item   uint32
 	from   uint32
@@ -185,7 +175,6 @@ func (e *scrollExec) tick(a *BotActor) status {
 func (e *scrollExec) receive(*BotActor, any) {}
 func (e *scrollExec) stop(*BotActor)         {}
 
-// reviveExec presses the client's revive button: the bot goes back to the town of the map it died in.
 type reviveExec struct {
 	sentAt time.Time
 }

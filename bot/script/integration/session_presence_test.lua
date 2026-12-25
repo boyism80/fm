@@ -4,7 +4,6 @@ local HENESYS = 100000000
 local BUDDY = { add = 1, accept = 2 }
 local TRANSITION_TIMEOUT_MS = 30000
 
--- A lost presence notice must not turn a channel change into a failed login.
 local function enter_without_mq(ctx)
     local a, b = ctx:bot(0), ctx:bot(1)
     for _, bot in ipairs({ a, b }) do
@@ -39,8 +38,6 @@ local function enter_without_mq(ctx)
     return true
 end
 
--- A character that leaves a channel and never reaches the next one is logged out once the move times out, so its
--- buddies stop seeing it on the old channel.
 local function abandoned_transfer(ctx)
     local a, b = ctx:bot(0), ctx:bot(1)
     for _, bot in ipairs({ a, b }) do

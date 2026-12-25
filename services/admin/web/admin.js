@@ -18,7 +18,6 @@ function openDialog(content, submit) {
 const tell = (title, content) =>
     openDialog(`<h2>${title}</h2>${content}<div class="row"><button class="btn main">닫기</button></div>`, null);
 
-/** Asks before something is changed. The dialog stays with the reason while the change is refused. */
 function confirmWith({ title, content = "", label, bad, run, done, after }) {
     openDialog(
         `<h2>${esc(title)}</h2>${content}<p class="bad" role="alert" hidden></p><div class="row"><button type="button" class="btn" data-close>취소</button><button class="btn main ${bad ? "danger" : ""}">${label}</button></div>`,
@@ -48,7 +47,6 @@ function confirmWith({ title, content = "", label, bad, run, done, after }) {
     );
 }
 
-/** The worlds that the form on the page would reach. */
 function reached() {
     const boxes = $$("[name=world]");
     return boxes.length ? boxes.filter((box) => box.checked).map((box) => worldOf(Number(box.value))) : worlds;
@@ -85,7 +83,6 @@ function showCoupon() {
     }
 }
 
-/** Tells which worlds failed, or what came of all of them. */
 function afterWorlds(outcomes, done) {
     const failed = outcomes.filter((one) => one.error !== null);
     if (failed.length > 0) {
@@ -184,7 +181,6 @@ function openWorlds(open) {
     }
 }
 
-/** Waits for a pause in the typing. An answer that comes after newer typing is dropped. */
 function typed(node, find, show) {
     clearTimeout(node.waiting);
     node.asked = (node.asked ?? 0) + 1;
@@ -282,7 +278,6 @@ function choose(button) {
 
 let shown = "";
 let showing = 0;
-/** Asks for the page of the address and draws it. The one before it stays until then, under a thin loading line. */
 async function show({ quiet = false } = {}) {
     const turn = ++showing;
     const waiting = quiet ? 0 : setTimeout(() => $("#loading").classList.add("show"), 150);
@@ -331,7 +326,6 @@ async function show({ quiet = false } = {}) {
     showReach();
 }
 
-/** The header around the page: where in the menu it is, which world it shows, and who looks at it. */
 function showFrame() {
     showMe();
     if (me === null) {

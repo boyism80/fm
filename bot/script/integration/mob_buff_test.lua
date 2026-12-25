@@ -20,7 +20,6 @@ local function victory_attack(p)
     return nil
 end
 
--- A mob with a WZ buff puts that item's effect on every living character on the map when it dies.
 local function victory_buff(ctx)
     local killer = ctx:bot(0)
     local other = ctx:bot(1)

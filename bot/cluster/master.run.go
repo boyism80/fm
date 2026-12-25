@@ -81,7 +81,6 @@ func (run *Run) count(state string) int {
 	return n
 }
 
-// canBots is true when this process already has a letter in the run, or the run still has a free letter.
 func (run *Run) canBots(process int) bool {
 	if run.botTags != nil {
 		if _, ok := run.botTags[process]; ok {
@@ -91,7 +90,6 @@ func (run *Run) canBots(process int) bool {
 	return len(run.botTags) < 36
 }
 
-// botsFor returns the bot name prefix for process in this run. A run has only 36 letters; later processes get none.
 func (run *Run) botsFor(process int) (string, bool) {
 	if run.botTags == nil {
 		run.botTags = make(map[int]int)
@@ -107,7 +105,6 @@ func (run *Run) botsFor(process int) (string, bool) {
 	return run.ID + strconv.FormatInt(int64(tag), 36), true
 }
 
-// lose puts back the suites a lost agent was running, up to Retry times each.
 func (run *Run) lose(a *agentConn) {
 	for _, name := range a.busy {
 		suite := run.find(name)
@@ -270,7 +267,6 @@ func (m *Master) finish(run *Run) {
 	if err := m.save(run); err != nil {
 		log.Printf("master: save run %s: %v", run.ID, err)
 	}
-	// A code pushed during the run is due to the agents now.
 	m.tellWorkers()
 }
 

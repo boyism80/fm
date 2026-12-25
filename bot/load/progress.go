@@ -12,10 +12,8 @@ import (
 // The client sends one stat or skill point at a time, 500 ms apart, each after the server answered (0x850309, 0x8505FA).
 const pointGap = 500 * time.Millisecond
 
-// A mob that dies this soon after the bot hit it counts as the bot's kill.
 const killCredit = 5 * time.Second
 
-// progress keeps what the character earns: experience, kills, levels, and the points a player spends on level up.
 type progress struct {
 	struck map[uint32]time.Time
 }
@@ -24,7 +22,6 @@ func newProgress() progress {
 	return progress{struck: make(map[uint32]time.Time)}
 }
 
-// earned compares the character before and after a packet and counts what it gained.
 func (a *BotActor) earned(pkt any, level uint8, exp int32) {
 	switch p := pkt.(type) {
 	case *response.UpdateStats:
@@ -45,7 +42,6 @@ func (a *BotActor) earned(pkt any, level uint8, exp int32) {
 			a.ledger.exp += gained
 			a.ledger.hunted(a.b.Map, 0, gained)
 		}
-		// A death takes exp, and the hunting to earn it again, off the ground it came on.
 		if rate := a.ledger.promise[a.b.Map].exp; gained < 0 && rate > 0 {
 			a.lose(a.b.Map, loss{exp: float64(-gained) / rate})
 		}
@@ -70,8 +66,6 @@ func (a *BotActor) struck(targets []uint32) {
 	}
 }
 
-// spendPoints puts one stat point where the class build wants it, or one skill point where the skill plan puts it,
-// as a player does after a level up.
 func (a *BotActor) spendPoints() {
 	if a.b.AP == 0 && a.b.SP == 0 {
 		return
@@ -83,8 +77,6 @@ func (a *BotActor) spendPoints() {
 		}
 		return
 	}
-	// The plan weighs every raise the class can make, too much to work out on each tick the last point is still on
-	// its way.
 	if !a.exclusiveFree(pointGap) {
 		a.claimed = true
 		return
@@ -94,8 +86,6 @@ func (a *BotActor) spendPoints() {
 	}
 }
 
-// nextStat raises the first stat below its floor, the build's second stat or what the worn gear asks for, and puts
-// the rest on the main stat.
 func (a *BotActor) nextStat() (constant.Stat, bool) {
 	main, _, _, _ := a.growth()
 	var gear []uint32
@@ -114,7 +104,6 @@ func (a *BotActor) nextStat() (constant.Stat, bool) {
 	return statTypes[main], true
 }
 
-// nextSkill is the skill the plan puts the next point in, from the skills the character has.
 func (a *BotActor) nextSkill() (uint32, bool) {
 	class := constant.ClassType(a.b.Class)
 	plan := skillPlan{
@@ -131,9 +120,6 @@ func (a *BotActor) nextSkill() (uint32, bool) {
 	return plan.next()
 }
 
-// pointTimes is what a point of HP and of MP costs the bot of class at the level: what its last hunt paid once it
-// hunted, before that what the bots of its class paid (lore), and where none did a bar's worth of potions for as much
-// as the class has (huntRefill).
 func (a *BotActor) pointTimes(class constant.ClassType, level int) pointTimes {
 	if a.pointPaid != nil {
 		return *a.pointPaid
@@ -145,7 +131,6 @@ func (a *BotActor) pointTimes(class constant.ClassType, level int) pointTimes {
 	return pointTimes{hp: huntRefill / float64(line.hp*level), mp: huntRefill / float64(line.mp*level)}
 }
 
-// expUntil is the exp of mobs the bot has to kill to reach the level, the world giving its rate of it.
 func (a *BotActor) expUntil(level int) float64 {
 	need := -float64(a.b.EXP)
 	for lv := int(a.b.Level); lv < min(level, len(a.wz.ExpTable)); lv++ {
@@ -154,8 +139,6 @@ func (a *BotActor) expUntil(level int) float64 {
 	return max(need, 0) / a.brain.world.rates.Exp
 }
 
-// matured is the character as it will be at the level, in the gear it wears: each level gives it 5 AP and 3 SP, put
-// where the bot will put them, and the HP and MP of its line (growth) and its growth skills.
 func (a *BotActor) matured(level int) *BotActor {
 	later, b := *a, *a.b
 	later.b, later.measured, later.ranked = &b, nil, nil

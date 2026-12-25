@@ -38,46 +38,35 @@ type ticked struct{}
 
 type lootTicked struct{}
 
-// BotActor plays one bot: it owns the bot state, runs one action at a time, and keeps the routines a client runs
-// on its own (mob control, hit reports, regeneration) going beside it.
 type BotActor struct {
-	b *bot.Bot
-	// moves is how many move packets the bot had sent at the last tick, which the metrics counted.
-	moves int
-	// measured are the stats since the last packet (stats).
-	measured *charStats
-	// later is the character at the level above its own the brain last forecast a ground for (matured).
-	later *BotActor
-	// pointPaid is what a point of HP and of MP cost the bot on its last hunt (Action.HPTime, Action.MPTime), nil
-	// before its first.
+	b         *bot.Bot
+	moves     int
+	measured  *charStats
+	later     *BotActor
 	pointPaid *pointTimes
-	// ranked are the attacks of rankedOn since then (attacks).
-	ranked   []uint32
-	rankedOn uint32
-	wz       *wz.Resources
-	profile  config.BotProfile
-	brain    *Brain
-	metrics  *Metrics
-	root     *actor.RootContext
-	self     *actor.PID
-	stop     chan struct{}
-	// retick is how long after the tick it played the actor wants the next (nextTick), and woken when a routine asked to
-	// play again (wake).
-	retick chan time.Duration
-	woken  time.Time
-	rng    *rand.Rand
-	now    time.Time
-	ready  bool
-	member int
+	ranked    []uint32
+	rankedOn  uint32
+	wz        *wz.Resources
+	profile   config.BotProfile
+	brain     *Brain
+	metrics   *Metrics
+	root      *actor.RootContext
+	self      *actor.PID
+	stop      chan struct{}
+	retick    chan time.Duration
+	woken     time.Time
+	rng       *rand.Rand
+	now       time.Time
+	ready     bool
+	member    int
 
-	L       *lua.LState
-	orders  orders
-	notes   []string
-	buffs   map[uint32]*buff
-	waiting bool
-	fails   map[string]failure
-	events  []string
-	// skillRows are the skills the script asked of the decision it runs (skillTable).
+	L         *lua.LState
+	orders    orders
+	notes     []string
+	buffs     map[uint32]*buff
+	waiting   bool
+	fails     map[string]failure
+	events    []string
 	skillRows map[uint32]lua.LValue
 
 	progress progress
@@ -125,26 +114,15 @@ type BotActor struct {
 	activityLog *runLog
 	combatLog   *runLog
 	roster      *roster
-	// ground is the map the brain chose to hunt on, as the roster shows it to the other bots.
-	ground uint32
-	// potions is the meso of potions a second the forecast it chose that ground by says the hunt there drinks.
-	potions float64
-	// strikers are the mobs of that ground.
-	strikers []uint32
-	listed   time.Time
-	// fullest is the most each rechargeable kind has held. The client leaves the recharge cap to the server
-	// (0x62E890), so a mastery bonus past the WZ capacity shows only in the count the server fills in.
-	fullest map[uint32]int
-	// paid is what the bot paid a piece for each supply it bought last, which the shops of other towns may sell for
-	// less (stock).
-	paid map[uint32]int
-	// today is what the bot bought today of the goods a shop sells only so many of a day (shop.daily).
-	today daySales
-	// summons are the bot's own summons by object id.
-	summons map[uint32]*summon
-	// chase is what the bot is going after to strike, the mob or, on another floor, that floor, and since when. A
-	// hunt starts over after each drink, so the actor keeps it.
-	chase struct {
+	ground      uint32
+	potions     float64
+	strikers    []uint32
+	listed      time.Time
+	fullest     map[uint32]int
+	paid        map[uint32]int
+	today       daySales
+	summons     map[uint32]*summon
+	chase       struct {
 		key   string
 		since time.Time
 	}
@@ -256,7 +234,6 @@ func (a *BotActor) enter(err error) {
 	}()
 }
 
-// listen hands the actor what the bot's connection reads, until it closes.
 func (a *BotActor) listen() {
 	a.b.Listen(func(gen int, opcode uint16, body []byte) {
 		a.root.Send(a.self, &packetReceived{gen: gen, opcode: opcode, body: body})
@@ -302,7 +279,6 @@ func (a *BotActor) receive(msg *packetReceived) {
 				a.metrics.add(&a.metrics.MateBuffs, 1)
 			}
 		case p.BuffID < 0:
-			// A potion's buff comes under its item id negated; the bot keeps it under the item id.
 			a.buffed(uint32(-p.BuffID), p.Buffs, a.now.Add(p.Duration))
 		}
 	case *response.UpdateSelfRidding:
@@ -310,8 +286,6 @@ func (a *BotActor) receive(msg *packetReceived) {
 	case *response.CancelSelfBuff:
 		a.cancelled(p.Buffs)
 	case *response.SpawnMob:
-		// A mob that banishes sends the bot out of the map again and again (the labs' security systems, the field
-		// bosses that cast Banish), so the bot hunts elsewhere until it leaves after its removeAfter.
 		if mob := a.wz.Monsters[p.Mob.MobId]; mob != nil && mob.Banish != nil {
 			hunt := Action{Kind: "hunt", Map: a.b.Map}
 			a.keepOff(hunt.key(), "BANISHER", a.now.Add(time.Duration(mob.RemoveAfter)*time.Second))
@@ -324,7 +298,6 @@ func (a *BotActor) receive(msg *packetReceived) {
 		a.mobs.clear()
 		a.body.placed()
 		a.locked = false
-		// A ship field asks the state of its ship as it starts (0x50B83B), and shows the ship from the answer.
 		if m := a.wz.Maps[a.b.Map]; m != nil && m.FieldType == wz.FieldTypeContiMove && m.ShipKind <= 1 {
 			_ = a.b.Send(&request.ShipObject{MapID: a.b.Map, Kind: uint8(m.ShipKind)})
 		}
@@ -364,11 +337,6 @@ func (a *BotActor) receive(msg *packetReceived) {
 	}
 }
 
-// nextTick is how long after the tick it played the bot plays the next: a tick's time, or less where the action the
-// character plays ends sooner, as the client starts the next attack of a held key the frame the action ends, or a
-// routine asked to play again sooner (wake). On the tick's beat alone the bot struck each tick after its action ended:
-// a Marksman shot every 0.8 s where the user shot every 0.74, and every class's attacks came on tenths of a second
-// (docs/bot-history.ko.md 2026-12-15).
 func (a *BotActor) nextTick() time.Duration {
 	next := tickInterval
 	for _, at := range []time.Time{a.acting, a.woken} {
@@ -379,7 +347,6 @@ func (a *BotActor) nextTick() time.Duration {
 	return next
 }
 
-// wake asks for a tick at at, where it comes before the next.
 func (a *BotActor) wake(at time.Time) {
 	a.woken = at
 }
@@ -394,7 +361,6 @@ func (a *BotActor) tick() {
 	a.publish()
 	a.list()
 	a.formParty()
-	// What happens to the character now finds it where the walk it plays has it.
 	a.play()
 	moves := a.b.Moves()
 	a.metrics.add(&a.metrics.Moves, int64(moves-a.moves))
@@ -404,11 +370,6 @@ func (a *BotActor) tick() {
 	defer a.body.fly()
 	a.tickSummons()
 	a.wearOff()
-	// A falling bot goes on only with what it does in the air, and reconsiders only when something happens. A reflex
-	// that ends answered one fact; the brain is asked again before the plan it cut goes on, as another may be due. The
-	// item a reflex uses beside the order goes first: the client's one request at a time (lockExclusive) takes a
-	// potion before the order's own.
-	// A stunned bot moves and attacks no more than a falling one.
 	falling, reconsider := a.body.falling() || a.b.Sick(constant.DebuffFlagStun), false
 	if s := a.orders.aside; s != nil && s.exec != nil {
 		if st := s.exec.tick(a); st.kind != running {
@@ -424,7 +385,6 @@ func (a *BotActor) tick() {
 		}
 	}
 	a.rest()
-	// Spending points takes the client's one request at a time only when the order left it free.
 	a.spendPoints()
 	if !reconsider && r != nil && a.orders.running != nil && len(a.events) == 0 {
 		return
@@ -435,8 +395,6 @@ func (a *BotActor) tick() {
 	a.decide()
 }
 
-// decide asks the brain from a fresh snapshot and puts the plan it answers; a plan the brain keeps runs on. Either
-// goes on at once from its next order when none runs, as after a reflex that cut in.
 func (a *BotActor) decide() {
 	events := a.events
 	a.events = nil
@@ -458,7 +416,6 @@ func (a *BotActor) decide() {
 	}
 }
 
-// begin starts the next order of the plan, and reports whether there was one.
 func (a *BotActor) begin(events []string) bool {
 	ord := a.orders.next(a)
 	if ord == nil {
@@ -468,13 +425,11 @@ func (a *BotActor) begin(events []string) bool {
 	return true
 }
 
-// started counts an action as it starts and records the branch that chose it.
 func (a *BotActor) started(via string, reflex bool, act *Action, events []string) {
 	a.metrics.decided(via)
 	a.settle(via, reflex, act, events)
 }
 
-// ended counts how an action ended, and blocks it a while when it failed.
 func (a *BotActor) ended(act *Action, st status) {
 	if st.kind == done {
 		a.metrics.add(&a.metrics.ActionsDone, 1)
@@ -485,15 +440,12 @@ func (a *BotActor) ended(act *Action, st status) {
 	a.fail(act.key(), st.reason)
 }
 
-// buff is a skill's buff on the bot: the stats it set, and when it wears off; a ride has no end and lasts until the
-// server cancels it.
 type buff struct {
 	flags []constant.BuffFlag
 	since time.Time
 	ends  time.Time
 }
 
-// left is how long the buff still holds at now.
 func (b *buff) left(now time.Time) time.Duration {
 	if b.ends.IsZero() {
 		return time.Duration(math.MaxInt64)
@@ -501,9 +453,6 @@ func (b *buff) left(now time.Time) time.Duration {
 	return b.ends.Sub(now)
 }
 
-// buffed notes the buff the server put on the bot for the skill. A stat holds one value, as the client keeps it: the
-// buff takes its stats over from another skill's that set them, as a charge does from the charge before it, and one
-// left with none no longer holds.
 func (a *BotActor) buffed(skill uint32, stats []dto.BuffEntry, ends time.Time) {
 	b := &buff{since: a.now, ends: ends}
 	for _, st := range stats {
@@ -520,7 +469,6 @@ func (a *BotActor) buffed(skill uint32, stats []dto.BuffEntry, ends time.Time) {
 	a.buffs[skill] = b
 }
 
-// hidden is how long the bot has hidden in Dark Sight, 0 out of it.
 func (a *BotActor) hidden() time.Duration {
 	for _, id := range wz.SkillStateDarkSight.Sources() {
 		if b, ok := a.buffs[id]; ok {
@@ -530,7 +478,6 @@ func (a *BotActor) hidden() time.Duration {
 	return 0
 }
 
-// unhide takes the bot out of Dark Sight as the client does, by cancelling the skill (Skill_SendCancel 0x7C01CE).
 func (a *BotActor) unhide() {
 	for _, id := range wz.SkillStateDarkSight.Sources() {
 		if _, ok := a.buffs[id]; ok {
@@ -539,7 +486,6 @@ func (a *BotActor) unhide() {
 	}
 }
 
-// cancelled drops the buffs whose stats the server took off before their time.
 func (a *BotActor) cancelled(flags []constant.BuffFlag) {
 	for id, b := range a.buffs {
 		if slices.ContainsFunc(b.flags, func(f constant.BuffFlag) bool { return slices.Contains(flags, f) }) {
@@ -549,7 +495,6 @@ func (a *BotActor) cancelled(flags []constant.BuffFlag) {
 	}
 }
 
-// wearOff drops the buffs whose time is up: a buff running out is a change the brain answers.
 func (a *BotActor) wearOff() {
 	for id, b := range a.buffs {
 		if b.left(a.now) <= 0 {
@@ -563,8 +508,6 @@ func (a *BotActor) event(name string) {
 	a.events = append(a.events, name)
 }
 
-// lockExclusive starts a request the client allows one at a time, gap after the last one at the earliest. One refused
-// claims the next turn until the bot's next tick, when it is tried again.
 func (a *BotActor) lockExclusive(gap time.Duration) bool {
 	if !a.exclusiveFree(gap) {
 		a.claimed = true
@@ -574,9 +517,6 @@ func (a *BotActor) lockExclusive(gap time.Duration) bool {
 	return true
 }
 
-// exclusiveFree reports whether a request the client allows one at a time may start now: the server answered the last,
-// which went at least gap ago. The gap is that of the request to start, whatever the last one was
-// (UserLocal_CanSendExclusiveRequest 0x4C76DD).
 func (a *BotActor) exclusiveFree(gap time.Duration) bool {
 	return !a.locked && a.now.Sub(a.exclusive) >= gap && a.b.HP != 0
 }

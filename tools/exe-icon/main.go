@@ -32,8 +32,7 @@ const (
 	machineAMD64    = 0x8664
 	relocAddr32NB   = 3
 	classStatic     = 3
-	// Initialized data that can be read.
-	sectionFlags = 0x40000040
+	sectionFlags    = 0x40000040
 )
 
 type resource struct {
@@ -42,7 +41,6 @@ type resource struct {
 	data []byte
 }
 
-// iconResources gives every picture of the icon file, then the group that lists them.
 func iconResources(ico []byte) []resource {
 	count := int(binary.LittleEndian.Uint16(ico[4:]))
 	group := bytes.NewBuffer(bytes.Clone(ico[:icoHeaderSize]))
@@ -60,7 +58,6 @@ func iconResources(ico []byte) []resource {
 	return append(resources, resource{typeGroupIcon, 1, group.Bytes()})
 }
 
-// section lays out the tree of type, id and language, then the data. It also gives the places that hold an address.
 func section(resources []resource) (body []byte, addresses []uint32) {
 	var kinds [][]resource
 	for _, r := range resources {

@@ -224,7 +224,6 @@ local function emblem_not_sent(ctx)
     return holds(ctx, bot, MESO - CREATE_COST - EMBLEM_COST, "다시 보낸 마크 변경 뒤")
 end
 
--- Internal announces each change it applies, so a duplicated effect shows up as a second packet.
 local function watch(ctx)
     seen = {}
     ctx:hook("guild", function(_, bot, p, name)
@@ -318,7 +317,6 @@ local function create_cancelled(ctx)
     return holds(ctx, bot, MESO, "이름 입력 취소 뒤")
 end
 
--- A name the rules reject says so, and the fee comes back.
 local function create_invalid_name(ctx)
     local bot = ctx:bot(5)
     if setup(ctx, bot) == false then
@@ -548,8 +546,6 @@ local function expel_request(member)
     return req.guild_operation { operation = GUILD.Expel, character_id = member:id(), character_name = member:name() }
 end
 
--- Leaving a guild takes its name off the character's head. A member expelled while away, in the cash shop here,
--- finds a note from the one who expelled it, as the original left an offline member.
 local function expel_and_disband(ctx)
     local master, member = ctx:bot(0), ctx:bot(1)
     if setup(ctx, master) == false or setup(ctx, member) == false then
@@ -617,8 +613,6 @@ local function expel_and_disband(ctx)
     return check(ctx, names[master:id()] == "", "해산한 길드장 머리 위 길드 이름이 지워지지 않음: " .. tostring(names[master:id()]))
 end
 
--- The emblem request is recorded under the guild it was made for, so its resend after the guild is disbanded finds
--- the record and refunds nothing.
 local function emblem_lost_disband(ctx)
     local bot = ctx:bot(5)
     if setup(ctx, bot) == false then
@@ -634,7 +628,6 @@ local function emblem_lost_disband(ctx)
     return holds(ctx, bot, MESO - EMBLEM_COST, "길드 해체 뒤 정리 (환불 없음)")
 end
 
--- A capacity resend after the master disbanded the guild and made a new one is not applied to the new guild.
 local function capacity_lost_recreate(ctx)
     local bot = ctx:bot(4)
     if setup(ctx, bot) == false or create_guild(ctx, bot) == false then
@@ -744,7 +737,6 @@ local function late_gp_after_resend(ctx)
     return true
 end
 
--- Two guild masters in one party on Lenario's map; the party leader becomes the alliance leader.
 local function form_party(ctx, leader, partner)
     if leader:request(resp.party_created, req.party_operation { operation = PARTY.Create }) == false then
         return ctx:fail("파티 생성 실패")
@@ -1003,7 +995,6 @@ local function alliance_hangul_name(ctx)
     return disband_alliance(ctx, leader)
 end
 
--- An alliance capacity resend after the alliance was disbanded and formed again is not applied to the new alliance.
 local function alliance_capacity_lost_recreate(ctx)
     local leader = ctx:bot(0)
     watch(ctx)
@@ -1031,7 +1022,6 @@ local function alliance_capacity_lost_recreate(ctx)
     return disband_alliance(ctx, leader)
 end
 
--- Alliance names are unique without regard to case, and a disbanded alliance frees its name.
 local function alliance_name_taken(ctx)
     local leader, other, partner = ctx:bot(0), ctx:bot(2), ctx:bot(3)
     watch(ctx)
@@ -1076,7 +1066,6 @@ local function alliance_name_taken(ctx)
     return disband_alliance(ctx, other)
 end
 
--- A guild master who does not lead the alliance is turned away before the fee question, and so is one in no alliance.
 local function alliance_partner_refused(ctx)
     local leader, partner = ctx:bot(0), ctx:bot(1)
     watch(ctx)
@@ -1119,7 +1108,6 @@ local function alliance_partner_refused(ctx)
     return disband_alliance(ctx, leader)
 end
 
--- Heracle turns a short purse away with a popup, and the GP extension has one line for both refusals.
 local function capacity_refusals(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 50 0 0 - -", "봇초기화 완료") == false then

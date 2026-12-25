@@ -52,8 +52,6 @@ const (
 	spiritClaw    = 0x40
 )
 
-// MarkStates sets the flags of the states the shot goes out under as the client does: Shadow Partner on every shot
-// but Vampire's.
 func (a *RangedAttackInfo) MarkStates(arrow, partner bool) {
 	if arrow {
 		a.Flags |= soulArrow
@@ -63,8 +61,6 @@ func (a *RangedAttackInfo) MarkStates(arrow, partner bool) {
 	}
 }
 
-// spiritItem reports whether the client names the star of Shadow Stars: under it, for every shot but those that throw
-// none (UserLocal_TryShootAttack 0x7AB767, 0x63B0F6).
 func (a *RangedAttackInfo) spiritItem() bool {
 	if a.Flags&spiritClaw == 0 {
 		return false

@@ -16,20 +16,14 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// readyNotice is the reply to the last setup command of a load bot (load.playerModeDone): the character is made.
 const readyNotice = "플레이어 모드: enabled"
 
-// tapeLine is one packet of a recorded run (bot.tape).
 type tapeLine struct {
 	in     bool
 	opcode uint16
 	body   []byte
 }
 
-// recording is what a live run recorded: the packets that made the character, up to its ready notice, and what the
-// game server's scripts decide that the world takes as recorded, since it cannot run them: the buff each skill gave,
-// whether cast on the tape or on before it began, the summon it called, how much a level grew the HP and MP, and how
-// many of each rechargeable item a slot held.
 type recording struct {
 	made    []tapeLine
 	buffs   map[uint32]castBuff
@@ -39,7 +33,6 @@ type recording struct {
 	fullest map[uint32]uint16
 }
 
-// castBuff is the buff a cast of a skill gave.
 type castBuff struct {
 	duration time.Duration
 	entries  []dto.BuffEntry
@@ -74,7 +67,6 @@ func readTape(path string) ([]tapeLine, error) {
 	return lines, scanner.Err()
 }
 
-// study reads a recorded run, following the character it made on scratch.
 func study(lines []tapeLine, scratch *bot.Bot) (*recording, error) {
 	rec := &recording{buffs: make(map[uint32]castBuff), summons: make(map[uint32]response.SpawnSummon), fullest: make(map[uint32]uint16)}
 	ready := false
@@ -140,7 +132,6 @@ func study(lines []tapeLine, scratch *bot.Bot) (*recording, error) {
 	return rec, nil
 }
 
-// decodeRequest reads the skill of a recorded ActiveSkill the bot sent: its old position, then the skill.
 func decodeRequest(line tapeLine) (*request.ActiveSkill, bool) {
 	if line.opcode != uint16((&request.ActiveSkill{}).Opcode()) || len(line.body) < 8 {
 		return nil, false

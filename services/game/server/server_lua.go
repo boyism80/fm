@@ -871,7 +871,6 @@ func (gs *GameServer) registerGameLuaState(luaState *lua.LState) {
 		return gs.systems.Get[*game.MapSystem]().RunScript(L, cfg.ActorContext, targetMap, scriptPath, funcName, args)
 	})
 
-	// guild_of is the guild of a character on this channel; nil when it has none or is elsewhere.
 	luax.RegisterFunc(luaState, "guild_of", func(L *lua.LState) int {
 		guilds := gs.systems.Get[*game.GuildSystem]()
 		guildID, ok := guilds.GuildIDForCharacter(uint32(L.CheckInt(1)))

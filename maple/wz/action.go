@@ -10,8 +10,6 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// Action is a character action's timing: Delay is the sum of its frame delays, the time the client holds the
-// character in it, and Hit is when within it the attack lands.
 type Action struct {
 	Delay, Hit int
 }
@@ -64,8 +62,6 @@ func loadActions(path string) (map[string]Action, error) {
 	return actions, nil
 }
 
-// loadAfterImages reads the swing box of each action of every afterimage kind, by level: the box the client hits
-// mobs in when it swings a weapon of that kind (AfterImage_GetSwingBox 0x40944C reads its lt and rb).
 func loadAfterImages(dir string) (map[string][]map[string]types.Rect[int32], error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.img.xml"))
 	if err != nil {

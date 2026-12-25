@@ -224,7 +224,6 @@ func parseMobSkillLevel(skillID uint32, level uint8, levelNode *node) *MobSkillL
 	return data
 }
 
-// Area is the world area of the skill used at (x, y). WZ lt/rb describe it facing left; facing right mirrors it.
 func (d *MobSkillLevelData) Area(x, y int32, facingLeft bool) (types.Rect[int32], bool) {
 	if d.Bounds == (types.Rect[int32]{}) {
 		return types.Rect[int32]{}, false

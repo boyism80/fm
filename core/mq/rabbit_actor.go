@@ -10,7 +10,6 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-// DirectExchange is the default RabbitMQ direct exchange name used by publishers.
 const DirectExchange = "amq.direct"
 
 const (
@@ -18,7 +17,6 @@ const (
 	reconnectMaxDelay = 30 * time.Second
 )
 
-// RabbitActorConfig is passed when spawning a RabbitActor (one actor per logical consumer).
 type RabbitActorConfig struct {
 	Root        *actor.RootContext
 	Broker      config.RabbitMQEndpoint
@@ -34,7 +32,6 @@ type IncomingAMQP struct {
 	Body []byte
 }
 
-// RabbitActor owns the AMQP connection, a single consume goroutine, and JSON dispatch on the actor mailbox.
 type RabbitActor struct {
 	cfg         RabbitActorConfig
 	mu          sync.Mutex

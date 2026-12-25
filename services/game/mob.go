@@ -46,7 +46,6 @@ type Mob struct {
 	weakUntil     map[string]time.Time
 }
 
-// Weaken leaves the mob weak to element for d, as the demons do before their poison.
 func (m *Mob) Weaken(element string, d time.Duration) {
 	if m.weakUntil == nil {
 		m.weakUntil = make(map[string]time.Time)
@@ -54,7 +53,6 @@ func (m *Mob) Weaken(element string, d time.Duration) {
 	m.weakUntil[strings.ToLower(element)] = clock.Now().Add(d)
 }
 
-// ElementResist is the mob's resistance to element: weak (3) while a skill weakened it, otherwise its WZ value.
 func (m *Mob) ElementResist(element string) int {
 	element = strings.ToLower(element)
 	if until, ok := m.weakUntil[element]; ok && clock.Now().Before(until) {
@@ -174,7 +172,6 @@ func (m *Mob) SetScaleLevel(scale int) {
 	m.SetMp(mp, false)
 }
 
-// RecoverMp adds the mob's WZ MP recovery, which the original server did every second.
 func (m *Mob) RecoverMp() {
 	if m.wz.MPRecovery > 0 {
 		m.AddMp(m.wz.MPRecovery)

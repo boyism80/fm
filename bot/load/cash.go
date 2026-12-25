@@ -15,36 +15,27 @@ import (
 // The admin command's reply once the account holds the cash it added (Character.AddCash).
 const cashAdded = "캐시 잔액"
 
-// The currency a commodity is bought with: NX cash.
 const cashNX = 0
 
-// cashState is where the bot is on its trip to the cash shop.
 type cashState int
 
 const (
-	cashHome     cashState = iota // in the field, not on a trip
-	cashFunding                   // asked for the cash the trip spends
-	cashEntering                  // asked the channel to send it to the cash shop
-	cashMoving                    // between servers: the connection is being replaced
-	cashShopping                  // in the cash shop, buying and taking out one item at a time
-	cashLeaving                   // asked the cash shop to send it back to the channel
-	cashDone                      // the trip is over, or failed and is not tried again
+	cashHome cashState = iota
+	cashFunding
+	cashEntering
+	cashMoving
+	cashShopping
+	cashLeaving
+	cashDone
 )
 
-// cashShop is the bot's trip to the cash shop for its pet and the skill items that teach it (kitPetSkills), as a
-// player buys them: the account gets the NX they cost from the admin command, as the kit gets its meso; the bot goes
-// to the cash shop, buys each, takes it out of the locker into its cash tab, and comes back to the channel, where the
-// pet learns from the items (pet.teach). The bot is not ready while it is away.
 type cashShop struct {
 	a     *BotActor
 	state cashState
-	// buys are what the trip has yet to take out, first first.
-	buys []*wz.Commodity
-	// back is whether the server change under way returns the bot to the channel.
-	back bool
+	buys  []*wz.Commodity
+	back  bool
 }
 
-// cashMoved is the end of a server change the trip asked for.
 type cashMoved struct {
 	err error
 }
@@ -53,8 +44,6 @@ func newCashShop(a *BotActor) *cashShop {
 	return &cashShop{a: a}
 }
 
-// wants is what the bot lacks of its pet and the skill items to teach it, as the cash shop sells them: the pet while
-// it carries none, and the item of each kit skill its pet lacks that it does not carry.
 func (c *cashShop) wants() []*wz.Commodity {
 	a := c.a
 	w := a.brain.world
@@ -80,7 +69,6 @@ func (c *cashShop) wants() []*wz.Commodity {
 	return out
 }
 
-// tick starts the trip once the bot lacks what it buys there, and reports whether the bot is away on it.
 func (c *cashShop) tick() bool {
 	if c.state != cashHome {
 		return c.state != cashDone
@@ -100,12 +88,10 @@ func (c *cashShop) tick() bool {
 	return true
 }
 
-// moving reports whether the bot's connection is being replaced, when the old one closing is no loss.
 func (c *cashShop) moving() bool {
 	return c.state == cashMoving
 }
 
-// receive follows the trip on what the servers send.
 func (c *cashShop) receive(pkt any) {
 	a := c.a
 	switch p := pkt.(type) {
@@ -149,9 +135,6 @@ func (c *cashShop) receive(pkt any) {
 	}
 }
 
-// moved goes on once the connection is replaced: in the cash shop it buys, back in the channel the field starts anew
-// and the bot asks for the session's admin modes again, which the server keeps only per connection; their reply makes
-// it ready.
 func (c *cashShop) moved() {
 	a := c.a
 	a.listen()
@@ -166,7 +149,6 @@ func (c *cashShop) moved() {
 	a.session()
 }
 
-// next takes out what the locker already holds of the next buy, buys it otherwise, and leaves once nothing is left.
 func (c *cashShop) next() {
 	a := c.a
 	if len(c.buys) == 0 {
@@ -183,7 +165,6 @@ func (c *cashShop) next() {
 	_ = a.b.Send(&request.CashShopOperation{Action: request.CashShopActionBuy, Currency: cashNX, CommoditySN: c.buys[0].SN})
 }
 
-// takeOut moves the next buy from the locker into its tab.
 func (c *cashShop) takeOut() {
 	a := c.a
 	for _, item := range a.b.Locker {
@@ -195,7 +176,6 @@ func (c *cashShop) takeOut() {
 	}
 }
 
-// fail gives up a trip the server refused while the bot is still where it was: it plays on with what it has.
 func (c *cashShop) fail(why string) {
 	a := c.a
 	log.Printf("%s cash shop trip: %s", a.b.Name, why)

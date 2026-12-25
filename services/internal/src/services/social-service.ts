@@ -601,8 +601,6 @@ export class SocialService {
         return notesReply(NoteResult.NOTE_RESULT_OK);
     }
 
-    // Stores one note, in the same transaction as the checks that allow it (allowed returning false refuses it), and
-    // tells the receiver's channel once it is stored.
     async leaveNote(
         world: number,
         receiverId: number,

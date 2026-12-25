@@ -11,13 +11,8 @@ import (
 	"github.com/boyism80/fm/maple/wz"
 )
 
-// outfitWait is how long a made character stays on after its setup finished, for the server to answer the last of its
-// packets (the scrolls it read) before the bot leaves and the server saves it.
 const outfitWait = 2 * time.Second
 
-// Outfit makes the character of every load profile as a load bot makes it (prepare) and leaves it on the map of the
-// profile without playing. Each lives on the account its class and level name (bot_<class>x<level>_1, character
-// b<class>x<level>1), so a player logs in to the one the bot of that class and level hunts with.
 func Outfit(cfg *config.Bot, resources *wz.Resources, brain *Brain) error {
 	var errs []error
 	for _, p := range cfg.Load.Profiles {

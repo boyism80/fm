@@ -1,5 +1,5 @@
-// Draws the characters and icons with the pictures taken from the client, which only some computers have. Without them
-// the places of the pictures stay empty.
+// Draws the characters and icons with the pictures of fm-assets, which only some computers have. Without them the places
+// of the pictures stay empty.
 const Art = (() => {
     const DATA = "/art/data";
     const places = {};
@@ -56,13 +56,11 @@ const Art = (() => {
         canvas.classList.add("drawn");
     }
 
-    /** The first swing, stab or shot that leaves a trail is one its weapon is made for. */
     function attackOf(character) {
         const attacks = character.actions().filter((name) => /^(swing|stab|shoot)/.test(name));
         return attacks.find((name) => character.trail(name)) ?? attacks[0] ?? "alert";
     }
 
-    /** Plays a pose until the canvas leaves the page or another pose starts on it. */
     async function stage(canvas, look, pose) {
         if (opened === null) {
             return;

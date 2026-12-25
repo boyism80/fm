@@ -8,7 +8,6 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// characterClient is a game client; the client package depends on this one.
 type characterClient interface {
 	GetCharacter() *Character
 }

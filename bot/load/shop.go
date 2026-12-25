@@ -11,9 +11,6 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// shopExec walks to the shop NPC, opens the shop, and either sells the loot (sells) and the potions the brain has no
-// use for (Action.Surplus), or recharges every throwing star or bullet slot and buys what the brain asked for, then
-// closes the shop. Each transaction waits for the server's confirm, as the client does.
 type shopExec struct {
 	act       *Action
 	approach  npcApproach
@@ -71,8 +68,6 @@ func (e *shopExec) tick(a *BotActor) status {
 	return status{kind: running}
 }
 
-// plan lists the transactions once the shop is open: the loot to sell, the stars to recharge for a buy that names
-// no item, or the purchase in slot-sized lots.
 func (e *shopExec) plan(a *BotActor) {
 	if e.act.Kind == "sell" {
 		surplus := maps.Clone(e.act.Surplus)
@@ -128,7 +123,6 @@ func (e *shopExec) plan(a *BotActor) {
 	}
 }
 
-// keeps is whether the bot keeps drop d: meso, loot it sells, or a supply the shops sell that it would buy.
 func (a *BotActor) keeps(d bot.Drop) bool {
 	if d.ItemID == 0 {
 		return d.Meso > 0
@@ -141,7 +135,6 @@ func (a *BotActor) keeps(d bot.Drop) bool {
 	return tab == constant.InventoryTypeConsume && priced
 }
 
-// lootWorth is what a drop brings the bot: its meso, or what its item is worth to it (itemWorth).
 func (a *BotActor) lootWorth(d bot.Drop) int64 {
 	if d.ItemID == 0 {
 		return int64(d.Meso)
@@ -149,8 +142,6 @@ func (a *BotActor) lootWorth(d bot.Drop) int64 {
 	return a.itemWorth(d.ItemID)
 }
 
-// itemWorth is the price a shop pays for an item the bot sells as loot, or what it pays for a supply it drinks; 0 for
-// one it leaves.
 func (a *BotActor) itemWorth(itemID uint32) int64 {
 	tab := constant.InventoryType(itemID / 1000000)
 	if a.sells(tab, itemID) {
@@ -162,10 +153,6 @@ func (a *BotActor) itemWorth(itemID uint32) int64 {
 	return int64(a.brain.world.prices[itemID])
 }
 
-// sells reports whether the bot sells the item it carries in tab as loot: equipment it does not wear, etc items, and
-// use items it has no use for, neither a drink of HP or of MP (one that fills both, as an Elixir, counts for each:
-// bag.potions) nor a scroll that moves it nor what its weapon shoots nor food its pet eats. A quest item, one the shops do not take, one worth nothing,
-// and one a skill it has uses up, such as the Summoning Rock of Shadow Partner in the etc tab, stay.
 func (a *BotActor) sells(tab constant.InventoryType, itemID uint32) bool {
 	model := a.wz.Items[itemID]
 	if model == nil || model.GetPrice() <= 0 || model.GetTraits()&(constant.ItemTraitQuest|constant.ItemTraitNotSale) != 0 {

@@ -1,18 +1,13 @@
--- The errands of the town the bot is in. Town errands are a plan of orders, as fb's crew orders: a walk to each
--- shop and the trades there, each needing that walk; Go runs them (`orders`). A trade that fails or is skipped is not
--- planned again in the same visit. A plan that runs out is planned once more for what is still short, and the
--- visit's errands are over when that plan is empty.
-
 local bag = require("lib.bag")
 local memory = require("lib.memory")
 local travel = require("lib.travel")
 local hunt = require("node.hunt")
 
-local SELL_AT = 8 -- free use, etc or equipment slots below this sell the loot in town
+local SELL_AT = 8
 
 local upkeep = {
     name = "upkeep",
-    errand = nil, -- { town, tried, trades, sold, over } of the town the bot is in
+    errand = nil,
 }
 
 local order_seq = 0
@@ -21,10 +16,6 @@ local function trade_key(act)
     return act.kind .. ":" .. (act.npc or 0) .. ":" .. (act.item or 0)
 end
 
--- The cheapest set of stars, bullets or arrows among `items` (id -> price) that the bot would fire, or nil: one as
--- strong as the best it holds. The client fires from the first slot that holds enough, so a weaker set goes out in
--- place of a better one behind it: a Night Lord with 2000 Ilbis at hand threw the plain stars it bought beside them
--- (docs/bot-history.ko.md 2026-12-21). Arrows went by whichever the shop listed first.
 local function set_among(s, items)
     local best = nil
     for id, price in pairs(items) do
@@ -70,9 +61,6 @@ local function fits(s, needs, map, town)
     return per > 0 and math.max(free, 0) / per or math.huge
 end
 
--- What the bot should buy in a town before it goes out, as {item, count} by priority, what the town sells, whether its
--- meso, all but what it keeps for its ways (bag.kept), falls short of it, the potions it has no use for on that trip
--- (bag.surplus), and the projectiles it takes out (memory.shots).
 local function shopping(s, town)
     local wants = {}
     local budget, short = math.max(s.meso - bag.kept(s), 0), false
@@ -99,10 +87,6 @@ local function shopping(s, town)
     if bag.count(s, scroll) < 2 and sold[scroll] ~= nil then
         want(scroll, 2 - bag.count(s, scroll), sold[scroll].price)
     end
-    -- Food for the pet for a day of hunting (bag.FOOD): what its hunger takes in it, less what the food it carries
-    -- gives (bag.food); in the food of this town that gives a point for least. It comes before the potions, which take
-    -- what is left of the budget: a day of it costs little, and few towns sell it. A town that sells none keeps back
-    -- what the cheapest food costs in the towns that do (price), for the trip there (node.feed).
     if s.pet ~= nil then
         local lacks = s.pet.hunger * bag.FOOD - bag.food(s)
         local here, anywhere = nil, nil
@@ -124,9 +108,6 @@ local function shopping(s, town)
             budget = math.max(budget - math.ceil(lacks / anywhere.fill) * anywhere.price, 0)
         end
     end
-    -- Potions for as long a trip out as what the bot has lasts (bag.lasts) and the use tab holds (fits), bag.FULL at
-    -- most: HP and MP for the same seconds, on top of the drinks of each it keeps to get back to town (bag.RESERVE);
-    -- each in the potion the ground buys (travel.needs), of which only the potions the hunt drinks count (bag.stock).
     local g = hunt.ground
     local there, needs = travel.there(s, g), travel.needs(s, g, town)
     local seconds = math.min(bag.lasts(there, needs), bag.FULL, fits(s, needs, g.map, town))
@@ -180,9 +161,6 @@ local function shopping(s, town)
     return wants, sold, short, surplus, shots
 end
 
--- The plan of what the bot should do in town now: sell its loot and the potions it has no use for, once a visit, when
--- its bags fill or its meso does not pay for a whole stock, buy what is short, recharge stars and bullets. Each trade is
--- numbered, so the errand knows which trade an order of the plan ran.
 local function plan_errands(s, errand)
     local town, tried = errand.town, errand.tried
     local trades = {}
@@ -229,7 +207,6 @@ local function plan_errands(s, errand)
         end
     end
 
-    -- One walk to each shop, in the order its first trade comes, and the trades there after it.
     local plan, walks = {}, {}
     for _, t in ipairs(trades) do
         if walks[t.map] == nil then
@@ -256,8 +233,6 @@ upkeep.when = function(s)
     return town_of(s.map) ~= nil and (errand == nil or not errand.over)
 end
 
--- The plan of this visit's errands, planned as the bot comes in and again each time a plan runs out; nil once a plan
--- comes out empty.
 upkeep.act = function(s)
     local town = town_of(s.map)
     if upkeep.errand == nil or upkeep.errand.town ~= town then
@@ -271,8 +246,6 @@ upkeep.act = function(s)
     return plan
 end
 
--- A trade that failed, or was skipped as its walk failed, is not tried again this visit, and a sale that went through
--- is the visit's only one; leaving a town ends its errands.
 function upkeep.observe(s)
     local errand = upkeep.errand
     if errand == nil then

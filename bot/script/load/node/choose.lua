@@ -1,6 +1,3 @@
--- Deciding to hunt: the leader or a solo bot picks the ground; mates hunt where it leads. A chosen ground answers
--- nothing, and the tree goes on into the hunt.
-
 local grounds = require("lib.grounds")
 local hunt = require("node.hunt")
 

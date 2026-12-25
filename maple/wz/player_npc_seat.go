@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 )
 
-// movePlayerNpcSeats moves each map npc whose Npc.wz info has imitate, an empty seat a player npc of that template
-// takes, from NpcSpawns to PlayerNpcSeats, as the original never showed them.
 func movePlayerNpcSeats(maps map[uint32]*Map, npcPath string) {
 	imitates := map[uint32]bool{}
 	for _, m := range maps {

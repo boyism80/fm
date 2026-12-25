@@ -230,7 +230,6 @@ func (s *InternalSystem) AbortParcelSendAsync(ctx actor.Context, ch *Character, 
 	)
 }
 
-// FindParcelRecipientAsync finds the receiver by name; a sender account of 0, the system, may send to any account.
 func (s *InternalSystem) FindParcelRecipientAsync(ctx actor.Context, ch *Character, recipient string, senderAccountID uint32) *async.Promise[*internal.FindParcelRecipientReply] {
 	req := &internal.FindParcelRecipientRequest{
 		WorldId:         s.gw.GetWorldID(),

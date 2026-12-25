@@ -28,7 +28,6 @@ export const dataShards = (ctx: InternalContext, worldIds: number[]) =>
 export const globalShards = (ctx: InternalContext, worldIds: number[]) =>
     distinct(worldIds, (worldId) => [ctx.getPgGlobalPool(worldId)]);
 
-/** One page of a list spread over databases: each gives its first rows up to that page, and the page is cut from them in order. */
 export async function pageOf<Row>(
     shards: Shard[],
     page: number,

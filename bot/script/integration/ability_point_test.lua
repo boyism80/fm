@@ -22,7 +22,6 @@ local function assign(bot, entries)
     end, 3000)
 end
 
--- Two entries for the same stat count together against the stat cap before any AP is spent.
 local function split_entries(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 0 -", "봇초기화 완료") == false then
@@ -48,7 +47,6 @@ local function split_entries(ctx)
             tostring(p.stats[AVAILABLE_AP]), MAX_STAT))
 end
 
--- An AP put into HP or MP raises it by the class's own range, not the beginner or GM one.
 local function class_hp_mp(ctx)
     local bot = ctx:bot(0)
     local cases = {

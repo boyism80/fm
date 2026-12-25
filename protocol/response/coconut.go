@@ -2,7 +2,6 @@ package response
 
 import "github.com/boyism80/fm/stream"
 
-// CoconutHit changes a coconut's state after Delay ms; a negative ID changes every coconut.
 type CoconutHit struct {
 	ID    int16
 	Delay int16
@@ -26,7 +25,6 @@ func (p *CoconutHit) Deserialize(reader *stream.StreamReader) {
 	p.State = reader.ReadU8()
 }
 
-// CoconutScore shows the coconuts each team has knocked down.
 type CoconutScore struct {
 	Maple int16
 	Story int16

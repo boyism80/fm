@@ -67,7 +67,6 @@ func (p *petRecord) BuildRPC() *internal.Pet {
 	}
 }
 
-// ItemRecord is one inventory item held by the cash shop character.
 type ItemRecord struct {
 	uniqueID      *uint64
 	ownerID       uint32
@@ -177,7 +176,6 @@ func (it ItemRecord) BuildRPC() *internal.Inventory {
 	return pb
 }
 
-// LockerItem is one cash locker entry.
 type LockerItem struct {
 	commoditySN uint32
 	buyerName   string

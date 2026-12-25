@@ -252,7 +252,6 @@ func (ch *Character) GetSkinColor() uint8 { return ch.look.skinColor }
 func (ch *Character) GetFace() uint32     { return ch.look.face }
 func (ch *Character) GetHair() uint32     { return ch.look.hair }
 
-// updateLook shows the character's new look to its map and its messenger room.
 func (ch *Character) updateLook() {
 	ch.listener.OnUpdateCharacterLook(ch)
 	ch.messenger.shareLook()
@@ -348,7 +347,6 @@ func (ch *Character) die() {
 	ch.deathPenalty()
 }
 
-// deathPenalty takes a safety charm, or without one a share of the level's EXP, as the original server did.
 func (ch *Character) deathPenalty() {
 	m := ch.GetMap()
 	if m == nil || m.wz == nil || m.wz.KeepsExpOnDeath || ch.class.Advancement() == 0 || ch.gameWorld == nil {
@@ -565,12 +563,10 @@ func (ch *Character) AddBaseMp(amount uint32, notify bool) {
 }
 
 const (
-	clockTimer = "clock"
-	// The map's own limit keeps a timer apart from script clocks, so a script clock cannot cancel the return.
+	clockTimer        = "clock"
 	mapTimeLimitTimer = "map_time_limit"
 )
 
-// limitStay shows the map's time limit and sends the character to its forced return map when the time is up.
 func (ch *Character) limitStay(m *Map) {
 	ch.listener.OnClock(ch, int32(m.wz.TimeLimit/time.Second))
 	ch.AddTimer(mapTimeLimitTimer, m.wz.TimeLimit, false, func() {

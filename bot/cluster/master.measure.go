@@ -27,12 +27,9 @@ const (
 	MeasureStopping  = "stopping"
 	MeasureDone      = "done"
 	MeasureFailed    = "failed"
-
-	// logTail is how many of the last lines a process logged are told when it fails.
-	logTail = 20
+	logTail          = 20
 )
 
-// Measurement is a run of the measure mode started from the dashboard.
 type Measurement struct {
 	ID         string    `json:"id"`
 	State      string    `json:"state"`
@@ -48,8 +45,6 @@ func (r *Measurement) live() bool {
 	return r != nil && r.State != MeasureDone && r.State != MeasureFailed
 }
 
-// measuring is the measurement of a master. The process that picks the runs and keeps what came of them runs on this machine
-// from the code the measurement started with, and the workers play the runs with the same code.
 type measuring struct {
 	dir     string
 	current *Measurement
@@ -64,7 +59,6 @@ func newMeasuring(dir string) measuring {
 	return s
 }
 
-// running is the measurement the workers are to play, empty for none.
 func (s *measuring) running() string {
 	if s.current != nil && s.current.State == MeasureRunning {
 		return s.current.ID
@@ -76,7 +70,6 @@ func (s *measuring) path(name ...string) string {
 	return filepath.Join(append([]string{s.dir}, name...)...)
 }
 
-// last is the measurement that ended last, nil where none did.
 func (s *measuring) last() *Measurement {
 	var last *Measurement
 	files, _ := filepath.Glob(s.path("runs", "*", "measure.json"))
@@ -104,7 +97,6 @@ func (m *Master) measurable(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"version": c.manifest.Version, "characters": c.manifest.Characters, "table": m.measure.standings()})
 }
 
-// standings is how each character stood as the last measurement of it ended.
 func (s *measuring) standings() []json.RawMessage {
 	standings := []json.RawMessage{}
 	if data, err := os.ReadFile(s.path("table.json")); err == nil {
@@ -115,7 +107,6 @@ func (s *measuring) standings() []json.RawMessage {
 	return standings
 }
 
-// keep puts the characters of a measurement's report in place of how they stood before.
 func (s *measuring) keep(report []byte) error {
 	var ended struct {
 		Characters []json.RawMessage `json:"characters"`
@@ -143,7 +134,6 @@ func (s *measuring) keep(report []byte) error {
 }
 
 type measureRequest struct {
-	// Characters are the ones to measure as class:level.
 	Characters []string `json:"characters"`
 	Version    string   `json:"version"`
 	Minutes    int      `json:"minutes"`
@@ -224,7 +214,6 @@ func (m *Master) stopMeasure(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusAccepted, map[string]string{"state": MeasureStopping})
 }
 
-// runMeasure runs the measurement until it ends or ctx does.
 func (m *Master) runMeasure(ctx context.Context, run *Measurement, c *code, characters []string) error {
 	if err := os.MkdirAll(m.measure.path("runs", run.ID), 0o755); err != nil {
 		return err
@@ -255,7 +244,6 @@ func (m *Master) runMeasure(ctx context.Context, run *Measurement, c *code, char
 		return err
 	}
 
-	// It writes the address it serves, and as it ends the report.
 	out := bufio.NewReader(stdout)
 	if addr, err := out.ReadString('\n'); err == nil {
 		m.mu.Lock()
@@ -294,7 +282,6 @@ func (m *Master) endMeasure(run *Measurement, err error) {
 	m.broadcast()
 }
 
-// measureTable is how the characters of the measurement under way stand.
 func (m *Master) measureTable(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	proxy := m.measure.proxy
@@ -307,7 +294,6 @@ func (m *Master) measureTable(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
-// play connects a process that plays runs to the one that picks them.
 func (m *Master) play(w http.ResponseWriter, r *http.Request) {
 	if !m.admits(r, r.Header.Get(TokenHeader)) {
 		w.WriteHeader(http.StatusForbidden)
@@ -324,7 +310,6 @@ func (m *Master) play(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
-// tail keeps the last lines written to it, or once the process crashes the first of its crash, whose trace runs long.
 type tail struct {
 	mu      sync.Mutex
 	lines   []string

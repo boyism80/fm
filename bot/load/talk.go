@@ -10,41 +10,29 @@ import (
 	"github.com/boyism80/fm/protocol/response"
 )
 
-// A talk that has not moved the bot or given it the item this long after the click did not work.
 const talkTimeout = 10 * time.Second
 
-// The bot waits this long after the item comes, or after the NPC's last words, for what the talk does next: a warp
-// or the item right after the words still counts.
 const talkTail = time.Second
 
-// talkExec talks to an NPC as a player does to a taxi driver, a ticket seller, or a boarding clerk: walks to it,
-// clicks, goes on through its words, picks the destination it offers (the town map, or on a menu the option the brain
-// counted), says yes, and is done when the bot lands in another map or gets the item it went for. A talk whose
-// last words came without either was declined, as a clerk declines before the ship is ready.
 type talkExec struct {
-	act *Action
-	// pick is the menu entry (from 1) of what a shop that sells by words sells, most the number one talk lets through,
-	// and amount the number this talk answers with.
+	act      *Action
 	pick     int
 	most     int
 	amount   int
 	approach npcApproach
 	from     uint32
 	had      int
-	// bought is what the talks of a sale bought so far.
-	bought  int
-	got     time.Time
-	clicked time.Time
-	closed  time.Time
-	refused string
+	bought   int
+	got      time.Time
+	clicked  time.Time
+	closed   time.Time
+	refused  string
 }
 
 func newTalkExec(a *BotActor, act *Action) *talkExec {
 	return &talkExec{act: act, from: a.b.Map, had: a.itemCount(act.Item)}
 }
 
-// newSaleExec buys the brain's count of its item from a shop that sells by words: the item's entry on the menu, the
-// count for the number asked, and yes to the price.
 func newSaleExec(a *BotActor, act *Action, sh shop) *talkExec {
 	e := newTalkExec(a, act)
 	e.pick, e.most = sh.menu[act.Item], sh.most
@@ -52,7 +40,6 @@ func newSaleExec(a *BotActor, act *Action, sh shop) *talkExec {
 	return e
 }
 
-// again starts the next talk of a sale while the brain's count is not yet bought: one talk sells at most most.
 func (e *talkExec) again(a *BotActor) bool {
 	left := e.act.Count - e.bought
 	if e.pick == 0 || left <= 0 {
@@ -63,7 +50,6 @@ func (e *talkExec) again(a *BotActor) bool {
 	return true
 }
 
-// daySales is how many of each item the bot bought on day, the calendar day the server bounds a day's sale by.
 type daySales struct {
 	day  string
 	sold map[uint32]int
@@ -122,8 +108,6 @@ func (e *talkExec) tick(a *BotActor) status {
 	return status{kind: running}
 }
 
-// receive answers the NPC and closes its last words, or any words once the item came. A list without the
-// destination is closed, and the brain hears NO_ROUTE.
 func (e *talkExec) receive(a *BotActor, pkt any) {
 	if e.clicked.IsZero() || e.refused != "" {
 		return
@@ -150,8 +134,6 @@ func (e *talkExec) receive(a *BotActor, pkt any) {
 	}
 }
 
-// option is the list entry naming the destination map; a list naming none is a menu, and the bot takes the entry the
-// brain counted (from 1), or the entry of the item a shop sells by words.
 func (e *talkExec) option(options []string) (int, bool) {
 	dest := fmt.Sprintf("#m%d#", e.act.Map)
 	for i, text := range options {

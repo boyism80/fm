@@ -6,15 +6,11 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// MobHpDisplay is who sees a mob's HP while it is hit, decided once at load as the original did.
 type MobHpDisplay uint8
 
 const (
-	// MobHpDisplayNone shows no one: a boss without an HP tag, unless it is a party play mob, or a mob only mobs hurt.
 	MobHpDisplayNone MobHpDisplay = iota
-	// MobHpDisplayBossBar shows the boss HP bar near a boss with an HP tag.
 	MobHpDisplayBossBar
-	// MobHpDisplayAttacker shows the attacker the mob's small HP bar.
 	MobHpDisplayAttacker
 )
 
@@ -78,8 +74,6 @@ type Mob struct {
 	OriginX int32
 }
 
-// BodyAt is the box the client hits the mob by, standing at pos: the lt/rb of its frame, drawn facing left and
-// mirrored when it faces right (sub_5A9940 0x5A9D45, Mob_GetBodyRect 0x5A885F).
 func (m *Mob) BodyAt(pos types.Point[int16], left bool) types.Rect[int32] {
 	x, y := int32(pos.X), int32(pos.Y)
 	if left {

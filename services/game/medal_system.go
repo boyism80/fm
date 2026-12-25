@@ -29,7 +29,6 @@ type MedalRanking struct {
 	Entries []MedalRankingEntry
 }
 
-// MedalSystem keeps a copy of the boards for display; a medal is given or taken back only on internal's answer.
 type MedalSystem struct {
 	gw          GameWorld
 	client      internal.InternalClient

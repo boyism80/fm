@@ -118,7 +118,6 @@ local function ours(result, names)
     return out
 end
 
--- The owl is a one-per-character item, so the finder gets a new one after each search that uses it.
 local function give_owl(ctx, bot)
     if pq.command(bot, "/아이템생성 " .. OWL, "아이템 생성:") == false then
         return ctx:fail(bot:name() .. " 부엉이 생성 실패")

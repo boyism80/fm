@@ -252,7 +252,6 @@ local function persistence(ctx)
     return check(ctx, #vip == 10 and contains(vip, ORBIS), "채널 이동 후 VIP 목록이 다름")
 end
 
--- A slot above 255 reads as the same slot truncated to a byte, but it cannot be removed: the use must be refused.
 local function forged_slot(ctx)
     local bot = ctx:bot(1)
     if setup(ctx, bot, STONE .. ":3," .. RETURN_SCROLL .. ":3") == false then

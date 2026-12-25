@@ -23,11 +23,8 @@ const (
 	knockbackAirPush = 900.0
 )
 
-// The client regenerates HP and MP each on its own every 10 s while standing (sub_8371C9).
 const regenInterval = 10 * time.Second
 
-// body keeps what the client does for the character without the player: letting it fall where it is put in a map or
-// knocked by a hit, reporting touches by mobs and regenerating while it stands.
 type body struct {
 	a          *BotActor
 	fall       *moveExec
@@ -54,8 +51,6 @@ func newBody(a *BotActor) *body {
 	return &body{a: a}
 }
 
-// placed starts the fall from where the server put the character, entering a map or moved to a portal of its map:
-// the client drops it to the floor under it and sends the fall as it sends a walk (MovePath_ShouldFlush 0x5C7864).
 func (bd *body) placed() {
 	bd.invincible = time.Time{}
 	bd.blows, bd.braced = nil, nil
@@ -63,7 +58,6 @@ func (bd *body) placed() {
 	bd.fall = &moveExec{route: func(time.Time) ([]bot.Outbound, types.Point[int16], bool) { return a.b.Land(a.wz) }, mapID: a.b.Map}
 }
 
-// footing is what holds the character now. One whose climb has played out holds the rope still.
 func (bd *body) footing() bot.Footing {
 	b := bd.a.b
 	switch {
@@ -77,8 +71,6 @@ func (bd *body) footing() bot.Footing {
 	return bot.OnRope
 }
 
-// push is the push of a hit away from the mob to the left or right, on a character held as on tells. The touch of a
-// mob does not push one that climbs up a rope (UserLocal_Update 0x7A323E).
 func (bd *body) push(left bool, attack *wz.MobAttack, on bot.Footing) (float64, float64) {
 	if attack == nil && on == bot.ClimbingUp {
 		return 0, 0
@@ -96,11 +88,6 @@ func (bd *body) push(left bool, attack *wz.MobAttack, on bot.Footing) (float64, 
 	return vx, vy
 }
 
-// knocked starts the flight of a hit that landed, away from the mob to the left or right. The player may attack in
-// that flight; an order that aims attacks makes them.
-//
-// Power Stance holds the character where it stands: the client rolls rand%100 against the buff's prop, up to 100, and
-// a roll under it leaves no push (UserLocal_SetDamaged 0x7AE7A1).
 func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	a := bd.a
 	if stance, ok := a.b.Buff(constant.BuffFlagStance); ok && a.rng.IntN(100) < min(int(stance), 100) {
@@ -110,8 +97,6 @@ func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	if vx == 0 && vy == 0 {
 		return
 	}
-	// The push changes the speed the character goes at where the hit finds it, in the move it plays (Bot.Play):
-	// the client sends what it played before the flight of the hit.
 	if a.b.Playing() {
 		_ = a.b.Cut(a.now)
 	}
@@ -129,20 +114,15 @@ func (bd *body) knocked(left bool, attack *wz.MobAttack) {
 	bd.fall = newKnock(a, vx, vy, choose)
 }
 
-// slid has the character play the slide of an attack it made standing: the client moves it on its own meanwhile.
 func (bd *body) slid() {
 	bd.fall = newSlide(bd.a)
 }
 
-// holds reports whether a mob's touch, pushing the character standing at at to the left or right, leaves it on that
-// floor.
 func (bd *body) holds(at types.Point[int16], left bool) bool {
 	vx, vy := bd.push(left, nil, bot.OnFloor)
 	return bd.a.b.KeepsAt(bd.a.wz, at, vx, vy)
 }
 
-// falling reports whether the character still falls to the floor it was put above or knocked off; meanwhile it does
-// only what the client does in the air (Action.anytime).
 func (bd *body) falling() bool {
 	return bd.fall != nil
 }
@@ -179,14 +159,10 @@ func (bd *body) receive(pkt any) {
 		if _, ok := p.Stats[constant.StatHP]; !ok {
 			return
 		}
-		// The brain answers a hit once the server took it off: what the bot reported may not have landed, and the HP
-		// it sees until then is the HP before.
 		if bd.a.b.HP < bd.hp {
 			bd.a.event("hit")
 		}
 		bd.hp = bd.a.b.HP
-		// A dead character lies where it fell: the flight of the hit that killed it, and the attacks still on their
-		// way, end with it.
 		if bd.a.b.HP == 0 && !bd.dead {
 			bd.dead = true
 			bd.fall, bd.blows, bd.braced = nil, nil, nil
@@ -211,11 +187,6 @@ func (bd *body) tick() {
 	bd.regenerate()
 }
 
-// fly plays the move the character makes by itself: the flight of a hit, or the slide of a Rush that hit. It starts
-// where and when its cause finds the character, a hit (VecCtrl_TakeImpact 0x7F6F26) or the strike
-// (UserLocal_TickSkillSlide 0x7A5D1B), so it plays after what the tick does to the character. Played a tick later, a
-// Rush's slide lost its first three ticks, the fast ones, and carried the bot 54 to 62 px where the user's went 126
-// (docs/bot-history.ko.md 2026-12-14).
 func (bd *body) fly() {
 	if bd.dead || bd.a.b.HP == 0 {
 		return
@@ -225,7 +196,6 @@ func (bd *body) fly() {
 	}
 }
 
-// touch reports the first mob the character overlaps once its invincibility is over, with the client's damage.
 func (bd *body) touch() {
 	a := bd.a
 	if a.now.Before(bd.invincible) {
@@ -265,8 +235,6 @@ func (bd *body) collide(oid uint32, me types.Point[int16], damage int) {
 	if me.X < mob.Position.X {
 		dir = 1
 	}
-	// Power Guard turns its share of a touch back on the mob, and the server takes that much less HP
-	// (UserLocal_SetDamaged 0x7AE52D, the game's reflect_via_power_guard).
 	var reflect uint8
 	if damage > 0 {
 		guard, _ := a.b.Buff(constant.BuffFlagPowerguard)
@@ -284,8 +252,6 @@ func (bd *body) collide(oid uint32, me types.Point[int16], damage int) {
 	a.metrics.add(&a.metrics.Hits, 1)
 }
 
-// land reports the mob attacks whose moment came while the character stands in their range and is not
-// invincible from the last hit; the others missed it.
 func (bd *body) land() {
 	a := bd.a
 	me, ok := a.b.Position(a.wz)
@@ -338,11 +304,8 @@ func (bd *body) strike(bl blow, pos, me types.Point[int16]) {
 	a.metrics.add(&a.metrics.AttackHits, 1)
 }
 
-// dodgeLead is how far ahead a player sees a hit coming and moves for it.
 const dodgeLead = 300 * time.Millisecond
 
-// threat is a hit that may find the character within dodgeLead: a mob attack that lands then, or the touch of a mob
-// walking at it, which the player sees coming as the mob closes in.
 type threat struct {
 	oid    uint32
 	attack *wz.MobAttack
@@ -371,8 +334,6 @@ func (bd *body) finds(th threat, at types.Point[int16], on bot.Footing, after in
 	return vx, vy, true
 }
 
-// threats are the hits the character, from from on at me or up to span away, sees coming: the mob attacks that land
-// within the time and the mobs that touch on walking at it by then, each with the damage it would do.
 func (bd *body) threats(me types.Point[int16], from time.Time, within time.Duration, span float64) []threat {
 	a := bd.a
 	var list []threat
@@ -405,11 +366,6 @@ func (bd *body) threats(me types.Point[int16], from time.Time, within time.Durat
 	return list
 }
 
-// endures reports whether the character keeps its floor standing at me for the time lock from now, as it does while
-// it swings: pushed by no hit that can land meanwhile off its floor. A hit makes it invincible again
-// (invincibleAfterHit), so only the first that lands after the invincibility counts. A character that swings while
-// invincible stands there when the invincibility ends and swings on, so it keeps its floor for a swing after that
-// too: one that would not gets away while it cannot be hit.
 func (bd *body) endures(me types.Point[int16], lock time.Duration) bool {
 	a := bd.a
 	from := a.now
@@ -496,15 +452,8 @@ func (bd *body) clears(packets []bot.Outbound) bool {
 	return true
 }
 
-// brace meets the hits the character sees coming on the floor or rope it is on as a player does, when one would
-// knock it off its floor or rope: of jumping toward the first mob or away at each moment up to dodgeLead, holding up
-// or the way it jumps, it takes the jump that leaves the character best off (bot.Dodge.Beats), when that beats
-// standing. A floor is its whole chain of footholds, so a push down a slope that stays on it is no fall. A jump toward the mob turns the push back to where it jumped from, onto the floor or to the
-// rope, which up held catches again; a jump over a walking mob clears its touch. The first hit the jump meets goes
-// out when it comes. Where no jump does better the character goes on and takes what comes.
 func (bd *body) brace() {
 	a := bd.a
-	// The invincibility of the last hit holds the next off, but a player sees it coming as it ends.
 	if bd.fall != nil || a.b.Foothold == 0 || a.now.Add(dodgeLead).Before(bd.invincible) {
 		return
 	}
@@ -512,7 +461,6 @@ func (bd *body) brace() {
 	if !ok {
 		return
 	}
-	// The move goes out after those sent before it and plays from when they end.
 	from := a.now
 	if a.played.After(from) {
 		from = a.played
@@ -526,7 +474,6 @@ func (bd *body) brace() {
 	plan := func(wait, dir, x, y int) (bot.Dodge, int, bool) {
 		by := -1
 		d, ok := a.b.Dodge(a.wz, wait, horizon, dir, x, y, func(at types.Point[int16], on bot.Footing, after int) (float64, float64, bool) {
-			// One that jumps nowhere goes on as it does now.
 			if dir == 0 {
 				on = now
 			}
@@ -579,20 +526,17 @@ func (bd *body) brace() {
 		bd.braced = append(bd.braced, braced{threat: th, at: best.At, when: from.Add(time.Duration(best.After) * time.Millisecond)})
 	}
 	a.metrics.add(&a.metrics.Dodges, 1)
-	// A dodge that takes the character up to another floor or rope leaves it no lower.
 	if !best.Kept && best.End.Y > me.Y {
 		a.metrics.add(&a.metrics.KnockFalls, 1)
 	}
 }
 
-// braced is a hit the character already moves for, found at at; it goes out when it comes.
 type braced struct {
 	threat threat
 	at     types.Point[int16]
 	when   time.Time
 }
 
-// report sends the hits the character moved for that came.
 func (bd *body) report() {
 	left := bd.braced[:0]
 	for _, br := range bd.braced {
@@ -600,7 +544,6 @@ func (bd *body) report() {
 			left = append(left, br)
 			continue
 		}
-		// A hit that lands in the invincibility of the one before it misses, as in land.
 		if bd.a.now.Before(bd.invincible) {
 			continue
 		}
@@ -633,7 +576,6 @@ func (bd *body) regenerate() {
 	}
 }
 
-// standing reports whether the character is still on its feet with nothing playing, as the client regenerates.
 func (a *BotActor) standing() bool {
 	if a.body.falling() {
 		return false

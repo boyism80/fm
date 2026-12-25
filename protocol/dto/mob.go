@@ -46,8 +46,6 @@ func (m *Mob) Serialize(writer *stream.StreamWriter) error {
 	return nil
 }
 
-// Deserialize reads what Serialize writes: the mask, each status in the order of its bit, then a reflection for each
-// reflect status.
 func (m *Mob) Deserialize(reader *stream.StreamReader) {
 	m.StatusMask = reader.Read32()
 	m.Statuses = nil

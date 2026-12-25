@@ -20,7 +20,6 @@ const (
 	askTimeout         = 3 * time.Second
 )
 
-// DispatchSystem knows which map actor owns each character on this channel and carries messages to it.
 type DispatchSystem struct {
 	gw           GameWorld
 	mu           sync.RWMutex

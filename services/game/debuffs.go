@@ -49,7 +49,6 @@ func (d *Debuffs) Add(holder *Debuff) {
 	}
 }
 
-// Give leaves a disease already there as it is, and Holy Shield keeps off every disease but seduce and stun.
 func (d *Debuffs) Give(flag constant.DebuffFlag, duration time.Duration, x int16, skillID uint16, skillLevel uint16) {
 	if d.Has(flag) {
 		return
@@ -115,7 +114,6 @@ func (d *Debuffs) DiseaseMask() [4]uint32 {
 	return mask
 }
 
-// SpawnReasons gives each disease's reason (mob skill id with its level above) and the poison damage.
 func (d *Debuffs) SpawnReasons() (map[constant.DebuffFlag]uint32, int16) {
 	reasons := make(map[constant.DebuffFlag]uint32, len(d.entries))
 	var poison int16
@@ -128,7 +126,6 @@ func (d *Debuffs) SpawnReasons() (map[constant.DebuffFlag]uint32, int16) {
 	return reasons, poison
 }
 
-// Returns false when the mob skill is not a disease, so the caller can fall back to a dispel.
 func (d *Debuffs) GiveMobSkill(skillID uint32, skillLevel uint8) bool {
 	mobSkill := d.owner.gameWorld.GetResources().GetMobSkill(skillID, skillLevel)
 	if mobSkill == nil {

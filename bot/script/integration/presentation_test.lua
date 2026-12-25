@@ -106,8 +106,6 @@ local function close_chalkboard(ctx)
     return true
 end
 
--- The item effect and the chalkboard follow a channel change. Setting the same one again is not shown again,
--- so silence after the move means the new channel already has it.
 local function presentation_after_transfer(ctx)
     local actor = ctx:bot(0)
     local observer = ctx:bot(1)
@@ -149,8 +147,6 @@ local function presentation_after_transfer(ctx)
     return true
 end
 
--- The session keeps the chalkboard and item effect while its character is in the cash shop, so both are still on after
--- coming back, as after a channel move.
 local function presentation_after_cash_shop(ctx)
     local actor = ctx:bot(0)
     local observer = ctx:bot(1)

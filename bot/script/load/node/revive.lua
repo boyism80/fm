@@ -1,5 +1,3 @@
--- A dead bot revives.
-
 local revive = { name = "revive" }
 
 revive.when = function(s)

@@ -11,33 +11,22 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// barter is what a script asks for the items it hands over in one exchange: meso, and items by count, for count of
-// the item.
 type barter struct {
 	meso  int
 	items map[uint32]int
 	count int
 }
 
-// A script runs through so many of its paths at most, each for so long and through so many questions: a menu it
-// shows again until the player leaves it would run forever.
 const (
 	barterPaths     = 256
 	barterRun       = 50 * time.Millisecond
 	barterQuestions = 40
 )
 
-// errBarterTooLong ends a path that asked more questions than barterQuestions.
 var errBarterTooLong = errors.New("too many questions")
 
-// listChoice is a list menu's #L entry in its text, when the script gives the entries in no table.
 var listChoice = regexp.MustCompile(`#L(\d+)#`)
 
-// readBarters runs the script in file as a player would meet it, every hook it returns along every answer to its
-// questions, and returns each exchange it asks for by the item it hands over. The player it runs for has everything
-// a script checks it for: any level, class and quest, and all the meso and items it asks. An exchange made after the
-// script drew a random number hands over what chance picks, which the player cannot buy, and does not count; nor does
-// one whose cost names an item by its name.
 func readBarters(file string) map[uint32][]barter {
 	root := filepath.Dir(filepath.Dir(filepath.Dir(file)))
 	found := make(map[uint32][]barter)
@@ -55,8 +44,6 @@ func readBarters(file string) map[uint32][]barter {
 	}
 	anyMeta.RawSetString("__len", L.NewFunction(func(L *lua.LState) int { L.Push(lua.LNumber(0)); return 1 }))
 	L.SetMetatable(anything, anyMeta)
-	// Every field of `anything` is `anything`, and so is what calling it gives, so its methods are too; so are the
-	// globals the game server registers (Class, InventoryType, ExchangeResult), whose values all equal each other.
 	globals := L.NewTable()
 	globals.RawSetString("__index", L.NewFunction(func(L *lua.LState) int { L.Push(anything); return 1 }))
 	L.SetMetatable(L.Get(lua.GlobalsIndex), globals)
@@ -78,8 +65,6 @@ func readBarters(file string) map[uint32][]barter {
 		return 1
 	}))
 
-	// The answers of the path being run, the count of choices each question it asked had, and whether chance has
-	// spoken on it yet.
 	var path, choices []int
 	random := false
 	answer := func(n int) int {
@@ -237,8 +222,6 @@ func readBarters(file string) map[uint32][]barter {
 	return found
 }
 
-// barterSide reads a side of an exchange the way the game server does: meso, and items keyed by their id; false for
-// one that names an item by its name or is no table.
 func barterSide(v lua.LValue) (barter, bool) {
 	side := barter{items: make(map[uint32]int)}
 	if v == lua.LNil {

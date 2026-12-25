@@ -50,7 +50,6 @@ local function open_field_list(ctx, bot)
     return dlg
 end
 
--- The stages are announced to everyone in the match; the hook starts before the room opens.
 local announced = {}
 local ANNOUNCEMENTS = { "카니발 파티 대기가 시작", "10초 후 대결이 시작", "몬스터 카니발이 시작" }
 

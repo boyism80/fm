@@ -75,7 +75,6 @@ function whole(body: Body, name: string, label: string, min: number, max: number
     return value;
 }
 
-/** What an operator changes. Everything goes through the internal service, as the same things do from the game. */
 export class Actions {
     constructor(
         private readonly internal: Internal,
@@ -213,7 +212,6 @@ export class Actions {
         return {};
     }
 
-    /** Gives the npc the look its character has now. */
     async npcLook(_operator: AccountModel, body: Body) {
         const worldId = this.worlds.require(Number(body.worldId));
         const npcId = whole(body, "npcId", "NPC", 1, MAX_INT);
@@ -251,7 +249,6 @@ export class Actions {
         return {};
     }
 
-    /** Checks what is given once, and says how it is sent to each. A send answers with why it failed, or null. */
     private async sending(operator: AccountModel, body: Body): Promise<Send> {
         if (body.kind === "cash") {
             const amount = whole(body, "amount", "금액", 1, MAX_INT);
@@ -351,7 +348,6 @@ export class Actions {
         return result === ParcelResult.PARCEL_RESULT_OK ? null : (PARCEL_SAYS[result] ?? "택배를 보내지 못했습니다.");
     }
 
-    /** A new item, as maple/item makes one. */
     private newItem(info: ItemInfo, target: Person, count: number, days: number, inLocker = false): Inventory {
         return {
             uniqueId: inLocker || info.isCash || info.isPet ? this.uniqueIds.next(target.worldId) : undefined,
@@ -382,7 +378,6 @@ export class Actions {
         };
     }
 
-    /** Does the same in every chosen world. One that fails does not stop the others. */
     private async inWorlds<Reply extends object>(body: Body, act: (worldId: number) => Promise<Reply | null>) {
         const worldIds = Array.isArray(body.worldIds) ? [...new Set(body.worldIds.map(Number))] : [];
         if (worldIds.length === 0) {

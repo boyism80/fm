@@ -17,7 +17,6 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// SelfBuffPacket is the packet the character itself gets for a buff; OnBuffAdded and the hunt tape share it.
 func SelfBuffPacket(buffID int32, remaining time.Duration, values map[constant.BuffFlag]int32) types.Packet {
 	buffs := make([]dto.BuffEntry, 0, len(values))
 	for flag, value := range values {
@@ -29,7 +28,6 @@ func SelfBuffPacket(buffID int32, remaining time.Duration, values map[constant.B
 	return &response.UpdateSelfBuff{BuffID: buffID, Duration: remaining, Buffs: buffs}
 }
 
-// RemoteBuffPacket is the packet other characters see for a buff; spawn sync and OnBuffAdded share it.
 func RemoteBuffPacket(characterID uint32, buffID int32, remaining time.Duration, values map[constant.BuffFlag]int32) types.Packet {
 	if mountID, ok := values[constant.BuffFlagMonsterRiding]; ok {
 		return &response.UpdateRidding{
@@ -284,8 +282,6 @@ func (bc *Buffs) add(entity Buff) (removed []Buff) {
 	return removed
 }
 
-// remove takes the buffs out and returns the flags no buff holds any more; a stacking flag passes to another buff
-// that holds it.
 func (bc *Buffs) remove(targets map[Buff]struct{}) (removed []Buff, removedFlags []constant.BuffFlag) {
 	removedFlagSet := make(map[constant.BuffFlag]struct{})
 	for entity := range targets {
@@ -430,7 +426,6 @@ func (bc *Buffs) Dispel() {
 	bc.drop(maps.Clone(bc.entities))
 }
 
-// RemoveBuff takes out the buffs that hold the flags.
 func (bc *Buffs) RemoveBuff(flags []constant.BuffFlag) {
 	targets := make(map[Buff]struct{})
 	for _, flag := range flags {
@@ -451,7 +446,6 @@ func (bc *Buffs) CancelBySource(buffID int32) {
 	bc.drop(targets)
 }
 
-// drop takes the buffs out, runs their unbuff scripts, and tells the client the flags no buff holds any more.
 func (bc *Buffs) drop(targets map[Buff]struct{}) {
 	if len(targets) == 0 {
 		return
@@ -464,7 +458,6 @@ func (bc *Buffs) drop(targets map[Buff]struct{}) {
 	bc.updateMaxHpMp(removedFlags)
 }
 
-// hasItemBuff reports whether the buff of the item with this id is on; the id is a WZ string.
 func (bc *Buffs) hasItemBuff(itemID string) bool {
 	id, err := strconv.Atoi(itemID)
 	if err != nil {

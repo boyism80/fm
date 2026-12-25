@@ -5,7 +5,8 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
-// DamageCharacter shows the others on the map a character taking a hit.
+// DamageCharacter shows the others on the map a character taking a hit. A hit of no mob, of type -2 and below, names no
+// mob and no side (UserRemote_OnDamaged).
 type DamageCharacter struct {
 	CharacterID uint32
 	Type        constant.IncomingHitType

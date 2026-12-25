@@ -176,7 +176,6 @@ const POSES = [
     ["sit", "앉기"],
 ];
 
-/** What is asked before something is changed: the words of the dialog, and what a yes does. */
 const ASKS = {
     mute: ({ id, name }) => ({
         title: `${name}의 채팅을 금지할까요?`,

@@ -37,7 +37,6 @@ local function spawn(ctx, bot, mob_id)
     return p.mob
 end
 
--- The controller asks for a skill until the server gives skill_id, then casts it as the client does.
 local function cast(ctx, controller, oid, skill_id, response, filter)
     local level = nil
     for _ = 1, 5 do
@@ -66,7 +65,6 @@ local function cast(ctx, controller, oid, skill_id, response, filter)
     return p
 end
 
--- The poison mist is laid as WZ describes it, facing left, whichever way the mob faces, as in the original.
 local function poison_mist(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot) == false then
@@ -97,7 +95,6 @@ local function poison_mist(ctx)
     return true
 end
 
--- An area buff reaches the other mobs in the area besides the caster.
 local function area_buff(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot) == false then

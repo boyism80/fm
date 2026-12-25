@@ -10,8 +10,7 @@ type Attack struct {
 	dto.AttackInfo
 	CharacterId uint32
 	SkillLevel  uint8
-	// Mastery is the level of the weapon's afterimage the others draw the swing with (UserRemote_OnAttack 0x7CEFFE).
-	Mastery uint8
+	Mastery     uint8
 }
 
 func (a *Attack) Opcode() uint16 {

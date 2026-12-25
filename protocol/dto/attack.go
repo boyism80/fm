@@ -16,7 +16,6 @@ type AttackPair struct {
 	DamagePairs []DamagePair
 }
 
-// Landed reports whether the client's attack reached the mob: a hit of 0 is a miss.
 func (ap AttackPair) Landed() bool {
 	for _, dp := range ap.DamagePairs {
 		if dp.Damage > 0 {
@@ -38,9 +37,8 @@ type AttackHeader struct {
 	// WeaponAttack is the attack kind of the weapon the character holds, its WZ info attack (1 for a dagger to 9 for a
 	// gun), as the client sends it.
 	WeaponAttack uint8
-	// Display is the attack speed (UserLocal_TryNormalAttack 0x7A9040).
-	Display  uint8
-	LastTick uint32
+	Display      uint8
+	LastTick     uint32
 }
 
 type AttackPayload interface {
@@ -58,7 +56,6 @@ type AttackInfo struct {
 	Position types.Vector2[int16]
 }
 
-// keyDownSkill reports whether the client sends how long the key was held for the skill.
 func keyDownSkill(skill uint32) bool {
 	switch constant.SkillID(skill) {
 	case constant.SkillBigBang,

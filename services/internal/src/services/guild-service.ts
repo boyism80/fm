@@ -271,7 +271,6 @@ export class GuildService {
         return null;
     }
 
-    // Points the character's realtime guild index at guildId, or clears it, after its member row is written.
     private async setGuildIndex(worldId: number, characterId: number, guildId: number | null) {
         await this.ctx.withPgDataTransaction(worldId, characterId, async (txClient: PoolClient) => {
             if (
@@ -1259,7 +1258,6 @@ export class GuildService {
         return { ok: true, guildId: result.guildId, allianceId: result.allianceId };
     }
 
-    // The character and every other member of its guild, sorted as the locks take them.
     private async disbandingKeyRests(worldId: number, characterId: number): Promise<string[]> {
         const keyRests = [`character_realtime:${characterId}`];
         const guildId = (await this.characterRealtimeStateRepo.get(worldId, characterId))?.guildId;

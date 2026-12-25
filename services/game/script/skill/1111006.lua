@@ -9,7 +9,6 @@ return {
     end,
 
     on_activated = function(me, skill, params)
-        -- Coma (Axe) shares the same combo orb consumption behavior as Coma (Sword).
         util.consume_combo_orbs(me)
     end
 }

@@ -19,7 +19,6 @@ const isOperator = (account: AccountModel | null) =>
     account != null && account.role === ROLE_ADMIN && !account.isBanned;
 const sessionKey = (token: string) => `fm:admin:session:${createHash("sha256").update(token).digest("hex")}`;
 
-/** Who may use the tool: accounts with the admin role that are not banned, looked up again at every request. */
 export class Operators {
     constructor(
         private readonly ctx: InternalContext,

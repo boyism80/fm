@@ -46,7 +46,6 @@ type FailureRow = {
     created_at: Date;
 };
 
-/** What the pages of the tool show. A question comes as the parameters of its address. */
 export class Reads {
     constructor(
         private readonly ctx: InternalContext,
@@ -64,7 +63,6 @@ export class Reads {
         return this.worlds.state();
     }
 
-    /** What the home page counts besides the channels. */
     async summary(params: URLSearchParams) {
         const worldIds = this.scope(params);
         const failures = await Promise.all(
@@ -102,7 +100,6 @@ export class Reads {
         });
     }
 
-    /** The characters of the names, each with the id that one gift to it is sent under. */
     async people(params: URLSearchParams) {
         const names = [...new Set((params.get("names") ?? "").split(",").filter((name) => name !== ""))];
         if (names.length > MAX_NAMES) {
@@ -477,7 +474,6 @@ export class Reads {
         };
     }
 
-    /** The characters of an operator. The main one is who their parcels and gifts are from. */
     async mine({ accountId, mainCharacterId }: AccountModel) {
         const characters = await this.characters.ofAccount(accountId);
         return { characters, main: characters.find((one) => one.id === mainCharacterId) ?? null };

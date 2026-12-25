@@ -15,7 +15,6 @@ func (m *Mob) LuaTypeName() string {
 	return "LuaMob"
 }
 
-// skillArea is where the mob's skill reaches, turned the way the mob faces (an odd stance faces left).
 func (m *Mob) skillArea(skill *MobSkill) (types.Rect[int32], bool) {
 	if skill == nil || skill.levelData == nil {
 		return types.Rect[int32]{}, false
@@ -26,7 +25,6 @@ func (m *Mob) skillArea(skill *MobSkill) (types.Rect[int32], bool) {
 
 func (m *Mob) LuaBuiltinFuncs() map[string]lua.LGFunction {
 	return map[string]lua.LGFunction{
-		// skill_mobs(skill) is the mobs a mob skill buffs: those in its area and the mob itself.
 		"skill_mobs": func(L *lua.LState) int {
 			mob := luax.Check[Mob](L, 1)
 			tbl := L.NewTable()
@@ -42,8 +40,6 @@ func (m *Mob) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			L.Push(tbl)
 			return 1
 		},
-		// skill_characters(skill, controller) is the characters a mob skill reaches. As in the original it is only the
-		// controller, and only while it stands in the skill's area when the skill has one.
 		"skill_characters": func(L *lua.LState) int {
 			mob := luax.Check[Mob](L, 1)
 			skill := luax.Check[MobSkill](L, 2)

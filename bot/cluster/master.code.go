@@ -15,15 +15,13 @@ import (
 )
 
 const (
-	codeBundle = "bundle.tar.gz"
-	codeFiles  = "files"
-	// codeCurrent names the code the master runs, beside the directories of the codes.
+	codeBundle  = "bundle.tar.gz"
+	codeFiles   = "files"
 	codeCurrent = "current.json"
 
 	maxCode = 1 << 30
 )
 
-// code is a code a master holds (Push). Its ID is the sum of its bundle.
 type code struct {
 	id       string
 	dir      string
@@ -49,7 +47,6 @@ func (c *code) row() *codeRow {
 
 var errNoCode = errors.New("Master에 봇 코드가 없습니다. 작업 폴더에서 tools\\push-bot.bat으로 보내세요")
 
-// lastCode is the code a master before this one ran from dir, nil where there is none.
 func lastCode(dir string) *code {
 	data, err := os.ReadFile(filepath.Join(dir, codeCurrent))
 	if err != nil {
@@ -68,7 +65,6 @@ func lastCode(dir string) *code {
 	return c
 }
 
-// takeCode takes a pushed code. What runs goes on with the code it started with, and what starts from then on runs this.
 func (m *Master) takeCode(w http.ResponseWriter, r *http.Request) {
 	if !m.admits(r, r.Header.Get(TokenHeader)) {
 		reply(w, http.StatusForbidden, map[string]string{"error": "토큰이 맞지 않습니다"})
@@ -97,7 +93,6 @@ func (m *Master) takeCode(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]string{"id": c.id})
 }
 
-// keepCode lays a bundle out among the codes.
 func (m *Master) keepCode(bundle io.Reader) (*code, error) {
 	m.pushing.Lock()
 	defer m.pushing.Unlock()
@@ -145,7 +140,6 @@ func (m *Master) keepCode(bundle io.Reader) (*code, error) {
 	return c, os.Rename(dir, c.dir)
 }
 
-// sweepCodes removes the codes that neither run nor are to run.
 func (m *Master) sweepCodes() {
 	m.mu.Lock()
 	used := map[string]bool{codeCurrent: true}

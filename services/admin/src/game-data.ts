@@ -46,7 +46,6 @@ const unescape = (text: string) =>
         .replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => ENTITIES[name] ?? "")
         .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)));
 
-/** Reads the texts under each numbered node of a String.wz file. The first one of a name counts. */
 function textsOf(xml: string, names: string[]): Map<number, Record<string, string>> {
     const found = new Map<number, Record<string, string>>();
     let id = -1;
@@ -66,7 +65,6 @@ function textsOf(xml: string, names: string[]): Map<number, Record<string, strin
     return found;
 }
 
-/** Names and item limits from the game's data files. */
 export class GameData {
     private readonly items = new Map<number, string>();
     private readonly maps = new Map<number, string>();
@@ -116,7 +114,6 @@ export class GameData {
         return this.quests.get(questId) ?? `퀘스트 ${questId}`;
     }
 
-    /** Items by number or by a part of the name, those with exactly that name first. */
     findItems(text: string): { itemId: number; name: string }[] {
         const wanted = text.trim().toLowerCase();
         if (wanted === "") {

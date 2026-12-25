@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// travelExec takes the bot to a map one step at a time, each step the brain's way there from where the bot stands
-// (`rules.go`): a portal, a return scroll, a taxi or a ship. A step that fails is blocked a while, so the next way
-// asked goes around it.
 type travelExec struct {
 	order *Action
 	step  *Action
@@ -51,7 +48,6 @@ func (e *travelExec) stop(a *BotActor) {
 	}
 }
 
-// warpExec takes the bot to a map at once by the GM map command: how a run with `ferry_warp` crosses the sea.
 type warpExec struct {
 	to     uint32
 	sentAt time.Time

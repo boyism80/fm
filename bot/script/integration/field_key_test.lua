@@ -14,8 +14,6 @@ local function server_position(ctx, bot)
     return tonumber(x), tonumber(y)
 end
 
--- A move the client made on the field it left keeps that field's key, and the server drops it instead of moving the
--- character on the new field; a move with the new key still counts.
 local function stale_move(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 100 0 -", "봇초기화 완료") == false then

@@ -32,7 +32,6 @@ func (sc *Skills) Bind(skillID uint32, entry *SkillEntry) {
 	sc.entries[skillID] = entry
 }
 
-// MoveSP takes one level off from and gives it to to, as the SP reset scroll of that job advancement does.
 func (sc *Skills) MoveSP(to, from uint32, advancement int) bool {
 	resources := sc.owner.gameWorld.GetResources()
 	toWz := resources.GetSkill(to)
@@ -65,8 +64,6 @@ func (sc *Skills) MoveSP(to, from uint32, advancement int) bool {
 	return true
 }
 
-// raisable is the entry that can take one more level of skill, nil when it cannot; both SP and the SP reset scroll ask
-// it.
 func (sc *Skills) raisable(skill *wz.Skill) *SkillEntry {
 	if !skill.Distributable || !skill.LearnableBy(sc.owner.class) || !sc.passesRequirements(skill) {
 		return nil
@@ -85,13 +82,11 @@ func (sc *Skills) raisable(skill *wz.Skill) *SkillEntry {
 	return entry
 }
 
-// raise gives entry one more level; a new entry joins the list.
 func (sc *Skills) raise(entry *SkillEntry) {
 	entry.SetLevel(entry.Level() + 1)
 	sc.Bind(entry.wz.ID, entry)
 }
 
-// spent is the sum of the levels of the skills of a job advancement.
 func (sc *Skills) spent(advancement int) int {
 	sum := 0
 	for _, entry := range sc.entries {
@@ -238,7 +233,6 @@ func (sc *Skills) masteries(weapon constant.WeaponType) []constant.SkillID {
 	return nil
 }
 
-// mastery is the mastery the passives of the weapon give, with what Beholder adds to a spear's or polearm's.
 func (sc *Skills) mastery(weapon constant.WeaponType) int {
 	mastery := 0
 	for _, id := range sc.masteries(weapon) {

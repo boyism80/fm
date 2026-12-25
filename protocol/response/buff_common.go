@@ -67,7 +67,6 @@ func SortBuffEntries(buffs []dto.BuffEntry) {
 	})
 }
 
-// readBuffs reads the mask and gives its stats in the order their values follow.
 func readBuffs(reader *stream.StreamReader) []constant.BuffFlag {
 	var masks [constant.MaxBuffFlag]uint32
 	for i := range masks {

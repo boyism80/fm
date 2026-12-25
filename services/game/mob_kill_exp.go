@@ -11,15 +11,11 @@ import (
 
 const soloDamageBucketID int64 = -1
 
-// mobCredit holds resolved recipients and values for mob kill rewards,
-// computed in a single pass over m.accDamage.
 type mobCredit struct {
-	dropOwner  *Character            // highest damager for item drops (falls back to attacker if none)
-	expRewards map[*Character]uint64 // EXP share per character; receivers with 0 exp still qualify for kill count
+	dropOwner  *Character
+	expRewards map[*Character]uint64
 }
 
-// credit resolves mob kill reward recipients (drop owner and exp/quest recipients)
-// in a single pass over m.accDamage.
 func (m *Mob) credit(attacker *Character) mobCredit {
 	credit := mobCredit{
 		expRewards: make(map[*Character]uint64),
@@ -92,8 +88,6 @@ func (m *Mob) credit(attacker *Character) mobCredit {
 	return credit
 }
 
-// applyCredit distributes EXP, records quest kill progress, and triggers character kill hooks
-// for all qualifying reward receivers.
 func (m *Mob) applyCredit(credit mobCredit) {
 	if m == nil || m.wz == nil {
 		return
@@ -142,7 +136,6 @@ func (m *Mob) grantKillExp(mapInst *Map, partyID uint32, damagers map[uint32]uin
 
 	mobLv := int(m.wz.Level)
 
-	// Collect active, alive damagers on map once to avoid repeated map lookups
 	activeDamagers := make([]*Character, 0, len(damagers))
 	for damagerID := range damagers {
 		d := mapInst.alivePlayer(damagerID)

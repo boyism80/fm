@@ -197,7 +197,6 @@ local function find(bot, map_id)
     return nil
 end
 
--- Takes the NPC and ride hops a portal cannot, then arrive moves the bot onto the map itself.
 local function reach(ctx, bot, map_id, arrive)
     if bot:walkable(map_id) then
         return arrive(map_id)

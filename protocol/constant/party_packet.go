@@ -70,9 +70,9 @@ var partyStatusByOperationAndError = map[PartyOperationCode]map[int32]PartyStatu
 		8:  PartyS2CStatusLeaderChange27,
 		9:  PartyS2CStatusLeaderChange29,
 		4:  PartyS2CStatusUnableFindChar,
-		12: PartyS2CStatusLeaderChange28, // TARGET_OFFLINE (new leader not connected)
-		16: PartyS2CStatusLeaderChange29, // DIFFERENT_CHANNEL
-		17: PartyS2CStatusLeaderChange27, // DIFFERENT_MAP
+		12: PartyS2CStatusLeaderChange28,
+		16: PartyS2CStatusLeaderChange29,
+		17: PartyS2CStatusLeaderChange27,
 	},
 }
 

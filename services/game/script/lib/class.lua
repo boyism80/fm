@@ -128,12 +128,10 @@ local function line_skill(me, skills)
     return nil
 end
 
--- The skill of the character's line that raises its max HP, or nil.
 function M.hp_skill(me)
     return line_skill(me, HP_SKILLS)
 end
 
--- The skill of the character's line that raises its max MP, or nil.
 function M.mp_skill(me)
     return line_skill(me, MP_SKILLS)
 end

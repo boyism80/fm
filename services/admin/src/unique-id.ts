@@ -5,7 +5,6 @@ const SEQUENCE_LIMIT = 1 << 12;
 // The last server number of every world, which core/uniqueid keeps free of cash shops.
 const ADMIN_SERVER = 31;
 
-/** Makes the serials of items and the ids of requests, in the layout of core/uniqueid. */
 export class UniqueIds {
     private ms = 0;
     private sequence = 0;

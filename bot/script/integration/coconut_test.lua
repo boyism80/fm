@@ -4,7 +4,6 @@ local COCONUT_MAP = 109080000
 local COKE_MAP = 109080010
 local STATE_RESET = 0
 local STATE_HIT = 1
--- Coconuts struck one after another, so none waits on its one-second cooldown.
 local TARGETS = 40
 local HITS_EACH = 6
 
@@ -15,7 +14,6 @@ local function check(ctx, ok, message)
     return true
 end
 
--- Every coconut is reset at the start, a hit shakes one, and a coconut that falls scores for the hitter's team.
 local function play(ctx, key, name, map_id)
     local bot = ctx:bot(0)
     if event.join(ctx, bot, key, name, map_id) == false then

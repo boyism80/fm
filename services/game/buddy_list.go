@@ -49,7 +49,6 @@ func (bl *BuddyList) SetCapacity(n uint32) {
 	bl.owner.listener.OnBuddyCapacity(bl.owner, uint8(bl.Capacity()))
 }
 
-// Expand pays the fee and raises the capacity on internal, which owns it; the promise is false when internal refuses.
 func (bl *BuddyList) Expand(actx actor.Context, fee int32) (*async.Promise[bool], error) {
 	if !bl.owner.inventory.RemoveMeso(fee) {
 		return nil, ErrBuddyNotEnoughMeso
@@ -131,7 +130,6 @@ func (bl *BuddyList) ContainsAccepted(characterID uint32) bool {
 	return ok && !entry.Pending
 }
 
-// A buddy no longer on the list is not announced.
 func (bl *BuddyList) MoveChannel(characterID uint32, channel int32) {
 	entry, ok := bl.entries[characterID]
 	if !ok {
@@ -157,7 +155,6 @@ func (bl *BuddyList) SyncLogin() {
 	bl.owner.listener.OnBuddyListUpdate(bl.owner, pconst.BuddyListSyncLogin, bl.BuildS2C())
 }
 
-// Any negative channel means offline and is kept as -1.
 func NewBuddyListEntry(characterID uint32, name, group string, pending bool, channel int32) BuddyListEntry {
 	return BuddyListEntry{
 		CharacterID: characterID,

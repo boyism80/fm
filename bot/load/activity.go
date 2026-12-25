@@ -8,16 +8,12 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// activity is where the bot settled in the brain's activity tree: the nodes from the root down to the leaf, and the
-// place and branch of the last action recorded.
 type activity struct {
 	nodes  []*lua.LTable
 	path   string
 	logged string
 }
 
-// settle records the branch that chose an action as it starts, when it or the bot's place in the tree changed since
-// the last action recorded.
 func (a *BotActor) settle(via string, reflex bool, act *Action, events []string) {
 	at := a.activity.path + ":" + via
 	if at == a.activity.logged {

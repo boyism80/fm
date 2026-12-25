@@ -503,7 +503,6 @@ local function pause(ctx, bot)
     return true
 end
 
--- The guest's unsent gift is refunded and the lost one stays given; the groom's lost claim is granted on settle.
 local function claim_refunds(ctx, bot)
     for _ = 1, SETTLE_WAIT_MS / 500 do
         bot:send(req.duey { mode = DUEY.close })
@@ -709,7 +708,6 @@ local function holds(ctx, bot, item_id, expected, what)
         string.format("%s %s: 아이템 %d 개수 %d (기대 %d)", bot:name(), what, item_id, have, expected))
 end
 
--- /파혼 also clears the engagement for the next scenario.
 local function break_off(ctx, bot)
     local p = bot:request(resp.notice, req.normal_chat { message = "/파혼" }, function(p)
         return p.message:find("파혼 완료", 1, true) ~= nil or p.message:find("약혼 상태가 아닙니다", 1, true) ~= nil
@@ -898,7 +896,6 @@ local function open_reservation(ctx, groom)
     return said(ctx, groom, groom:dialog(true, 3), "약혼했군요", "마가렛 예약 확인") ~= false
 end
 
--- Reserved couples see the wishlist step at Margaret instead of the reservation list.
 local function reserved(ctx, groom, expected, what)
     local dlg = click(ctx, groom, MARGARET)
     groom:dialog(false)
@@ -1189,7 +1186,6 @@ local function invite_lost_relogin(ctx)
     return invited(ctx, guest, 1, "재접속 정리 뒤")
 end
 
--- Settle resends the same request, so an invite that never reached internal goes through on settle.
 local function invite_not_sent(ctx)
     local groom, guest = ctx:bot(0), ctx:bot(2)
     if invite_unknown(ctx, "on") == false or resume(ctx, groom) == false then

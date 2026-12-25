@@ -14,36 +14,24 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// strike is an attack the bot built, kept until it goes out: then the bot notes the mobs it hit and the push it gave.
 type strike struct {
-	skill uint32
-	// action and from are the action the attack plays and where the character makes it.
-	action  uint8
-	from    types.Point[int16]
-	targets []uint32
-	pairs   []dto.AttackPair
-	// dealt is the damage the attack's hits rolled on its targets, past what HP they had; most is what it does on
-	// average on as many mobs as it hits at most, of its first target's kind.
+	skill       uint32
+	action      uint8
+	from        types.Point[int16]
+	targets     []uint32
+	pairs       []dto.AttackPair
 	dealt, most float64
 	left        bool
 	odds        pushOdds
 	shove       shove
-	// slide is how the client moves the character from the attack on, a tick at a time; none for most attacks.
-	slide []bot.Slip
-	// delay is how long the action holds the bot, hit when within it the attack lands.
-	delay, hit time.Duration
-	// cost is the HP and MP the client took for it.
-	cost purse
-	// final is the Final Attack the client rolled to follow it, nil for none.
-	final *finalSwing
-	// walk and air tell an attack planned into a walk and one made in the air.
-	walk, air bool
-	// unhides tells an attack after which the client takes the character out of Dark Sight.
-	unhides bool
+	slide       []bot.Slip
+	delay, hit  time.Duration
+	cost        purse
+	final       *finalSwing
+	walk, air   bool
+	unhides     bool
 }
 
-// airStrike reports whether the client makes the attack in the air. A spell wants a floor but for a few (trait.airborne), a bow
-// or crossbow shot does too (UserLocal_TryShootAttack 0x7A9E43), and a few swings (trait.grounded).
 func (a *BotActor) airStrike(skill uint32) bool {
 	switch {
 	case a.magicSkill(skill):
@@ -54,8 +42,6 @@ func (a *BotActor) airStrike(skill uint32) bool {
 	return !traitOf(skill).grounded
 }
 
-// attack builds the attack the client sends for the skill and action from me, facing left or right, on the targets,
-// with the time in ms a keydown attack was held (0 for any other).
 func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], left bool, targets []uint32, charge uint32) (bot.Outbound, *strike) {
 	magic := a.magicSkill(skill)
 	s := a.stats()
@@ -75,7 +61,6 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 	}
 	charged := chargeFactor(skill, charge)
 	st.cost = a.cost(skill)
-	// Shadow Partner repeats each hit after the hits themselves.
 	shadow := s.shadow(skill, magic)
 	for i, oid := range targets {
 		mob := a.foe(oid)
@@ -165,9 +150,6 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 // 0x7A96FE).
 const rushRest = 1770 * time.Millisecond
 
-// rushSlide is the slide a Rush that hits gives the character, the way it faces (UserLocal_TryNormalAttack 0x7A95F9):
-// |lt.x|/8 a tick for 90 ms, then for 180 ms that cut to 0.8 of itself before each tick. The first part looks for a
-// floor 30 px away at the least, which facing left is all it does (UserLocal_TickSkillSlide 0x7A5DB9).
 func rushSlide(lt int32, left bool) []bot.Slip {
 	v, dir := int(lt/8), 1
 	if v < 0 {
@@ -191,8 +173,6 @@ func rushSlide(lt int32, left bool) []bot.Slip {
 	return slide
 }
 
-// immune reports whether the server showed mob oid immune to the kind of the hit, magic or weapon: then the hit
-// does 1 (the server's attack.ordinary).
 func (a *BotActor) immune(oid uint32, magic bool) bool {
 	if magic {
 		return a.b.MobBuffs[oid][constant.MobBuffMagicImmunity] > 0
@@ -200,7 +180,6 @@ func (a *BotActor) immune(oid uint32, magic bool) bool {
 	return a.b.MobBuffs[oid][constant.MobBuffWeaponImmunity] > 0
 }
 
-// shadowPartner is the level data of the Shadow Partner on the bot, nil when none is.
 func (a *BotActor) shadowPartner() *wz.SkillLevelData {
 	if d, id := a.given(giftPartner); d != nil && a.buffs[id] != nil {
 		return d
@@ -208,16 +187,12 @@ func (a *BotActor) shadowPartner() *wz.SkillLevelData {
 	return nil
 }
 
-// finalSwing is a Final Attack that follows another attack after the time after, and once that one went out, at at.
 type finalSwing struct {
 	skill uint32
 	after time.Duration
 	at    time.Time
 }
 
-// rollFinal rolls the Final Attack that may follow st: the first of the skill's list the bot learned for the weapon it
-// holds goes on its prop out of 101 (UserLocal_RollFinalAttack 0x7AD69C). The client sends it a third of the way from
-// the hit to the end of the action (UserLocal_TryNormalAttack 0x7A93AD). A basic attack has no list.
 func (a *BotActor) rollFinal(st *strike) *finalSwing {
 	sk := a.wz.Skills[st.skill]
 	if sk == nil {
@@ -236,7 +211,6 @@ func (a *BotActor) rollFinal(st *strike) *finalSwing {
 	return nil
 }
 
-// following is the Final Attack still to come of the attack whose action the character plays, nil for none.
 func (a *BotActor) following() *finalSwing {
 	if !a.now.Before(a.acting) {
 		return nil
@@ -244,10 +218,6 @@ func (a *BotActor) following() *finalSwing {
 	return a.final
 }
 
-// swingFinal builds Final Attack f from at, the way the character faces, on the mobs it finds there past those in gone.
-// The client attacks even where it finds none, a swing or a shot at the air (UserLocal_TryNormalAttack 0x7A8060,
-// UserLocal_TryShootAttack 0x7AA697); it reports false where the client makes none, without a projectile or in the air
-// with a weapon that wants a floor.
 func (a *BotActor) swingFinal(f *finalSwing, at types.Point[int16], left, air bool, gone map[uint32]bool) (bot.Outbound, *strike, bool) {
 	if air && !a.airStrike(f.skill) || !a.loaded(f.skill) {
 		return nil, nil, false
@@ -257,11 +227,8 @@ func (a *BotActor) swingFinal(f *finalSwing, at types.Point[int16], left, air bo
 	return pkt, st, true
 }
 
-// strikeSent notes an attack that went out: the mobs it hit and the push its hits give the mobs the bot moves, and in
-// the combat record how much of what it does at most it did.
 func (a *BotActor) strikeSent(st *strike) {
 	a.metrics.add(&a.metrics.Attacks, 1)
-	// A strike standing is the end of a walk to a spot: the next one starts its time to get there anew (head).
 	if !st.walk {
 		a.chase.key = ""
 	}
@@ -309,7 +276,6 @@ func (a *BotActor) strikeSent(st *strike) {
 		a.b.Map, me.X, me.Y))
 }
 
-// kills reports whether the attack kills the mob at full HP even when every hit rolls its lowest.
 func (a *BotActor) kills(skill uint32, mob foe) bool {
 	s := a.stats()
 	data := a.skill(skill)
@@ -329,23 +295,17 @@ func (a *BotActor) kills(skill uint32, mob foe) bool {
 	return damage*float64(hits)*a.targetFactor(skill, 0) >= float64(mob.MaxHP)
 }
 
-// strikeChoice names the attack to make from me facing left or right, on a floor or in the air, past the mobs
-// already hit and with what is left to spend; false where there is none to make.
 type strikeChoice func(me types.Point[int16], left bool, flight time.Duration, fall bot.Fall, hit map[uint32]bool, spare purse) (uint32, bool)
 
-// striker plans the attacks of one walk. choose names the attack to make from a spot, given the mobs the walk's
-// earlier strikes hit and what they left to spend; the striker keeps the attacks until the walk sends them.
 type striker struct {
 	a       *BotActor
 	choose  strikeChoice
 	spare   purse
 	hit     map[uint32]bool
 	planned map[bot.Outbound]*strike
-	// felled are the mobs the planned attacks kill, taken the damage they rolled of their HP (left), and finals the
-	// Final Attacks planned.
-	felled map[uint32]bool
-	left   map[uint32]float64
-	finals map[*finalSwing]bool
+	felled  map[uint32]bool
+	left    map[uint32]float64
+	finals  map[*finalSwing]bool
 }
 
 func (a *BotActor) newStriker(choose strikeChoice) *striker {
@@ -366,7 +326,6 @@ func (s *striker) strike(at types.Point[int16], left bool, flight time.Duration,
 	return s.plan(pkt, st, flight > 0), true
 }
 
-// follow makes Final Attack f on the walk when its time comes.
 func (s *striker) follow(f *finalSwing) bot.Striker {
 	s.finals[f] = true
 	return func(at types.Point[int16], left bool, flight time.Duration, _ bot.Fall) (bot.Strike, bool) {
@@ -379,7 +338,6 @@ func (s *striker) follow(f *finalSwing) bot.Striker {
 	}
 }
 
-// plan keeps the attack until the walk sends it, and takes what it costs and does off what the next ones find.
 func (s *striker) plan(pkt bot.Outbound, st *strike, air bool) bot.Strike {
 	st.walk, st.air = true, air
 	s.spare.hp, s.spare.mp = s.spare.hp-st.cost.hp, s.spare.mp-st.cost.mp
@@ -407,11 +365,6 @@ func (s *striker) pays(pkt bot.Outbound) bool {
 	return st == nil || s.a.spare().pays(st.cost)
 }
 
-// now rolls planned attack pkt again as the walk sends it. The client figures an attack's damage as it makes it, on the
-// buffs the mobs and the character have then, and the server checks it on those; a walk plans its attacks before it
-// goes, and a Weapon Defense Up a mob put on since, a buff of the bot's that ran out or the Combo orbs a finisher before
-// took would have the server refuse what the plan rolled. A target gone since is left out, as the client finds none
-// there. Another packet goes as it is.
 func (s *striker) now(pkt bot.Outbound) bot.Outbound {
 	st := s.planned[pkt]
 	if st == nil {
@@ -428,16 +381,12 @@ func (s *striker) now(pkt bot.Outbound) bot.Outbound {
 	return fresh
 }
 
-// sent notes a planned attack the walk sent; another packet it leaves alone.
 func (s *striker) sent(pkt bot.Outbound) {
 	if st := s.planned[pkt]; st != nil {
 		s.a.strikeSent(st)
 	}
 }
 
-// passing is what a walk on the way strikes: a mob in front that the attack kills at one blow, so the bot walks on
-// without the mob knocking it back, with the attack of the least MP that does; a mob that would hold it longer it
-// leaves alone.
 func (a *BotActor) passing() strikeChoice {
 	return func(me types.Point[int16], left bool, flight time.Duration, _ bot.Fall, hit map[uint32]bool, spare purse) (uint32, bool) {
 		s, air := a.stats(), flight > 0

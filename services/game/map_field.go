@@ -55,7 +55,6 @@ func (m *Map) Weather(itemID uint32, message string) {
 	m.listener.OnWeather(m, itemID, message)
 }
 
-// StartWeather shows a weather message for weatherDuration, to the map and to whoever enters meanwhile.
 func (m *Map) StartWeather(itemID uint32, message string) bool {
 	now := clock.Now()
 	if now.Before(m.weather.until) {
@@ -74,7 +73,6 @@ func (m *Map) StartWeather(itemID uint32, message string) bool {
 	return true
 }
 
-// GiveStateChange gives everyone on the map the consume item effect a weather item names.
 func (m *Map) GiveStateChange(itemID uint32) {
 	model, ok := m.gameWorld.GetResources().Items[itemID].(*wz.CashItem)
 	if !ok || model.StateChangeItem == 0 {
@@ -102,7 +100,6 @@ func (m *Map) CurrentWeather() (uint32, string, bool) {
 	return m.weather.itemID, m.weather.message, true
 }
 
-// PullPulley lowers the healer; at the bottom it heals everyone in the field and goes back to the top.
 func (m *Map) PullPulley(ch *Character) {
 	healer := m.wz.Healer
 	if healer == nil || ch.GetHp() == 0 {
@@ -152,7 +149,6 @@ func (m *Map) riseHealer() {
 	m.scheduleHealerRise()
 }
 
-// HealerY reports where a lowered healer hangs, for players who enter meanwhile.
 func (m *Map) HealerY() (int16, bool) {
 	if m.wz.Healer == nil || m.healer.y <= m.wz.Healer.YMin {
 		return 0, false

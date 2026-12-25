@@ -482,8 +482,6 @@ func (a *SuiteActor) botFuncs() map[string]lua.LGFunction {
 		"move": func(L *lua.LState) int {
 			b := a.checkBot(L)
 			pos := types.Point[int16]{X: int16(L.CheckInt(2)), Y: int16(L.CheckInt(3))}
-			// A fifth argument sends the move with that field key, as a client does with a move made before a warp
-			// reached it; the bot's own position is left alone.
 			if L.GetTop() >= 5 {
 				L.Push(lua.LBool(b.Send(&request.MovePlayer{FieldKey: uint8(L.CheckInt(5)), Fragments: []dto.MoveFragment{
 					&dto.AbsoluteLifeMovement{BasicMovement: &dto.BasicMovement{}, Position: pos, Foothold: int16(L.CheckInt(4))},
@@ -493,7 +491,6 @@ func (a *SuiteActor) botFuncs() map[string]lua.LGFunction {
 			L.Push(lua.LBool(b.Move(a.wz, pos) == nil))
 			return 1
 		},
-		// move_mob(oid, x, y, stance) moves a mob the bot controls to (x, y), facing as stance says (odd faces left).
 		"move_mob": func(L *lua.LState) int {
 			b := a.checkBot(L)
 			pos := types.Point[int16]{X: int16(L.CheckInt(3)), Y: int16(L.CheckInt(4))}
@@ -584,7 +581,6 @@ func (a *SuiteActor) botFuncs() map[string]lua.LGFunction {
 			})
 			return L.Yield()
 		},
-		// abandon_transfer leaves the channel but never connects to the next one, as a client closed while loading.
 		"abandon_transfer": func(L *lua.LState) int {
 			b := a.checkBot(L)
 			channel := L.CheckInt(2)

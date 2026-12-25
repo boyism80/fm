@@ -2,11 +2,9 @@
 
 local M = {}
 
--- The lobby, then stages 1-4; each in00 portal leads up, and the last one to the winner map.
 local MAPS = { 109040000, 109040001, 109040002, 109040003, 109040004 }
 local DURATION_MS = 900000
 local HINT_MS = 60000
--- Each hint is shown once a minute while the time left, in seconds, is above its mark.
 local HINTS = {
     { 841, "[고지를 향해서] 는 총 4단계의 스테이지로 구성되어 있습니다. 게임 중 캐릭터가 죽게되면 탈락이니 주의해 주세요." },
     { 781, "1단계는 사용자가 많이 몰리는 관계로 렉이 조금 심합니다…1단계는 어렵지 않으니 렉 때문에 아래로 떨어지지 않도록 천천히 이동해 주세요." },
@@ -55,7 +53,6 @@ function M.start(sm)
     sm:after("fitness", DURATION_MS, "on_fitness_end")
 end
 
--- Called when a contestant walks through the last stage's portal into the winner map.
 function M.finish(sm, me)
     if sm:get_property("phase") ~= "running" then
         return

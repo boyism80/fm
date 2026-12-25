@@ -8,7 +8,6 @@ import (
 	c_actor "github.com/boyism80/fm/core/actor"
 )
 
-// Queue is one RabbitMQ queue a server consumes, with the handlers bound to its dispatcher.
 type Queue struct {
 	Name        string
 	ConsumerTag string
@@ -17,7 +16,6 @@ type Queue struct {
 	Bind        func(d *Dispatcher)
 }
 
-// Consumers runs one RabbitActor per queue while the broker is enabled.
 type Consumers struct {
 	actors *c_actor.ActorRegistry
 	broker config.RabbitMQEndpoint

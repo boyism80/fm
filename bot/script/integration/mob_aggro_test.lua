@@ -86,7 +86,6 @@ local function attacker_takes_control(ctx)
     return true
 end
 
--- A magnet entry for a mob no longer in the map is skipped alone; the mobs after it are still pulled.
 local function magnet_skips_missing_mob(ctx)
     local first = ctx:bot(0)
     local second = ctx:bot(1)

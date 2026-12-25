@@ -2,7 +2,6 @@ package game
 
 import internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 
-// FamilyMember is one person in a family. The tree copies it from internal and does not keep that message.
 type FamilyMember struct {
 	characterID     uint32
 	seniorID        uint32
@@ -113,7 +112,6 @@ func familyMemberFromProto(pb *internal.FamilyMember) *FamilyMember {
 	}
 }
 
-// FamilyTree is one family. Members are copied when the tree is built.
 type FamilyTree struct {
 	inFamily bool
 	leaderID uint32
@@ -167,7 +165,6 @@ func (t FamilyTree) Juniors(id uint32) []*FamilyMember {
 	return juniors
 }
 
-// Leader is nil outside a family.
 func (t FamilyTree) Leader() *FamilyMember {
 	if !t.inFamily {
 		return nil
@@ -186,7 +183,6 @@ func (t FamilyTree) Descendants(id uint32) uint32 {
 	return count
 }
 
-// Size is 0 outside a family.
 func (t FamilyTree) Size() uint32 {
 	if !t.InFamily() {
 		return 0

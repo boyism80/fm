@@ -19,12 +19,10 @@ func (s *Shop) Find(itemID uint32) *ShopItem {
 	return nil
 }
 
-// PointPrices are the least meso a shop asks for a point of HP and of MP, of the potions that fill a fixed amount of it.
 type PointPrices struct {
 	HP, MP float64
 }
 
-// PointPrices are the least the shops ask for a point of HP and of MP.
 func (r *Resources) PointPrices() PointPrices {
 	var p PointPrices
 	least := func(at *float64, price, points int) {
@@ -46,8 +44,6 @@ func (r *Resources) PointPrices() PointPrices {
 	return p
 }
 
-// Of is what hp HP and mp MP cost at these prices: what a potion no shop sells spares of the ones they do for what it
-// fills.
 func (p PointPrices) Of(hp, mp float64) float64 {
 	return hp*p.HP + mp*p.MP
 }

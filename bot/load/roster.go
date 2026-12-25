@@ -22,10 +22,9 @@ type roster struct {
 	mu   sync.Mutex
 	bots map[string]cluster.OnlineBot
 
-	url    string
-	client http.Client
-	token  string
-	// sending keeps one send at a time, as a slow master would let the next start before the last ends.
+	url     string
+	client  http.Client
+	token   string
 	sending sync.Mutex
 	failed  bool
 }
@@ -45,7 +44,6 @@ func (r *roster) set(row cluster.OnlineBot) {
 	r.bots[row.Name] = row
 }
 
-// claim notes at once the ground the named bot on channel chose, so the next bot to choose sees it.
 func (r *roster) claim(name string, channel int, ground uint32) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -54,8 +52,6 @@ func (r *roster) claim(name string, channel int, ground uint32) {
 	r.bots[name] = row
 }
 
-// crowd is how many bots of the run other than those named chose the ground on channel: each channel keeps its own
-// mobs of a map.
 func (r *roster) crowd(ground uint32, channel int, names map[string]bool) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -90,7 +86,6 @@ func (r *roster) send(run string) {
 	r.post(report)
 }
 
-// end tells the master the run has no bots online any more.
 func (r *roster) end(run string) {
 	r.sending.Lock()
 	defer r.sending.Unlock()
@@ -122,12 +117,6 @@ func (r *roster) post(report cluster.LoadReport) {
 	}
 }
 
-// claim takes ground as the map the bot hunts on, at the exp a second with nothing priced (pace) and the meso of
-// potions a second its forecast of the ground promised: the roster shows it to the other bots, the bot keeps above the hardest blow of its mobs from then
-// on (danger), and its hunting there is held against that promise (ledger.promises). Only the forecast it chose the
-// ground by promises: every forecast promising, one of the ways to stock up the bot weighed came to nothing, promised
-// a Dark Knight 150 nothing, and its exp on the ground came to 31 times its forecast (docs/bot-history.ko.md
-// 2026-12-21).
 func (a *BotActor) claim(ground uint32, pace, potions float64) {
 	a.ground, a.potions = ground, potions
 	a.ledger.promises(ground, promise{exp: pace * a.brain.world.rates.Exp, potions: potions})
@@ -138,7 +127,6 @@ func (a *BotActor) claim(ground uint32, pace, potions float64) {
 	}
 }
 
-// list writes the bot's row in the run's roster.
 func (a *BotActor) list() {
 	if a.now.Sub(a.listed) < rosterInterval {
 		return

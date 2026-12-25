@@ -32,7 +32,6 @@ local function travel(ctx, bot, npc, selected, map_id)
     return dlg
 end
 
--- A paid move inside Showa keeps the town Spinel's world tour left from.
 local function showa_keeps_departure(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 10000 -", "봇초기화 완료") == false then
@@ -63,7 +62,6 @@ local function showa_keeps_departure(ctx)
     return true
 end
 
--- Abroad without a saved departure, Spinel sends the traveler to Henesys.
 local function no_departure_returns_henesys(ctx)
     local bot = ctx:bot(0)
     if pq.command(bot, "/봇초기화 30 0 10000 -", "봇초기화 완료") == false then

@@ -1,5 +1,3 @@
--- Channel event entry points for GM commands and the event guide NPCs; script/state_machine/channel_event.lua runs the event.
-
 local M = {}
 
 local GROUP = "channel_event"
@@ -99,7 +97,6 @@ local GUIDES = {
 
 local REFUSED = "아직 이벤트가 시작되지 않았거나, 이미 악마의 문서를 가지고 있거나, 선착순 인원이 마감되었을 경우에는 이벤트에 참가할 수 없어. 다음에 같이 놀자~"
 
--- old/scripts/npc/9000000.js: 폴·쟝·마틴·토니 이벤트 도우미
 function M.guide(me, npc)
     local friends = "형"
     if npc:id() == 9000001 then

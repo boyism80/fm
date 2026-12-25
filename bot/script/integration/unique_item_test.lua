@@ -82,7 +82,6 @@ local function open_trade(ctx, a, b)
     return true
 end
 
--- A unique item put into a trade still counts as held, so neither the storage nor the ground can give a second one.
 local function offered_unique(ctx)
     local a = ctx:bot(0)
     local b = ctx:bot(1)
@@ -148,7 +147,6 @@ local function offered_unique(ctx)
     return has(ctx, a, 1)
 end
 
--- A trade that would give a character a second one-of-a-kind item closes as a one-of-a-kind refusal, and both keep theirs.
 local function held_unique_trade(ctx)
     local a = ctx:bot(0)
     local b = ctx:bot(1)
@@ -175,7 +173,6 @@ local function held_unique_trade(ctx)
     return has(ctx, a, 1) and has(ctx, b, 1)
 end
 
--- A party quest item is never one of a kind, so a character holding one picks up another.
 local function party_quest_only(ctx)
     local bot = ctx:bot(0)
     if setup(ctx, bot, PARTY_QUEST_ONLY .. ":1") == false then

@@ -10,12 +10,8 @@ import (
 	"github.com/boyism80/fm/types"
 )
 
-// mobSkillCastWindow is how long a mob's chosen skill waits for its controller's cast (services/game MobSkills).
 const mobSkillCastWindow = 5 * time.Second
 
-// The mob skills the world casts (script/mob/skill/<id>.lua); the scripts of the others are not carried over, and the
-// world never chooses them. mobSkillBuffs gives the mobs in the skill's area and the caster a buff, mobSkillDebuffs
-// gives the controller a disease while it stands in the area, and mobSkillBanish sends it to the mob's banish map.
 var mobSkillBuffs = map[uint32]constant.MobBuffFlag{
 	100: constant.MobBuffWeaponAttackUp, 110: constant.MobBuffWeaponAttackUp,
 	101: constant.MobBuffMagicAttackUp, 111: constant.MobBuffMagicAttackUp,
@@ -31,23 +27,18 @@ var mobSkillDebuffs = map[uint32]constant.DebuffFlag{
 
 const mobSkillBanish uint32 = 129
 
-// mobSkill is a skill of a mob and when the mob last used it (services/game MobSkill).
 type mobSkill struct {
 	data     *wz.MobSkillLevelData
 	lastUsed time.Time
 }
 
-// mobBuff is a buff on a mob: its value, the skill it came from, and its generation, which a later buff of the same
-// kind moves on so the earlier one's end takes nothing off.
 type mobBuff struct {
 	x      int16
 	reason uint32
 	gen    int
-	// stack is how many times the venom on the mob was laid.
-	stack int
+	stack  int
 }
 
-// mobSkills is the skills of a mob of model that the world casts, in the mob's order.
 func (w *World) mobSkills(model *wz.Mob) []*mobSkill {
 	var skills []*mobSkill
 	for _, slot := range model.Skills {
@@ -64,9 +55,6 @@ func (w *World) mobSkills(model *wz.Mob) []*mobSkill {
 	return skills
 }
 
-// chooseSkill is the skill the mob may cast now, which its controller then casts: the first of its skills off
-// cooldown, at or under its HP share, whose buff the mob does not have (services/game MobSkills.Choice and the
-// skill's on_mob_skill_choose).
 func (f *field) chooseSkill(m *mob) *mobSkill {
 	now := f.w.now
 	for _, s := range m.skills {
@@ -89,8 +77,6 @@ func (f *field) chooseSkill(m *mob) *mobSkill {
 	return nil
 }
 
-// castSkill runs the skill chosen for the mob that its controller cast, after the cast delay: its effect, then its MP
-// (services/game MobSkills.Cast).
 func (f *field) castSkill(m *mob, skillID uint32, level uint8, delay time.Duration) {
 	s := m.pending
 	if s == nil || s.data.SkillID != skillID || s.data.Level != level || f.w.now.Sub(m.pendingAt) > mobSkillCastWindow {
@@ -123,7 +109,6 @@ func (f *field) castSkill(m *mob, skillID uint32, level uint8, delay time.Durati
 	})
 }
 
-// buffMob puts a buff on a mob for d and tells the bot, and takes it off when d ends.
 func (f *field) buffMob(m *mob, flag constant.MobBuffFlag, x int16, reason uint32, d time.Duration) {
 	if m.buffs == nil {
 		m.buffs = make(map[constant.MobBuffFlag]*mobBuff)
@@ -147,8 +132,6 @@ func (f *field) buffMob(m *mob, flag constant.MobBuffFlag, x int16, reason uint3
 	})
 }
 
-// debuff gives the character a disease for d, unless it has it or Holy Shield keeps it off, and takes it off when d
-// ends; poison takes its x of HP once, when it lands (services/game Debuffs.Give).
 func (w *World) debuff(flag constant.DebuffFlag, d time.Duration, x int16, skillID, level uint16) {
 	if _, ok := w.debuffs[flag]; ok {
 		return
@@ -170,7 +153,6 @@ func (w *World) debuff(flag constant.DebuffFlag, d time.Duration, x int16, skill
 	})
 }
 
-// banish sends the character to the mob's banish map, at its portal (services/game Mob.Banish).
 func (w *World) banish(b *wz.MobBanish) {
 	to := w.wz.Maps[uint32(b.MapID)]
 	if to == nil {

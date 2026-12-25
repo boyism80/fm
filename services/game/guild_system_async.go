@@ -97,7 +97,6 @@ func (s *GuildSystem) StoreGuild(ch *Character, guildPb *internal.Guild) {
 	ch.listener.OnBroadcastGuildAppearance(ch)
 }
 
-// CreateAsync pays the fee and creates the guild on internal, telling ch how it went.
 func (s *GuildSystem) CreateAsync(ctx actor.Context, ch *Character, name string) {
 	if !ch.inventory.RemoveMeso(constant.GuildCreateMesoCost) {
 		ch.listener.OnMessage(ch, constant.MsgPopup, constant.GuildCreateInsufficientMesoMessage)
@@ -174,7 +173,6 @@ func (s *GuildSystem) SettleCreate(ctx actor.Context, ch *Character, request *Un
 	})
 }
 
-// ChangeEmblemAsync lets the guild master pay for a new emblem, with the cash item when held and meso otherwise.
 func (s *GuildSystem) ChangeEmblemAsync(ctx actor.Context, ch *Character, logo *GuildLogo) {
 	guildID, inGuild := ch.guild.ID()
 	if g := s.Get(guildID); !inGuild || g == nil || !g.IsGuildMaster(ch.GetID()) {

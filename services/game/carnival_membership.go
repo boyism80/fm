@@ -15,7 +15,6 @@ func (c *CarnivalMembership) Match() *CarnivalMatch {
 	return team.match
 }
 
-// The team outlives the match slot so reward NPCs can read the result after Conclude.
 func (c *CarnivalMembership) Team() *CarnivalTeam {
 	if c.team == nil || !c.team.HasMember(c.owner.GetID()) {
 		return nil

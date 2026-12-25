@@ -50,7 +50,6 @@ func (a *SuiteActor) Request(thread *lua.LState, sender, listener *bot.Bot, pkt 
 	}
 }
 
-// The server takes a portal only within reach of it, so the bot first stands on the portal it names, like a client.
 func (a *SuiteActor) approachPortal(b *bot.Bot, pkt outbound) {
 	warp, ok := pkt.(*request.Warp)
 	if !ok || warp.Target != 0xFFFFFFFF || warp.PortalName == "" {
