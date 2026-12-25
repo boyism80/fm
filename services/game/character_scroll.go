@@ -31,7 +31,7 @@ func (ch *Character) Scroll(actx actor.Context, scrollSlot int16, targetSlot int
 	if targetSlot < 0 {
 		target = ch.inventory.equipped[constant.EquipmentPartsType(targetSlot)]
 	} else {
-		if ch.skills.Level(uint32(constant.SkillLegendarySpirit)) <= 0 && ch.skills.Level(uint32(constant.SkillLegendarySpiritCygnus)) <= 0 {
+		if ch.skills.Level(uint32(constant.SkillLegendarySpirit)) <= 0 {
 			return ErrCannotScroll
 		}
 		target, _ = ch.inventory.GetItem(constant.InventoryTypeEquipment, targetSlot).(Equipment)

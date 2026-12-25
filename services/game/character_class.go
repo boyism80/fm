@@ -73,7 +73,7 @@ func (ch *Character) ResetInventorySlots() {
 }
 
 func (ch *Character) grantClassChangePoints(newClass constant.ClassType) {
-	if newClass == constant.ClassBeginner || newClass == constant.ClassNoblesse {
+	if newClass == constant.ClassBeginner {
 		return
 	}
 

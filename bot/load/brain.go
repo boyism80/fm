@@ -299,7 +299,7 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		row.RawSetString("npc", lua.LNumber(t.npc))
 		row.RawSetString("map", lua.LNumber(t.mapID))
 		column := 0
-		if c := constant.ClassType(a.b.Class); c == constant.ClassBeginner || c == constant.ClassNoblesse {
+		if constant.ClassType(a.b.Class) == constant.ClassBeginner {
 			column = 1
 		}
 		fares := L.NewTable()

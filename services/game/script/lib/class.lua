@@ -43,33 +43,10 @@ local NAMES = {
     [Class.Gunslinger] = "건슬링거",
     [Class.Outlaw] = "발키리",
     [Class.Corsair] = "캡틴",
-    [Class.Noblesse] = "노블레스",
-    [Class.DawnWarrior1] = "소울마스터",
-    [Class.DawnWarrior2] = "소울마스터",
-    [Class.DawnWarrior3] = "소울마스터",
-    [Class.DawnWarrior4] = "소울마스터",
-    [Class.BlazeWizard1] = "플레임위자드",
-    [Class.BlazeWizard2] = "플레임위자드",
-    [Class.BlazeWizard3] = "플레임위자드",
-    [Class.BlazeWizard4] = "플레임위자드",
-    [Class.WindArcher1] = "윈드브레이커",
-    [Class.WindArcher2] = "윈드브레이커",
-    [Class.WindArcher3] = "윈드브레이커",
-    [Class.WindArcher4] = "윈드브레이커",
-    [Class.NightWalker1] = "나이트워커",
-    [Class.NightWalker2] = "나이트워커",
-    [Class.NightWalker3] = "나이트워커",
-    [Class.NightWalker4] = "나이트워커",
-    [Class.ThunderBreaker1] = "스트라이커",
-    [Class.ThunderBreaker2] = "스트라이커",
-    [Class.ThunderBreaker3] = "스트라이커",
-    [Class.ThunderBreaker4] = "스트라이커",
 }
 
--- Cygnus classes descend from Noblesse, so a beginner is the exact class.
 function M.is_beginner(me)
-    local class = me:class()
-    return class == Class.Beginner or class == Class.Noblesse
+    return me:class() == Class.Beginner
 end
 
 -- Each class line's HP and MP: a level up's ranges (HP low, high, MP low, high), an AP's ranges, and what an AP
@@ -89,19 +66,19 @@ function M.line(me)
     if M.is_beginner(me) then
         return LINES.beginner
     end
-    if me:class_of(Class.Brawler) or me:class_of(Class.ThunderBreaker2) then
+    if me:class_of(Class.Brawler) then
         return LINES.brawler
     end
-    if me:class_of(Class.Warrior) or me:class_of(Class.DawnWarrior1) then
+    if me:class_of(Class.Warrior) then
         return LINES.warrior
     end
-    if me:class_of(Class.Magician) or me:class_of(Class.BlazeWizard1) then
+    if me:class_of(Class.Magician) then
         return LINES.magician
     end
-    if me:class_of(Class.Bowman) or me:class_of(Class.Thief) or me:class_of(Class.WindArcher1) or me:class_of(Class.NightWalker1) then
+    if me:class_of(Class.Bowman) or me:class_of(Class.Thief) then
         return LINES.bowman_thief
     end
-    if me:class_of(Class.Pirate) or me:class_of(Class.ThunderBreaker1) then
+    if me:class_of(Class.Pirate) then
         return LINES.pirate
     end
     return LINES.other
@@ -109,14 +86,11 @@ end
 
 local HP_SKILLS = {
     { Class.Warrior, Skill.ImprovingMaxhpIncrease },
-    { Class.DawnWarrior1, Skill.ImprovingMaxhpIncreaseCygnus },
     { Class.Pirate, Skill.HpIncrease },
-    { Class.ThunderBreaker1, Skill.HpIncreaseCygnus },
 }
 
 local MP_SKILLS = {
     { Class.Magician, Skill.ImprovingMaxMpIncrease },
-    { Class.BlazeWizard1, Skill.ImprovingMaxMpIncreaseCygnus },
 }
 
 local function line_skill(me, skills)

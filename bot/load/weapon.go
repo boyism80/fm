@@ -49,8 +49,8 @@ func sly(part, over float64) formula {
 }
 
 var weaponKinds = func() map[int]*weaponKind {
-	bow := weaponKind{masteries: []uint32{3100000}, expert: 3120005, criticals: []uint32{3000001, 13000000},
-		reach: 300, longer: []uint32{3000002, 13000001}, ammo: 2060, ammoOf: 1000, plain: 2060000, floored: true, free: true,
+	bow := weaponKind{masteries: []uint32{3100000}, expert: 3120005, criticals: []uint32{3000001},
+		reach: 300, longer: []uint32{3000002}, ammo: 2060, ammoOf: 1000, plain: 2060000, floored: true, free: true,
 		hit: aimed(3.4, 100), swung: aimed(1, 200)}
 	crossbow := bow
 	crossbow.masteries, crossbow.expert, crossbow.ammo, crossbow.plain = []uint32{3200000}, 3220004, 2061, 2061000
@@ -70,9 +70,9 @@ var weaponKinds = func() map[int]*weaponKind {
 		44: {masteries: []uint32{1300001}, boost: uint32(constant.SkillBeholder), hit: strong(3), swinging: &swingPolearm, roared: &roar},
 		45: &bow,
 		46: &crossbow,
-		47: {masteries: []uint32{4100000}, criticals: []uint32{4100001, 14100001}, reach: 200, longer: []uint32{4000001, 14000001},
+		47: {masteries: []uint32{4100000}, criticals: []uint32{4100001}, reach: 200, longer: []uint32{4000001},
 			ammo: 207, ammoOf: 10000, plain: 2070000, recharges: true, hit: sly(3.6, 100), swung: sly(1, 150)},
-		48: {masteries: []uint32{5100001}, criticals: []uint32{15110000}, hit: strong(4.8)},
+		48: {masteries: []uint32{5100001}, hit: strong(4.8)},
 		49: {masteries: []uint32{5200000}, reach: 200, ammo: 233, ammoOf: 10000, plain: 2330000, recharges: true,
 			hit: aimed(3.6, 100), swung: aimed(1, 200), moves: map[string]formula{"somersault": aimed(1.8, 100), "straight": aimed(1.8, 100)}},
 	}

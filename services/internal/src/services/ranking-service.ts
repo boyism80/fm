@@ -26,8 +26,8 @@ export class RankingService {
     }
 
     // The character select screen keeps the legacy ranks: the rank among all worlds of the character's group, and
-    // the class rank by class_id / 100, which is the branch for explorers, the line for Cygnus Knights,
-    // and the family for Noblesse. A character missing from the previous round has no rank change.
+    // the class rank by class_id / 100, which is the branch. A character missing from the previous
+    // round has no rank change.
     async characterRanks(characterIds: number[]): Promise<Map<number, CharacterRank>> {
         const ranks = new Map<number, CharacterRank>();
         if (characterIds.length === 0) {
@@ -60,8 +60,7 @@ export class RankingService {
             if (all === undefined) {
                 continue;
             }
-            const line = (all.classId ?? 0) >= 1000 ? list.find((entry) => entry.filter.includes(":l")) : undefined;
-            const job = line ?? list.find((entry) => !entry.filter.includes(":l") && entry.filter.includes(":j"));
+            const job = list.find((entry) => !entry.filter.includes(":l") && entry.filter.includes(":j"));
             const allBefore = previous.get(`${characterId}|${all.filter}`);
             const jobBefore = job === undefined ? undefined : previous.get(`${characterId}|${job.filter}`);
             ranks.set(characterId, {

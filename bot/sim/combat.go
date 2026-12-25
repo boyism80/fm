@@ -8,39 +8,32 @@ import (
 )
 
 var comboFinishers = map[uint32]int32{
-	1111003: 0, 1111004: 0, 1111005: 0, 1111006: 0, 11111002: 0, 11111003: 0, 1121010: 10,
+	1111003: 0, 1111004: 0, 1111005: 0, 1111006: 0, 1121010: 10,
 }
 
 const fullEnergy = 10000
 
 func (w *World) addOrb(skill uint32) {
 	current, ok := w.me.Buff(constant.BuffFlagCombo)
-	if !ok || skill == uint32(constant.SkillShout) || skill == uint32(constant.SkillDawnWarriorShout) {
+	if !ok || skill == uint32(constant.SkillShout) {
 		return
 	}
-	for _, pair := range [][2]constant.SkillID{
-		{constant.SkillComboAttack, constant.SkillAdvancedCombo},
-		{constant.SkillComboAttackCygnus, constant.SkillAdvancedComboCygnus},
-	} {
-		combo := w.levelData(uint32(pair[0]))
-		if combo == nil {
-			continue
-		}
-		effect, advanced := combo, w.levelData(uint32(pair[1]))
-		if advanced != nil {
-			effect = advanced
-		}
-		most := int32(effect.X) + 1
-		if current >= most {
-			return
-		}
-		orbs := current + 1
-		if advanced != nil && effect.Prop > 0 && w.rng.IntN(100) < effect.Prop && orbs < most {
-			orbs++
-		}
-		w.setBuffValue(constant.BuffFlagCombo, min(orbs, most))
+	effect, advanced := w.levelData(uint32(constant.SkillComboAttack)), w.levelData(uint32(constant.SkillAdvancedCombo))
+	if effect == nil {
 		return
 	}
+	if advanced != nil {
+		effect = advanced
+	}
+	most := int32(effect.X) + 1
+	if current >= most {
+		return
+	}
+	orbs := current + 1
+	if advanced != nil && effect.Prop > 0 && w.rng.IntN(100) < effect.Prop && orbs < most {
+		orbs++
+	}
+	w.setBuffValue(constant.BuffFlagCombo, min(orbs, most))
 }
 
 func (w *World) addEnergy(hits int) {
@@ -48,21 +41,18 @@ func (w *World) addEnergy(hits int) {
 	if energy >= fullEnergy {
 		return
 	}
-	for _, skill := range []constant.SkillID{constant.SkillEnergyCharge, constant.SkillEnergyChargeCygnus} {
-		data := w.levelData(uint32(skill))
-		if data == nil {
-			continue
-		}
-		charge := &response.UpdateSelfBuff{BuffID: int32(skill), Buffs: []dto.BuffEntry{{Buff: constant.BuffFlagEnergyCharge, Value: min(energy+int32(data.X*hits), fullEnergy)}}}
-		if charge.Buffs[0].Value == fullEnergy {
-			charge.Duration = data.Time
-			w.At(w.now.Add(data.Time), func() {
-				w.send(&response.CancelSelfBuff{Buffs: []constant.BuffFlag{constant.BuffFlagEnergyCharge}})
-			})
-		}
-		w.send(charge)
+	data := w.levelData(uint32(constant.SkillEnergyCharge))
+	if data == nil {
 		return
 	}
+	charge := &response.UpdateSelfBuff{BuffID: int32(constant.SkillEnergyCharge), Buffs: []dto.BuffEntry{{Buff: constant.BuffFlagEnergyCharge, Value: min(energy+int32(data.X*hits), fullEnergy)}}}
+	if charge.Buffs[0].Value == fullEnergy {
+		charge.Duration = data.Time
+		w.At(w.now.Add(data.Time), func() {
+			w.send(&response.CancelSelfBuff{Buffs: []constant.BuffFlag{constant.BuffFlagEnergyCharge}})
+		})
+	}
+	w.send(charge)
 }
 
 func (w *World) spendOrbs(n int32) {

@@ -18,17 +18,13 @@ func (ch *Character) inBerserk() bool {
 // comboPercent is the damage percent the character's combo orbs give an attack, a finisher's or another's. The client
 // counts the orbs one less than the stored value.
 func (ch *Character) comboPercent(finisher bool) float64 {
-	baseID, advancedID, capLevel := constant.SkillComboAttack, constant.SkillAdvancedCombo, 30
-	if ch.class >= constant.ClassNoblesse {
-		baseID, advancedID, capLevel = constant.SkillComboAttackCygnus, constant.SkillAdvancedComboCygnus, 20
-	}
-	skill := ch.skills.LevelData(baseID)
+	skill := ch.skills.LevelData(constant.SkillComboAttack)
 	if skill == nil {
 		return 100
 	}
-	level := ch.skills.Level(uint32(baseID))
-	if level >= capLevel {
-		if advanced := ch.skills.LevelData(advancedID); advanced != nil {
+	level := ch.skills.Level(uint32(constant.SkillComboAttack))
+	if level >= 30 {
+		if advanced := ch.skills.LevelData(constant.SkillAdvancedCombo); advanced != nil {
 			skill = advanced
 		}
 	}
@@ -46,16 +42,16 @@ func (ch *Character) damageStats() (damageStats, damageModifiers) {
 	s.INT += math.Trunc(float64(ch.stats.base.int) * mapleWarrior / 100)
 	s.LUK += math.Trunc(float64(ch.stats.base.luk) * mapleWarrior / 100)
 	s.MAD += s.INT
-	if s.Weapon == constant.WeaponTypeNone && (s.Class.Of(constant.ClassPirate) || s.Class.Of(constant.ClassThunderBreaker1)) {
+	if s.Weapon == constant.WeaponTypeNone && s.Class.Of(constant.ClassPirate) {
 		s.PAD += min(math.Trunc(.7*float64(s.Level)+10), 31)
 	}
 
 	switch {
-	case s.Class.Of(constant.ClassBrawler) || s.Class.Of(constant.ClassThunderBreaker2):
+	case s.Class.Of(constant.ClassBrawler):
 		s.ACC += math.Trunc(.9*s.DEX + .3*s.LUK)
-	case s.Class.Of(constant.ClassBowman) || s.Class.Of(constant.ClassWindArcher1),
-		s.Class.Of(constant.ClassThief) || s.Class.Of(constant.ClassNightWalker1),
-		s.Class.Of(constant.ClassPirate) || s.Class.Of(constant.ClassThunderBreaker1):
+	case s.Class.Of(constant.ClassBowman),
+		s.Class.Of(constant.ClassThief),
+		s.Class.Of(constant.ClassPirate):
 		s.ACC += math.Trunc(.6*s.DEX + .3*s.LUK)
 	default:
 		s.ACC += math.Trunc(.8*s.DEX + .5*s.LUK)
@@ -63,21 +59,17 @@ func (ch *Character) damageStats() (damageStats, damageModifiers) {
 	accuracySkills := []constant.SkillID{
 		constant.SkillTheBlessingOfAmazon,
 		constant.SkillNimbleBody,
-		constant.SkillNimbleBodyCygnus,
 		constant.SkillBulletTime,
-		constant.SkillBulletTimeCygnus,
 	}
 	for _, id := range accuracySkills {
 		if p := ch.skills.LevelData(id); p != nil {
 			s.ACC += float64(p.X)
 		}
 	}
-	for _, id := range []constant.SkillID{constant.SkillBlessingOfTheFairy, constant.SkillBlessingOfTheFairyCygnus} {
-		if p := ch.skills.LevelData(id); p != nil {
-			s.PAD += float64(p.X)
-			s.MAD += float64(p.Y)
-			s.ACC += float64(p.Z)
-		}
+	if p := ch.skills.LevelData(constant.SkillBlessingOfTheFairy); p != nil {
+		s.PAD += float64(p.X)
+		s.MAD += float64(p.Y)
+		s.ACC += float64(p.Z)
 	}
 
 	b := damageModifiers{
@@ -111,11 +103,7 @@ func (ch *Character) damageStats() (damageStats, damageModifiers) {
 	// Energy charge's PAD is active only in the charged state. The server buff
 	// value is authoritative; include its source PAD for an upper envelope.
 	if ch.buffs.value(constant.BuffFlagEnergyCharge) > 0 {
-		energyCharge := constant.SkillEnergyCharge
-		if s.Class >= constant.ClassNoblesse {
-			energyCharge = constant.SkillEnergyChargeCygnus
-		}
-		if p := ch.skills.LevelData(energyCharge); p != nil {
+		if p := ch.skills.LevelData(constant.SkillEnergyCharge); p != nil {
 			b.EnergyPAD = float64(p.PAD)
 		}
 	}
@@ -123,7 +111,6 @@ func (ch *Character) damageStats() (damageStats, damageModifiers) {
 	amplificationSkills := []constant.SkillID{
 		constant.SkillElementAmplification,
 		constant.SkillElementAmplification2210001,
-		constant.SkillElementAmplificationCygnus,
 	}
 	for _, id := range amplificationSkills {
 		if p := ch.skills.LevelData(id); p != nil {
@@ -151,9 +138,9 @@ func (ch *Character) damageStats() (damageStats, damageModifiers) {
 			b.ChargeElement = "f"
 		case constant.SkillIceChargeSword, constant.SkillBlizzardChargeBw:
 			b.ChargeElement = "i"
-		case constant.SkillThunderChargeSword, constant.SkillLightningChargeBw, constant.SkillLightningCharge:
+		case constant.SkillThunderChargeSword, constant.SkillLightningChargeBw:
 			b.ChargeElement = "l"
-		case constant.SkillHolyChargeSword, constant.SkillDivineChargeMace, constant.SkillRadiantCharge:
+		case constant.SkillHolyChargeSword, constant.SkillDivineChargeMace:
 			b.ChargeElement = "h"
 		}
 	}

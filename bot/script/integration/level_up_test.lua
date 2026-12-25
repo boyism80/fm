@@ -6,7 +6,6 @@ local MAX_HP = 0x800
 local MAX_MP = 0x2000
 local AVAILABLE_SP = 0x8000
 local WARRIOR = 100
-local NOBLESSE = 1000
 local START_HP = 1000
 local START_MP = 1000
 local EQUIP = 1
@@ -53,36 +52,11 @@ local function level_up(ctx, bot, level, class, exp, items)
     return p
 end
 
-local function noblesse_sp(ctx)
-    local p = level_up(ctx, ctx:bot(0), 2, NOBLESSE, 1000)
-    if p == nil then
-        return false
-    end
-    if p.stats[AVAILABLE_SP] ~= nil and p.stats[AVAILABLE_SP] ~= 0 then
-        return ctx:fail(string.format("노블레스가 레벨 %d에서 SP %d를 받음", p.stats[LEVEL], p.stats[AVAILABLE_SP]))
-    end
-    return true
-end
-
-local function cygnus_level_exp(ctx)
-    for _, case in ipairs({ { class = NOBLESSE, exp = 236 }, { class = 0, exp = 0 } }) do
-        local p = level_up(ctx, ctx:bot(0), 10, case.class, 1716)
-        if p == nil then
-            return false
-        end
-        if p.stats[LEVEL] ~= 11 or p.stats[EXP] ~= case.exp then
-            return ctx:fail(string.format("직업 %d가 레벨 %d, 경험치 %s로 시작함 (기대 11, %d)", case.class,
-                p.stats[LEVEL], tostring(p.stats[EXP]), case.exp))
-        end
-    end
-    return true
-end
-
--- An explorer's first advancement adds 200~250 max HP and four slots to each tab, fills HP, and shows the others the
--- effect; a Cygnus advancement only fills HP.
+-- The first advancement adds 200~250 max HP and four slots to each tab, fills HP, and shows the others the
+-- effect.
 local function class_change(ctx)
     local bot, observer = ctx:bot(0), ctx:bot(1)
-    for _, case in ipairs({ { from = 0, to = WARRIOR, hp = { 200, 250 }, slots = 36 }, { from = NOBLESSE, to = 1100, hp = { 0, 0 } } }) do
+    for _, case in ipairs({ { from = 0, to = WARRIOR, hp = { 200, 250 }, slots = 36 } }) do
         if pq.command(bot, "/봇초기화 10 " .. case.from .. " 0 - -", "봇초기화 완료") == false then
             return ctx:fail("봇 초기화 실패")
         end
@@ -173,14 +147,12 @@ local function equipped_int_mp(ctx)
 end
 
 test_suite {
-    name = "LevelUp: 초보 직업 SP·시그너스 경험치 보너스·직업별 HP 증가량·장비 INT의 MP 증가량·전직 보상",
+    name = "LevelUp: 직업별 HP 증가량·장비 INT의 MP 증가량·전직 보상",
     bot_count = 2,
 
     scenarios = {
-        noblesse_sp,
         warrior_hp,
         equipped_int_mp,
-        cygnus_level_exp,
         class_change,
         fourth_class_skills,
     },

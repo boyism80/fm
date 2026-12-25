@@ -993,12 +993,10 @@ func (b *Bot) forecastRoute(resources *wz.Resources, id uint32) routeKey {
 
 func (b *Bot) routeOn(resources *wz.Resources, id uint32, speed, jump, mp int) routeKey {
 	key := routeKey{mapID: id, speed: speed, jump: jump}
-	for _, skill := range []constant.SkillID{constant.SkillFlashJump, constant.SkillFlashJumpCygnus} {
-		if level := b.Skills[uint32(skill)]; level > 0 {
-			key.flash, key.flashLevel = uint32(skill), int(level)
-		}
+	if level := b.Skills[uint32(constant.SkillFlashJump)]; level > 0 {
+		key.flash, key.flashLevel = uint32(constant.SkillFlashJump), int(level)
 	}
-	for _, skill := range []constant.SkillID{constant.SkillTeleport, constant.SkillTeleport2201002, constant.SkillTeleport2301001, constant.SkillTeleportCygnus} {
+	for _, skill := range []constant.SkillID{constant.SkillTeleport, constant.SkillTeleport2201002, constant.SkillTeleport2301001} {
 		level := b.Skills[uint32(skill)]
 		if sk := resources.Skills[uint32(skill)]; level > 0 && sk != nil && sk.LevelData[int(level)] != nil && sk.LevelData[int(level)].MPCon <= mp {
 			key.teleport, key.teleportLevel, key.teleportRange = uint32(skill), int(level), int(sk.LevelData[int(level)].Range)

@@ -9,14 +9,14 @@ import (
 )
 
 var itemMakeClassBits = []struct {
-	mask    int
-	classes []constant.ClassType
+	mask  int
+	class constant.ClassType
 }{
-	{0x1, []constant.ClassType{constant.ClassWarrior, constant.ClassDawnWarrior1}},
-	{0x2, []constant.ClassType{constant.ClassMagician, constant.ClassBlazeWizard1}},
-	{0x4, []constant.ClassType{constant.ClassBowman, constant.ClassWindArcher1}},
-	{0x8, []constant.ClassType{constant.ClassThief, constant.ClassNightWalker1}},
-	{0x10, []constant.ClassType{constant.ClassPirate, constant.ClassThunderBreaker1}},
+	{0x1, constant.ClassWarrior},
+	{0x2, constant.ClassMagician},
+	{0x4, constant.ClassBowman},
+	{0x8, constant.ClassThief},
+	{0x10, constant.ClassPirate},
 }
 
 var makerBonusStats = map[string]string{
@@ -80,7 +80,7 @@ func loadItemMake(path string) (map[uint32]*ItemMakeRecipe, error) {
 		var classes []constant.ClassType
 		for _, bit := range itemMakeClassBits {
 			if mask&bit.mask != 0 {
-				classes = append(classes, bit.classes...)
+				classes = append(classes, bit.class)
 			}
 		}
 		for _, entry := range group.Children {

@@ -77,14 +77,6 @@ local function mp_recover_check(me)
                 return effect.mp
             end
         end
-    elseif me:class_of(Class.DawnWarrior3) then
-        local s = me:skill(Skill.ImprovingMpRecoveryCygnus)
-        if s ~= nil then
-            local effect = s:effect()
-            if effect ~= nil and effect.mp > 0 then
-                return effect.mp
-            end
-        end
     end
     return 0
 end
@@ -291,8 +283,6 @@ return {
         local s
         if me:class_of(Class.Assassin) then
             s = me:skill(Skill.ClawMastery)
-        elseif me:class_of(Class.NightWalker2) then
-            s = me:skill(Skill.ClawMasteryCygnus)
         elseif me:class_of(Class.Gunslinger) then
             s = me:skill(Skill.GunMastery)
         end

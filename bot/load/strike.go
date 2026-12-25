@@ -147,10 +147,6 @@ func (a *BotActor) muzzle(skill uint32, me types.Point[int16], left bool) types.
 		ahead = int16(a.swingReach())
 	case constant.SkillBattleshipCannon, constant.SkillBattleshipTorpedo:
 		ahead = 30
-	case constant.SkillSoulBlade:
-		ahead = 70
-	case constant.SkillSharkWave:
-		ahead = 150
 	}
 	if left {
 		ahead = -ahead

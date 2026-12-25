@@ -10,8 +10,6 @@ local function element_amp_from_class(me)
         skill_id = Skill.ElementAmplification
     elseif me:class_of(Class.IlWizard) then
         skill_id = Skill.ElementAmplification2210001
-    elseif me:class_of(Class.BlazeWizard1) then
-        skill_id = Skill.ElementAmplificationCygnus
     end
     if skill_id == nil then
         return amp
@@ -465,32 +463,18 @@ M.increment_combo_orbs = function(me, targets, skill)
         return
     end
 
-    local shout_hero = Skill.Shout
-    local shout_dw = Skill.DawnWarriorShout
     if skill ~= nil then
         local wz = skill:wz()
         if wz ~= nil then
             local sid = wz:id()
-            if sid == shout_hero or sid == shout_dw then
+            if sid == Skill.Shout then
                 return
             end
         end
     end
 
-    local combo_skill = nil
-    local adv_skill = nil
-    if me:class_of(Class.Crusader) then
-        combo_skill = Skill.ComboAttack
-        adv_skill = Skill.AdvancedCombo
-    elseif me:class_of(Class.DawnWarrior3) then
-        combo_skill = Skill.DawnWarriorComboAttack
-        adv_skill = Skill.DawnWarriorAdvancedCombo
-    else
-        return
-    end
-
-    local combo = me:skill(combo_skill)
-    local adv = me:skill(adv_skill)
+    local combo = me:skill(Skill.ComboAttack)
+    local adv = me:skill(Skill.AdvancedCombo)
     if combo == nil then
         return
     end

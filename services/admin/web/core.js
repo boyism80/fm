@@ -53,10 +53,8 @@ const CLASSES = {
     800: "매니저",
     900: "GM",
     910: "슈퍼 GM",
-    1000: "노블레스",
 };
-const KNIGHTS = { 11: "소울마스터", 12: "플레임위자드", 13: "윈드브레이커", 14: "나이트워커", 15: "스트라이커" };
-const classOf = (id) => CLASSES[id] ?? KNIGHTS[Math.floor(id / 100)] ?? `클래스 ${id}`;
+const classOf = (id) => CLASSES[id] ?? `클래스 ${id}`;
 
 class Refused extends Error {
     constructor(message, status) {

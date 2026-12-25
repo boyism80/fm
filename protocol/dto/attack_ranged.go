@@ -15,7 +15,6 @@ type RangedAttackInfo struct {
 	Damages    []AttackPair
 	Position   types.Vector2[int16]
 	Muzzle     types.Vector2[int16]
-	SparkTick  uint32
 }
 
 func (a *RangedAttackInfo) Deserialize(sr *stream.StreamReader) {
@@ -29,9 +28,6 @@ func (a *RangedAttackInfo) Deserialize(sr *stream.StreamReader) {
 	a.Damages = a.AttackHeader.parseNormalDamages(sr, 14)
 	a.Position = types.Vector2[int16]{X: sr.Read16(), Y: sr.Read16()}
 	a.Muzzle = types.Vector2[int16]{X: sr.Read16(), Y: sr.Read16()}
-	if constant.SkillID(a.Skill) == constant.SkillSpark {
-		a.SparkTick = sr.ReadU32()
-	}
 }
 
 func (a *RangedAttackInfo) Serialize(sw *stream.StreamWriter) error {
@@ -47,9 +43,6 @@ func (a *RangedAttackInfo) Serialize(sw *stream.StreamWriter) error {
 	sw.Write16(a.Position.Y)
 	sw.Write16(a.Muzzle.X)
 	sw.Write16(a.Muzzle.Y)
-	if constant.SkillID(a.Skill) == constant.SkillSpark {
-		sw.WriteU32(a.SparkTick)
-	}
 	return nil
 }
 
@@ -66,7 +59,7 @@ func (a *RangedAttackInfo) MarkStates(arrow, partner bool) {
 	if arrow {
 		a.Flags |= soulArrow
 	}
-	if partner && constant.SkillID(a.Skill) != constant.SkillVampire {
+	if partner {
 		a.Flags |= shadowPartner
 	}
 }
@@ -76,8 +69,7 @@ func (a *RangedAttackInfo) spiritItem() bool {
 		return false
 	}
 	switch constant.SkillID(a.Skill) {
-	case constant.SkillShadowMeso, constant.SkillShowdown, constant.SkillShowdown4221003, constant.SkillBarrage, constant.SkillSoulBlade,
-		constant.SkillStormSpike, constant.SkillVampire, constant.SkillSpark, constant.SkillSharkWave:
+	case constant.SkillShadowMeso, constant.SkillShowdown, constant.SkillShowdown4221003, constant.SkillBarrage:
 		return false
 	}
 	return true

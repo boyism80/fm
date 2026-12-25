@@ -107,8 +107,6 @@ local function apply_element_amplification_mp_cost(me, skill, mp_con)
         amp = me:skill(Skill.ElementAmplification)
     elseif me:class_of(Class.IlMage) then
         amp = me:skill(Skill.ElementAmplification2210001)
-    elseif me:class_of(Class.BlazeWizard3) then
-        amp = me:skill(Skill.ElementAmplificationCygnus)
     end
 
     if amp == nil or amp:level() <= 0 then
@@ -176,15 +174,7 @@ local function pay_skill_cost(me, skill)
 end
 
 local function on_energy_charge(me, damages)
-    local ec
-    if me:class_of(Class.Brawler) then
-        ec = me:skill(Skill.EnergyCharge)
-    elseif me:class_of(Class.ThunderBreaker2) then
-        ec = me:skill(Skill.EnergyChargeCygnus)
-    else
-        return
-    end
-
+    local ec = me:skill(Skill.EnergyCharge)
     if ec == nil then
         return
     end
@@ -284,22 +274,6 @@ local function on_hamstring_slow(me, damages)
     end
 end
 
-local function on_dark_sight(me, hit)
-    if not (me:class_of(Class.NightWalker1) or me:class_of(Class.WindArcher2)) then
-        return
-    end
-
-    if me:buff(BuffFlag.Darksight) == nil then
-        return
-    end
-
-    if not hit then
-        return
-    end
-
-    me:unbuff(BuffFlag.Darksight)
-end
-
 return {
     on_passive = function(me, skill)
     end,
@@ -336,7 +310,6 @@ return {
         if hit then
             on_energy_charge(me, damages)
         end
-        on_dark_sight(me, hit)
         combat.reflect_mob_attack_damage(me, damages, attack_info)
     end
 }

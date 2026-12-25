@@ -92,17 +92,14 @@ func (ch *Character) clearItemEffect() {
 	}
 }
 
-// ThrowBomb shows the others the bomb the character throws. A client quits on a skill it does not know, so only the two
-// that throw one pass.
+// ThrowBomb shows the others the bomb the character throws. A client quits on a skill it does not know, so only the
+// one that throws it passes.
 func (ch *Character) ThrowBomb(skillID uint32, from types.Point[int32], held uint32) {
 	if ch.GetMap() == nil || !ch.IsAlive() || ch.Spectating() {
 		return
 	}
-	switch constant.SkillID(skillID) {
-	case constant.SkillGrenade, constant.SkillPoisonBomb:
-		if ch.skills.Level(skillID) > 0 {
-			ch.listener.OnThrowBomb(ch, skillID, from, held)
-		}
+	if constant.SkillID(skillID) == constant.SkillGrenade && ch.skills.Level(skillID) > 0 {
+		ch.listener.OnThrowBomb(ch, skillID, from, held)
 	}
 }
 

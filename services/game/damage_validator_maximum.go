@@ -57,7 +57,6 @@ type damageModifiers struct {
 	Berserk             float64
 	HomingPercent       float64
 	ShadowPercent       float64
-	ExtraPercent        float64
 	AssassinateSeconds  float64
 	SkillDamageOverride float64
 	Double              bool
@@ -179,7 +178,7 @@ func (a attack) physicalBase(w float64) (damageRange, error) {
 	case constant.WeaponTypeSword1H:
 		return formula(str, 4, a.stats.DEX, 100), nil
 	case constant.WeaponTypeDagger:
-		if a.stats.Class.Of(constant.ClassThief) || a.stats.Class.Of(constant.ClassNightWalker1) {
+		if a.stats.Class.Of(constant.ClassThief) {
 			return formula(luk, 3.6, a.stats.STR+a.stats.DEX, 100), nil
 		}
 		return formula(str, 4, a.stats.DEX, 100), nil
@@ -211,7 +210,7 @@ func (a attack) physicalBase(w float64) (damageRange, error) {
 		return formula(dex, c, a.stats.STR, 100).union(formula(dex, 1, a.stats.STR, 200)), nil
 	case constant.WeaponTypeClaw:
 		switch a.skill {
-		case constant.SkillLuckySeven, constant.SkillTripleThrow, constant.SkillLuckySevenCygnus, constant.SkillTripleThrowCygnus:
+		case constant.SkillLuckySeven, constant.SkillTripleThrow:
 			return newDamageRange(.5*a.stats.LUK, a.stats.LUK).scale(5 * w / 100), nil
 		}
 		other := a.stats.STR + a.stats.DEX
@@ -241,7 +240,7 @@ func (a attack) maximum() (uint32, error) {
 	}
 
 	// Dojo HP damage precedes ordinary hit and invincibility checks.
-	if a.skill == constant.SkillBambooRain || a.skill == constant.SkillBambooRainCygnus {
+	if a.skill == constant.SkillBambooRain {
 		return a.mob.GetMaxHp(), nil
 	}
 
@@ -365,12 +364,9 @@ func (a attack) ordinary() (float64, error) {
 		if a.kind == attackPhysical && a.skill == constant.SkillAssassinate {
 			d = d.scale(math.Trunc(min(a.data.Time.Seconds(), max(0, a.modifiers.AssassinateSeconds))/3) + 1)
 		}
-		if a.modifiers.ExtraPercent != 0 {
-			d = d.scale(a.modifiers.ExtraPercent / 100)
-		}
 		if a.charge > 0 {
 			denom := 2000.0
-			if a.skill == constant.SkillCorkscrewBlow || a.skill == constant.SkillCorkscrewBlowCygnus {
+			if a.skill == constant.SkillCorkscrewBlow {
 				denom = 1000
 			}
 			d = d.scale((10 + math.Trunc(90*min(float64(a.charge), denom)/denom)) / 100)
@@ -387,7 +383,7 @@ func (a attack) ordinary() (float64, error) {
 		d = d.scale(2)
 	}
 
-	if a.kind == attackPhysical && (a.skill == constant.SkillSnatch || a.skill == constant.SkillSnatchCygnus) {
+	if a.kind == attackPhysical && a.skill == constant.SkillSnatch {
 		switch a.hit {
 		case 4:
 			d = d.scale(2)
@@ -550,18 +546,10 @@ func (a attack) magic() (damageRange, bool) {
 	return d, true
 }
 
-// summon is what a physical summon hits for, as the client reckons it (0x6578BF): an explorer's by DEX over STR,
-// whatever the class, and only a Cygnus Knight's by the stats of its class.
+// summon is what a physical summon hits for, as the client reckons it (0x6578BF): by DEX over STR, whatever the
+// class.
 func (a attack) summon() damageRange {
-	p, secondary := a.stats.DEX, a.stats.STR
-	switch {
-	case a.stats.Class.Of(constant.ClassDawnWarrior1) || a.stats.Class.Of(constant.ClassThunderBreaker1):
-		p, secondary = a.stats.STR, a.stats.DEX
-	case a.stats.Class.Of(constant.ClassNightWalker1):
-		p, secondary = a.stats.LUK, a.stats.DEX
-	}
-
-	d := newDamageRange(.7*p, p).scale(2.5).add(damageRange{secondary, secondary})
+	d := newDamageRange(.7*a.stats.DEX, a.stats.DEX).scale(2.5).add(damageRange{a.stats.STR, a.stats.STR})
 	d = d.scale(float64(a.data.PAD) / 100)
 	return a.skillElement(d, 1)
 }

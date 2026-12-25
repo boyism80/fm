@@ -88,7 +88,7 @@ func (s *ActiveSkill) Deserialize(reader *stream.StreamReader) {
 			s.MagnetMobData.Mobs = append(s.MagnetMobData.Mobs, entry)
 		}
 		s.MagnetMobData.Direction = reader.ReadU8()
-	case uint32(constant.SkillPuppet), uint32(constant.SkillPuppet3211002), uint32(constant.SkillPuppetCygnus),
+	case uint32(constant.SkillPuppet), uint32(constant.SkillPuppet3211002),
 		uint32(constant.SkillOctopus), uint32(constant.SkillWrathOfTheOctopus):
 		s.Spot = &SummonSpot{}
 		s.Spot.Position.X = reader.Read16()

@@ -1,12 +1,9 @@
 export type RankingKind = "overall" | "fame" | "guild";
 
-// Jobs follow the official ranking page: explorers by branch, every other family as one job. job_group is the base
-// class of the branch or family (0, 100..500, 1000, 2000); job_id is the base class of the line, and there is none
-// before the class has picked its line (beginners, the first explorer class, Noblesse).
-export const JOB_GROUP_SQL = "CASE WHEN class_id < 1000 THEN class_id / 100 * 100 ELSE class_id / 1000 * 1000 END";
-export const JOB_ID_SQL =
-    "CASE WHEN class_id < 1000 THEN CASE WHEN class_id % 100 = 0 THEN NULL ELSE class_id - class_id % 10 END " +
-    "ELSE CASE WHEN class_id % 1000 = 0 THEN NULL ELSE class_id - class_id % 100 END END";
+// Jobs follow the official ranking page. job_group is the base class of the branch (0, 100..500); job_id is the base
+// class of the line, and there is none before the class has picked its line (beginners, the first class).
+export const JOB_GROUP_SQL = "class_id / 100 * 100";
+export const JOB_ID_SQL = "CASE WHEN class_id % 100 = 0 THEN NULL ELSE class_id - class_id % 10 END";
 // GM classes (900, 910) are never ranked.
 export const RANKED_CLASS_SQL = "class_id / 100 <> 9";
 

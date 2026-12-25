@@ -62,12 +62,9 @@ func keyDownSkill(skill uint32) bool {
 		constant.SkillBigBang2321001,
 		constant.SkillPiercing,
 		constant.SkillStormArrow,
-		constant.SkillStormArrowCygnus,
 		constant.SkillCorkscrewBlow,
-		constant.SkillCorkscrewBlowCygnus,
 		constant.SkillRapidFire,
-		constant.SkillGrenade,
-		constant.SkillPoisonBomb:
+		constant.SkillGrenade:
 		return true
 	}
 	return false

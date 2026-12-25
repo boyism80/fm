@@ -40,7 +40,7 @@ func (p *UpdateSelfBuff) Serialize(writer *stream.StreamWriter) error {
 	}
 
 	switch constant.SkillID(uint32(p.BuffID)) {
-	case constant.SkillEnergyCharge, constant.SkillEnergyChargeCygnus:
+	case constant.SkillEnergyCharge:
 		energy := int32(0)
 		for _, buff := range buffs {
 			if buff.Buff == constant.BuffFlagEnergyCharge {
@@ -59,7 +59,7 @@ func (p *UpdateSelfBuff) Serialize(writer *stream.StreamWriter) error {
 			writer.Write32(0)
 		}
 		return nil
-	case constant.SkillDash, constant.SkillDashCygnus:
+	case constant.SkillDash:
 		writer.WriteU16(0)
 		sid := int64(p.BuffID)
 		for _, buff := range buffs {
@@ -71,7 +71,7 @@ func (p *UpdateSelfBuff) Serialize(writer *stream.StreamWriter) error {
 		writer.WriteU16(0)
 		writer.WriteU16(0)
 		return nil
-	case constant.SkillWindBooster, constant.SkillWindBoosterCygnus, constant.SkillTimeLeap:
+	case constant.SkillWindBooster, constant.SkillTimeLeap:
 		writer.WriteU16(0)
 		sid := int64(p.BuffID)
 		for _, buff := range buffs {

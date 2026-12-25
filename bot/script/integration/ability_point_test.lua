@@ -7,7 +7,7 @@ local MAX_STAT = 999
 local MAX_HP = 0x800
 local MAX_MP = 0x2000
 local PIRATE = 500
-local BLAZE_WIZARD = 1200
+local MAGICIAN = 200
 
 local function check(ctx, ok, message)
     if ok == false then
@@ -51,7 +51,7 @@ local function class_hp_mp(ctx)
     local bot = ctx:bot(0)
     local cases = {
         { class = PIRATE, stat = MAX_HP, low = 16, high = 20, label = "해적 HP" },
-        { class = BLAZE_WIZARD, stat = MAX_MP, low = 10, high = 20, label = "플레임위자드 MP" },
+        { class = MAGICIAN, stat = MAX_MP, low = 10, high = 20, label = "매지션 MP" },
     }
     for _, case in ipairs(cases) do
         if pq.command(bot, "/봇초기화 30 " .. case.class .. " 0 -", "봇초기화 완료") == false then

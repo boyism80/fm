@@ -157,12 +157,11 @@ type Skill struct {
 var meleeSkills = []int{
 	1009, 1001004, 1001005, 1111008, 1121008, 1221011, 1311001, 1311002, 1311003, 1311004, 3101003, 3201003, 4001334,
 	4121008, 4201004, 4201005, 4211002, 4211004, 4221001, 4221007, 5001001, 5001002, 5101002, 5101003, 5111002,
-	5111004, 5111006, 5121001, 5121004, 5121005, 5121007, 5201004, 5221003, 10001009, 11001002, 11001003, 11111004,
-	11111006, 15001001, 15001002, 15101005, 15111001, 15111003, 15111004,
+	5111004, 5111006, 5121001, 5121004, 5121005, 5121007, 5201004, 5221003,
 }
 
 // FitsWeapon reports whether a character holding a weapon of this type may use the skill, as the client checks it
-// (0x63AAA5): by the skill's WZ weapon, any when it has none, but for knuckle and Cygnus skills it names itself, and
+// (0x63AAA5): by the skill's WZ weapon, any when it has none, but for knuckle skills it names itself, and
 // a charge goes on a sword or on a blunt weapon by its own (Skill_Dispatch 0x7BB304).
 func (s *Skill) FitsWeapon(weaponType int) bool {
 	switch s.ID {
@@ -170,15 +169,10 @@ func (s *Skill) FitsWeapon(weaponType int) bool {
 		return weaponType == 30 || weaponType == 40
 	case 1211004, 1211006, 1211008, 1221004:
 		return weaponType == 32 || weaponType == 42
-	case 5001001, 15001001:
+	case 5001001:
 		return weaponType == 39 || weaponType == 48 || weaponType == 49
-	case 5101002, 5101003, 5101004, 5111002, 5111006, 5121001, 5121002, 5121004, 5121005, 5121007,
-		15101003, 15101005, 15111003, 15111004:
+	case 5101002, 5101003, 5101004, 5111002, 5111006, 5121001, 5121002, 5121004, 5121005, 5121007:
 		return weaponType == 39 || weaponType == 48
-	case 11101004, 11111006:
-		return weaponType == 30 || weaponType == 40
-	case 12101006, 12111005, 12111006:
-		return weaponType == 37 || weaponType == 38
 	}
 	return s.Weapon == 0 || s.Weapon == weaponType
 }
@@ -198,13 +192,13 @@ const (
 
 func (s *Skill) State() SkillState {
 	switch s.ID {
-	case 5111006, 15111003:
+	case 5111006:
 		return SkillStateMorph
 	case 5121004, 5121005:
 		return SkillStateSuperMorph
-	case 1111003, 1111004, 1111005, 1111006, 11111002, 11111003:
+	case 1111003, 1111004, 1111005, 1111006:
 		return SkillStateCombo
-	case 5111002, 5111004, 15101005, 15111001:
+	case 5111002, 5111004:
 		return SkillStateFullEnergy
 	case 1211002:
 		return SkillStateCharge
@@ -225,8 +219,7 @@ func (s *Skill) Unhides() bool {
 }
 
 var morphSkills = []uint32{
-	5121004, 5111006, 15111003, 5121005, 5101006, 15101002, 5121000, 5121009, 15111005, 5121010, 5121008, 5111002,
-	15101005, 5111004, 15111001, 15001004, 15101006, 15111006,
+	5121004, 5111006, 5121005, 5101006, 5121000, 5121009, 5121010, 5121008, 5111002, 5111004,
 }
 
 func (s *Skill) Morphable() bool {
@@ -234,7 +227,7 @@ func (s *Skill) Morphable() bool {
 }
 
 var ridingSkills = []uint32{
-	1004, 10001004, 5201002, 5201003, 5211001, 5211002, 5211004, 5211005, 5220002, 5221000, 5221007, 5221008, 5221010,
+	1004, 5201002, 5201003, 5211001, 5211002, 5211004, 5211005, 5220002, 5221000, 5221007, 5221008, 5221010,
 }
 
 func (s *Skill) Rideable() bool {
@@ -266,19 +259,19 @@ func (st SkillState) Breaks() bool {
 func (st SkillState) Sources() []uint32 {
 	switch st {
 	case SkillStateMorph:
-		return []uint32{5111005, 5121003, 15111002}
+		return []uint32{5111005, 5121003}
 	case SkillStateSuperMorph:
 		return []uint32{5121003}
 	case SkillStateCombo:
-		return []uint32{1111002, 11111001}
+		return []uint32{1111002}
 	case SkillStateFullEnergy:
-		return []uint32{5110001, 15100004}
+		return []uint32{5110001}
 	case SkillStateCharge:
 		return []uint32{1211003, 1211004, 1211005, 1211006, 1211007, 1211008, 1221003, 1221004}
 	case SkillStateBattleship:
 		return []uint32{5221006}
 	case SkillStateDarkSight:
-		return []uint32{4001003, 14001003}
+		return []uint32{4001003}
 	}
 	return nil
 }
@@ -295,7 +288,7 @@ func (s *Skill) DefaultMasterLevel() int {
 
 func (s *Skill) LearnableBy(class constant.ClassType) bool {
 	if s.Class == constant.ClassBeginner {
-		return class < constant.ClassNoblesse
+		return true
 	}
 	return class.Of(s.Class)
 }

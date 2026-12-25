@@ -348,7 +348,7 @@ func (w *World) cast(p *request.ActiveSkill) {
 var charges = []constant.SkillID{
 	constant.SkillFireChargeSword, constant.SkillFireChargeBw, constant.SkillIceChargeSword, constant.SkillBlizzardChargeBw,
 	constant.SkillThunderChargeSword, constant.SkillLightningChargeBw, constant.SkillHolyChargeSword,
-	constant.SkillDivineChargeMace, constant.SkillLightningCharge, constant.SkillRadiantCharge,
+	constant.SkillDivineChargeMace,
 }
 
 func (w *World) buffOf(skill uint32) (castBuff, bool) {
@@ -625,7 +625,7 @@ func (w *World) mpCost(data *wz.SkillLevelData) int {
 	}
 	cost := data.MPCon
 	if data.MAD > 0 {
-		for _, id := range []constant.SkillID{constant.SkillElementAmplification, constant.SkillElementAmplification2210001, constant.SkillElementAmplificationCygnus} {
+		for _, id := range []constant.SkillID{constant.SkillElementAmplification, constant.SkillElementAmplification2210001} {
 			if amp := w.levelData(uint32(id)); amp != nil && amp.X > 0 {
 				cost = cost * amp.X / 100
 				break

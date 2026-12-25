@@ -24,21 +24,16 @@ local GRENADE = 5201002
 local LUCKY_SEVEN = 4001344
 local POISON_MIST = 2111003
 local MOB_POISON = 0x200
-local POISON_BOMB = 14111006
 local RECOVERY = 1001
 local NIMBLE_FEET = 1002
 local ECHO_OF_HERO = 1005
 local RANGER = 311
 local MORTAL_BLOW = 3110001
 -- Does not move, so it stays in the small poison bomb mist.
-local POISON_FLOWER = 9300174
 -- Takes mob hits (damagedByMob), so player skills cannot stun, slow, or poison it.
 local MOON_BUNNY = 9300061
-local SOUL_CHARGE = 11111007
-local DAWN_WARRIOR3 = 1111
 local SWORD = 1302000
 -- Immune to lightning, neutral to holy, and not a boss.
-local LIGHTNING_IMMUNE = 8148001
 local CRUSADER = 111
 local COMBO_ATTACK = 1111002
 local COMA = 1111005
@@ -51,7 +46,6 @@ local MUSHMOM = 6130101
 local PRIEST = 231
 local ROGUE = 400
 local HERMIT = 411
-local NIGHT_WALKER = 1411
 local FP_MAGE = 211
 local GM = 900
 local EQUIP = 1
@@ -60,7 +54,6 @@ local RED_POTION = 2000000
 local ALCHEMIST = 4110000
 local DARK_SIGHT = 4001003
 local DARK_SIGHT_SPEED = -30
-local ALCHEMIST_CYGNUS = 14110003
 local IMPROVING_MP_RECOVERY = 2000000
 local MP_BURN_MOB = 8110300
 local HIT_ENV = -3
@@ -531,53 +524,6 @@ local function poison_mist(ctx)
     return check(ctx, bunny_poisoned == false, "독 안개 안의 월묘가 중독됨")
 end
 
-local function poison_bomb(ctx)
-    local bot = ctx:bot(0)
-    if setup(ctx, bot, 120, NIGHT_WALKER, CLAW .. ":1," .. STAR .. ":100") == false then
-        return false
-    end
-    if pq.command(bot, "/스킬레벨 " .. POISON_BOMB .. " 30", "스킬레벨 설정") == false then
-        return ctx:fail("포이즌 봄 배우기 실패")
-    end
-    if pq.command(bot, "/마력바꾸기 3000", "마력 설정") == false then
-        return ctx:fail("마력 설정 실패")
-    end
-    local wear = req.move_item { inventory_type = EQUIP, source = bot:slot(CLAW) or 0, dest = WEAPON_SLOT, count = 1 }
-    if bot:request(resp.inventory_operation, wear, nil, 3000) == false then
-        return ctx:fail("아대 장착 실패")
-    end
-    if bot:instance_move(HUNTING_GROUND) == false then
-        return ctx:fail("사냥터 이동 실패")
-    end
-
-    -- The flower lands on the foothold below, so the bomb is thrown from where it stands.
-    local flower = bot:request(resp.spawn_mob, req.normal_chat { message = "/몬스터생성 " .. POISON_FLOWER }, function(p)
-        return p.mob.mob_id == POISON_FLOWER
-    end)
-    if flower == false then
-        return ctx:fail("포이즌 플라워 생성 응답 없음")
-    end
-    if pq.move(bot, flower.mob.position.x, flower.mob.position.y) == false then
-        return ctx:fail("포이즌 플라워 위치로 이동 실패")
-    end
-    local snail = spawn_snail(ctx, bot)
-    if snail == nil then
-        return false
-    end
-    if check(ctx, bot:shoot(snail, bot:slot(STAR), POISON_BOMB), "포이즌 봄이 맞지 않음") == false then
-        return false
-    end
-    if pq.command(bot, "/즉사 off", "즉사 상태: disabled") == false then
-        return ctx:fail("즉사 끄기 실패")
-    end
-    local p = bot:request(resp.apply_mob_buff, nil, function(p)
-        return p.oid == flower.mob.oid and math.floor(p.status / MOB_POISON) % 2 == 1
-    end, 10000)
-    -- The mist would poison the golem of a later scenario on this map.
-    bot:request(resp.notice, req.normal_chat { message = "/맵리셋 인스턴스" }, nil, 300)
-    return check(ctx, p ~= false, "포이즌 봄 독구름 안의 몹이 중독되지 않음")
-end
-
 local function hp_changed(p)
     return p.stats[HP] ~= nil
 end
@@ -626,10 +572,6 @@ end
 
 local function hermit_alchemist(ctx)
     return alchemist(ctx, ctx:bot(0), HERMIT, ALCHEMIST)
-end
-
-local function night_walker_alchemist(ctx)
-    return alchemist(ctx, ctx:bot(1), NIGHT_WALKER, ALCHEMIST_CYGNUS)
 end
 
 local function magician_mp_recovery(ctx)
@@ -832,46 +774,6 @@ local function melee(bot, oid, damage, skill_id)
             position = { x = x, y = y },
         },
     }
-end
-
-local function soul_charge(ctx)
-    local bot = ctx:bot(0)
-    if setup(ctx, bot, 70, DAWN_WARRIOR3, SWORD .. ":1") == false then
-        return false
-    end
-    local wear = req.move_item { inventory_type = EQUIP, source = bot:slot(SWORD) or 0, dest = WEAPON_SLOT, count = 1 }
-    if bot:request(resp.inventory_operation, wear, nil, 3000) == false then
-        return ctx:fail("검 착용 실패")
-    end
-    if pq.command(bot, "/스킬레벨 " .. SOUL_CHARGE .. " 20", "스킬레벨 설정") == false then
-        return ctx:fail("소울 차지 배우기 실패")
-    end
-    -- Starting stats leave the mob's defense above any hit.
-    if pq.command(bot, "/전능 999", "전능 설정") == false or pq.command(bot, "/마력바꾸기 3000", "마력 설정") == false then
-        return ctx:fail("능력치 설정 실패")
-    end
-    if pq.command(bot, "/즉사 off", "즉사 상태: disabled") == false then
-        return ctx:fail("즉사 끄기 실패")
-    end
-    if bot:instance_move(HUNTING_GROUND) == false then
-        return ctx:fail("사냥터 이동 실패")
-    end
-    if bot:request(resp.update_stats, req.active_skill { skill_id = SOUL_CHARGE, skill_level = 20 }, function(p)
-            return p.unlock_action
-        end, 3000) == false then
-        return ctx:fail("소울 차지 사용 실패")
-    end
-
-    local spawned = bot:request(resp.spawn_mob, req.normal_chat { message = "/몬스터생성 " .. LIGHTNING_IMMUNE }, function(p)
-        return p.mob.mob_id == LIGHTNING_IMMUNE
-    end)
-    if spawned == false then
-        return ctx:fail("번개 면역 몹 생성 응답 없음")
-    end
-    local hit = bot:request(resp.show_mob_hp, melee(bot, spawned.mob.oid, 10, 0), function(p)
-        return p.oid == spawned.mob.oid
-    end, 3000)
-    return check(ctx, hit ~= false, "소울 차지 공격이 번개 면역 몹에 들어가지 않음")
 end
 
 local function finisher_orbs(ctx)
@@ -1322,21 +1224,23 @@ end
 -- The others see a thrown bomb, and only of a skill the thrower has.
 local function thrown_bomb(ctx)
     local bot, observer = ctx:bot(0), ctx:bot(1)
-    if pq.command(bot, "/봇초기화 70 " .. OUTLAW .. " 0 -", "봇초기화 완료") == false
-        or pq.command(bot, "/스킬레벨 " .. GRENADE .. " 1", "스킬레벨 설정") == false then
-        return ctx:fail("폭탄 준비 실패")
+    if pq.command(bot, "/봇초기화 70 " .. OUTLAW .. " 0 -", "봇초기화 완료") == false then
+        return ctx:fail("봇 초기화 실패")
     end
     if bot:instance_move(HUNTING_GROUND) == false or observer:instance_move(HUNTING_GROUND) == false then
         return ctx:fail("사냥터 이동 실패")
     end
-    local function throw(skill, timeout)
+    local function throw(timeout)
         return bot:request_on(observer, resp.show_thrown_bomb,
-            req.throw_bomb { position = { x = 10, y = -20 }, held = 700, skill_id = skill }, nil, timeout)
+            req.throw_bomb { position = { x = 10, y = -20 }, held = 700, skill_id = GRENADE }, nil, timeout)
     end
-    if check(ctx, throw(POISON_BOMB, QUIET_MS) == false, "배우지 않은 폭탄이 보임") == false then
+    if check(ctx, throw(QUIET_MS) == false, "배우지 않은 폭탄이 보임") == false then
         return false
     end
-    local p = throw(GRENADE, 3000)
+    if pq.command(bot, "/스킬레벨 " .. GRENADE .. " 1", "스킬레벨 설정") == false then
+        return ctx:fail("폭탄 배우기 실패")
+    end
+    local p = throw(3000)
     return check(ctx,
         p ~= false and p.character_id == bot:id() and p.position.x == 10 and p.position.y == -20 and p.held == 700,
         "던진 폭탄이 다른 유저에게 보이지 않음")
@@ -1372,12 +1276,9 @@ test_suite {
         spirit_claw_stars,
         ranged_ammo,
         poison_mist,
-        poison_bomb,
         hermit_alchemist,
-        night_walker_alchemist,
         magician_mp_recovery,
         showdown_threaten,
-        soul_charge,
         finisher_orbs,
         sacrifice_boss,
         mortal_blow_cap,

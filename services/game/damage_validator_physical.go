@@ -73,23 +73,11 @@ func (v *PhysicalValidator) maximumDamages(info dto.AttackInfo) ([]dto.AttackPai
 		}
 	}
 	switch a.skill {
-	case constant.SkillPanicSword, constant.SkillPanicAxe, constant.SkillComaSword, constant.SkillComaAxe, constant.SkillPanic, constant.SkillComa:
+	case constant.SkillPanicSword, constant.SkillPanicAxe, constant.SkillComaSword, constant.SkillComaAxe:
 		a.modifiers.ComboPercent = v.ch.comboPercent(true)
 	case constant.SkillAssassinate:
 		// The server keeps no dark sight timer, so take the longest the skill allows.
 		a.modifiers.AssassinateSeconds = a.data.Time.Seconds()
-	}
-	if v.ch.buffs.value(constant.BuffFlagDarksight) > 0 && a.stats.Class >= constant.ClassNoblesse {
-		if p := v.ch.skills.LevelData(constant.SkillVanish); p != nil {
-			a.modifiers.ExtraPercent = float64(p.Damage)
-		}
-		if buff, ok := v.ch.buffs.GetEntity(constant.BuffFlagDarksight).(*SkillBuff); ok && constant.SkillID(buff.wz.ID) == constant.SkillWindWalk {
-			p := buff.wz.GetLevelData(int(buff.skillLevel))
-			if p == nil {
-				return nil, fmt.Errorf("no wind walk level %d", buff.skillLevel)
-			}
-			a.modifiers.ExtraPercent = float64(p.Damage)
-		}
 	}
 
 	if err := v.checkShape(info, maxTargets); err != nil {

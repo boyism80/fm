@@ -206,7 +206,7 @@ func (ch *Character) strike(actx actor.Context, kind AttackKind, info dto.Attack
 		}
 	}
 	switch constant.SkillID(info.Skill) {
-	case constant.SkillPanicSword, constant.SkillPanicAxe, constant.SkillComaSword, constant.SkillComaAxe, constant.SkillPanic, constant.SkillComa:
+	case constant.SkillPanicSword, constant.SkillPanicAxe, constant.SkillComaSword, constant.SkillComaAxe:
 		// The combo value counts one more than the orbs, and a finisher needs at least one orb.
 		if ch.buffs.value(constant.BuffFlagCombo) <= 1 {
 			return 0, false, nil
@@ -318,7 +318,7 @@ func (ch *Character) damagesTable(L *lua.LState, damages []dto.AttackPair) *lua.
 
 func (ch *Character) projectile(info dto.AttackInfo) (item Item, projectile *wz.Consume, ok bool) {
 	switch constant.SkillID(info.Skill) {
-	case constant.SkillShadowMeso, constant.SkillBarrage, constant.SkillSoulBlade, constant.SkillSpark, constant.SkillSharkWave, constant.SkillShowdown4221003:
+	case constant.SkillShadowMeso, constant.SkillBarrage, constant.SkillShowdown4221003:
 		return nil, nil, true
 	}
 	weapon := ch.inventory.equipped[constant.EquipmentPartsWeapon]

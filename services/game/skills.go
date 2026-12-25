@@ -199,7 +199,7 @@ func (sc *Skills) LevelData(id constant.SkillID) *wz.SkillLevelData {
 func (sc *Skills) masteries(weapon constant.WeaponType) []constant.SkillID {
 	switch weapon {
 	case constant.WeaponTypeSword1H, constant.WeaponTypeSword2H:
-		return []constant.SkillID{constant.SkillSwordMastery, constant.SkillSwordMastery1200000, constant.SkillSwordMasteryCygnus}
+		return []constant.SkillID{constant.SkillSwordMastery, constant.SkillSwordMastery1200000}
 	case constant.WeaponTypeAxe1H, constant.WeaponTypeAxe2H:
 		return []constant.SkillID{constant.SkillAxeMastery}
 	case constant.WeaponTypeBlunt1H, constant.WeaponTypeBlunt2H:
@@ -211,21 +211,12 @@ func (sc *Skills) masteries(weapon constant.WeaponType) []constant.SkillID {
 	case constant.WeaponTypePoleArm:
 		return []constant.SkillID{constant.SkillPoleArmMastery}
 	case constant.WeaponTypeBow:
-		if sc.owner.class >= constant.ClassNoblesse {
-			return []constant.SkillID{constant.SkillBowMasteryCygnus, constant.SkillBowExpertCygnus}
-		}
 		return []constant.SkillID{constant.SkillBowMastery, constant.SkillBowExpert}
 	case constant.WeaponTypeCrossbow:
 		return []constant.SkillID{constant.SkillCrossbowMastery, constant.SkillCrossbowExpert}
 	case constant.WeaponTypeClaw:
-		if sc.owner.class >= constant.ClassNoblesse {
-			return []constant.SkillID{constant.SkillClawMasteryCygnus}
-		}
 		return []constant.SkillID{constant.SkillClawMastery}
 	case constant.WeaponTypeKnuckle:
-		if sc.owner.class >= constant.ClassNoblesse {
-			return []constant.SkillID{constant.SkillKnuckleMasteryCygnus}
-		}
 		return []constant.SkillID{constant.SkillKnuckleMastery}
 	case constant.WeaponTypeGun:
 		return []constant.SkillID{constant.SkillGunMastery}
@@ -251,27 +242,15 @@ func (sc *Skills) mastery(weapon constant.WeaponType) int {
 func (sc *Skills) criticalLevelData(weapon constant.WeaponType) *wz.SkillLevelData {
 	switch weapon {
 	case constant.WeaponTypeBow, constant.WeaponTypeCrossbow:
-		if sc.owner.class >= constant.ClassNoblesse {
-			return sc.LevelData(constant.SkillCriticalShotCygnus)
-		}
 		return sc.LevelData(constant.SkillCriticalShot)
 	case constant.WeaponTypeClaw:
-		if sc.owner.class >= constant.ClassNoblesse {
-			return sc.LevelData(constant.SkillCriticalThrowCygnus)
-		}
 		return sc.LevelData(constant.SkillCriticalThrow)
-	case constant.WeaponTypeKnuckle:
-		return sc.LevelData(constant.SkillCriticalPunch)
 	}
 	return nil
 }
 
 func (sc *Skills) makerLevel() int {
-	skillID := uint32(constant.SkillMaker)
-	if sc.owner.class.Of(constant.ClassNoblesse) {
-		skillID = uint32(constant.SkillMakerCygnus)
-	}
-	entry := sc.Get(skillID)
+	entry := sc.Get(uint32(constant.SkillMaker))
 	if entry == nil {
 		return 0
 	}

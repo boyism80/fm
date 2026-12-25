@@ -164,11 +164,11 @@ func (p *Points) ResetAP(to, from constant.StatType) bool {
 func (p *Points) resetFloor(stat constant.StatType) uint16 {
 	class := p.owner.class
 	switch {
-	case stat == constant.StatTypeStr && (class.Of(constant.ClassWarrior) || class.Of(constant.ClassDawnWarrior1)):
+	case stat == constant.StatTypeStr && class.Of(constant.ClassWarrior):
 		return 35
-	case stat == constant.StatTypeDex && (class.Of(constant.ClassBowman) || class.Of(constant.ClassThief) || class.Of(constant.ClassWindArcher1) || class.Of(constant.ClassNightWalker1)):
+	case stat == constant.StatTypeDex && (class.Of(constant.ClassBowman) || class.Of(constant.ClassThief)):
 		return 25
-	case stat == constant.StatTypeInt && (class.Of(constant.ClassMagician) || class.Of(constant.ClassBlazeWizard1)):
+	case stat == constant.StatTypeInt && class.Of(constant.ClassMagician):
 		return 20
 	}
 	return 4

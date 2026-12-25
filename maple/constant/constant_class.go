@@ -48,43 +48,16 @@ const (
 	ClassMapleleafBrigadier ClassType = 800
 	ClassGM                 ClassType = 900
 	ClassSuperGM            ClassType = 910
-	ClassNoblesse           ClassType = 1000
-	ClassDawnWarrior1       ClassType = 1100
-	ClassDawnWarrior2       ClassType = 1110
-	ClassDawnWarrior3       ClassType = 1111
-	ClassDawnWarrior4       ClassType = 1112
-	ClassBlazeWizard1       ClassType = 1200
-	ClassBlazeWizard2       ClassType = 1210
-	ClassBlazeWizard3       ClassType = 1211
-	ClassBlazeWizard4       ClassType = 1212
-	ClassWindArcher1        ClassType = 1300
-	ClassWindArcher2        ClassType = 1310
-	ClassWindArcher3        ClassType = 1311
-	ClassWindArcher4        ClassType = 1312
-	ClassNightWalker1       ClassType = 1400
-	ClassNightWalker2       ClassType = 1410
-	ClassNightWalker3       ClassType = 1411
-	ClassNightWalker4       ClassType = 1412
-	ClassThunderBreaker1    ClassType = 1500
-	ClassThunderBreaker2    ClassType = 1510
-	ClassThunderBreaker3    ClassType = 1511
-	ClassThunderBreaker4    ClassType = 1512
 )
 
 func (c ClassType) parent() (ClassType, bool) {
 	switch {
-	case c == ClassBeginner || c == ClassNoblesse:
-		return 0, false
 	case c%10 != 0:
 		return c - 1, true
-	case c < ClassNoblesse && c%100 == 0:
-		return 0, false
 	case c%100 == 0:
-		return ClassNoblesse, true
-	case c < ClassNoblesse:
-		return c / 100 * 100, true
+		return 0, false
 	default:
-		return (c/10 - 1) * 10, true
+		return c / 100 * 100, true
 	}
 }
 
@@ -93,7 +66,7 @@ func (c ClassType) Advancement() int {
 	for {
 		parent, ok := c.parent()
 		if !ok {
-			if c == ClassBeginner || c == ClassNoblesse {
+			if c == ClassBeginner {
 				return advancement
 			}
 			return advancement + 1
@@ -183,26 +156,5 @@ func AllClassConstants() map[string]ClassType {
 		"MapleleafBrigadier": ClassMapleleafBrigadier,
 		"GM":                 ClassGM,
 		"SuperGM":            ClassSuperGM,
-		"Noblesse":           ClassNoblesse,
-		"DawnWarrior1":       ClassDawnWarrior1,
-		"DawnWarrior2":       ClassDawnWarrior2,
-		"DawnWarrior3":       ClassDawnWarrior3,
-		"DawnWarrior4":       ClassDawnWarrior4,
-		"BlazeWizard1":       ClassBlazeWizard1,
-		"BlazeWizard2":       ClassBlazeWizard2,
-		"BlazeWizard3":       ClassBlazeWizard3,
-		"BlazeWizard4":       ClassBlazeWizard4,
-		"WindArcher1":        ClassWindArcher1,
-		"WindArcher2":        ClassWindArcher2,
-		"WindArcher3":        ClassWindArcher3,
-		"WindArcher4":        ClassWindArcher4,
-		"NightWalker1":       ClassNightWalker1,
-		"NightWalker2":       ClassNightWalker2,
-		"NightWalker3":       ClassNightWalker3,
-		"NightWalker4":       ClassNightWalker4,
-		"ThunderBreaker1":    ClassThunderBreaker1,
-		"ThunderBreaker2":    ClassThunderBreaker2,
-		"ThunderBreaker3":    ClassThunderBreaker3,
-		"ThunderBreaker4":    ClassThunderBreaker4,
 	}
 }

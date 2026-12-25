@@ -16,8 +16,7 @@ function M.run(me, npc, cfg)
         return
     end
 
-    local class = me:class()
-    local beginner = class == Class.Beginner or class == Class.Noblesse
+    local beginner = me:class() == Class.Beginner
     local fare_column = beginner and 3 or 2
     local options = {}
     for i, route in ipairs(cfg.routes) do

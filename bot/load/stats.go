@@ -31,7 +31,7 @@ type charStats struct {
 	partner                 *wz.SkillLevelData
 }
 
-var accuracyPassives = []uint32{3000000, 4000000, 5000000, 14000000, 15000000}
+var accuracyPassives = []uint32{3000000, 4000000, 5000000}
 
 func (a *BotActor) stats() charStats {
 	if a.measured == nil {
@@ -91,10 +91,8 @@ func (a *BotActor) measure() charStats {
 		s.mad += int(v)
 	}
 	if v, ok := b.Buff(constant.BuffFlagEnergyCharge); ok && v >= 10000 {
-		for _, id := range []constant.SkillID{constant.SkillEnergyCharge, constant.SkillEnergyChargeCygnus} {
-			if d := a.skill(uint32(id)); d != nil {
-				s.pad += d.PAD
-			}
+		if d := a.skill(uint32(constant.SkillEnergyCharge)); d != nil {
+			s.pad += d.PAD
 		}
 	}
 	if v, ok := b.Buff(constant.BuffFlagWeaponDef); ok {
@@ -233,7 +231,7 @@ func (a *BotActor) bar(skill uint32, mp int) string {
 		return "RIDING"
 	}
 	hidden, _ := a.b.Buff(constant.BuffFlagDarksight)
-	if hidden != 0 && !sk.Hideable() && a.b.Skills[uint32(constant.SkillVanish)] <= 0 {
+	if hidden != 0 && !sk.Hideable() {
 		return "HIDDEN"
 	}
 	if d.ItemCon > 0 && a.itemCount(uint32(d.ItemCon)) < max(d.ItemConNo, 1) {
@@ -488,10 +486,8 @@ func (a *BotActor) touchKept() float64 {
 }
 
 func (a *BotActor) guarded(d float64) (hp, mp float64) {
-	for _, id := range []constant.SkillID{constant.SkillMagicGuard, constant.SkillMagicGuardCygnus} {
-		if data := a.skill(uint32(id)); data != nil {
-			mp = math.Floor(d * float64(data.X) / 100)
-		}
+	if data := a.skill(uint32(constant.SkillMagicGuard)); data != nil {
+		mp = math.Floor(d * float64(data.X) / 100)
 	}
 	return d - mp, mp
 }
