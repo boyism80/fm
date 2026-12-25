@@ -757,6 +757,11 @@ func NewResources(wzPath string) *Resources {
 	}
 	fmt.Println("Item string files loaded.")
 
+	obstacles, err := loadMobObstacles(filepath.Join(wzPath, "Map.wz", "Obj"))
+	if err != nil {
+		log.Fatal(err)
+		return nil
+	}
 	maps := map[uint32]*Map{}
 	err = loadResourceFiles(filepath.Join(wzPath, "Map.wz", "Map"), workerCount, func(path string) (result *Map, err error) {
 		base := filepath.Base(path)
@@ -766,7 +771,7 @@ func NewResources(wzPath string) *Resources {
 			return nil, err
 		}
 
-		m, err := loadMaps(path, uint32(mapId))
+		m, err := loadMaps(path, uint32(mapId), obstacles)
 		if err != nil {
 			return nil, err
 		}

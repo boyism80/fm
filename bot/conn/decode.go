@@ -319,6 +319,7 @@ var decoders = func() []decoder {
 		newDecoder[response.SnowballKnockback](nil),
 		newDecoder[response.IncubatorResult](nil),
 		newDecoder[response.HealerMove](nil),
+		newDecoder[response.ObjectState](nil),
 		newDecoder[response.StopControlMob](sub(0)),
 		newDecoder[response.StartControlMob](func(body []byte) bool { return len(body) > 0 && body[0] != 0 }),
 		newDecoder[response.EventInstructions](nil),

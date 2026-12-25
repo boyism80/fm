@@ -90,6 +90,7 @@ func (gs *GameServer) registerPacketHandlers() {
 	gs.Bind[SkillMacro]()
 	gs.Bind[Aggro]()
 	gs.Bind[AllyDamage]()
+	gs.Bind[ObstacleDamage]()
 	gs.Bind[MonsterBomb]()
 	gs.Bind[HypnotizeDamage]()
 	gs.Bind[MoveSummon]()

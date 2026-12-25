@@ -45,6 +45,13 @@ func (m *Map) SetObjectState(name string, state int32) {
 	m.listener.OnObjectState(m, name, state)
 }
 
+// PlayObjectState plays a state that ends by itself, such as a spear that strikes once. Whoever enters later does not
+// see it.
+func (m *Map) PlayObjectState(name string, state int32) {
+	delete(m.scenery.objectStates, name)
+	m.listener.OnObjectState(m, name, state)
+}
+
 func (m *Map) ObjectStates() map[string]int32 {
 	return m.scenery.objectStates
 }

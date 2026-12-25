@@ -265,6 +265,9 @@ local map_tests = {
     object = function(me, args)
         me:map():object_state(args[2] or "gate", tonumber(args[3]) or -1)
     end,
+    play = function(me, args)
+        me:map():play_object_state(args[2] or "trap1", tonumber(args[3]) or 1)
+    end,
     hide = function(me, args)
         local x, y = me:position()
         me:map():spawn_mob(tonumber(args[2]) or 100100, x, y, MobSpawnType.Suspended)

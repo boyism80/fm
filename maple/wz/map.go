@@ -129,6 +129,7 @@ type Map struct {
 	PlayerNpcSeats    map[uint32]NpcSpawn
 	MobSpawns         map[uint32]MobSpawn
 	ReactorSpawns     map[uint32]ReactorSpawn
+	ObstacleDamages   map[uint32]struct{}
 	Areas             []types.Rect[int16]
 	Footholds         *types.QuadTreeNode[int16, Foothold]
 	LadderRopes       []LadderRope

@@ -86,6 +86,7 @@ var requests = []outbound{
 	&request.ItemMaker{},
 	&request.Damaged{},
 	&request.AllyDamage{},
+	&request.ObstacleDamage{},
 	&request.CancelBuff{},
 	&request.CashShopOperation{},
 	&request.CashShopCoupon{},

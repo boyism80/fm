@@ -1045,7 +1045,7 @@ func loadInstallations(path string) (*[]*Installation, error) {
 	return &installations, nil
 }
 
-func loadMaps(path string, mapId uint32) (*Map, error) {
+func loadMaps(path string, mapId uint32, obstacles mobObstacles) (*Map, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -1552,6 +1552,8 @@ func loadMaps(path string, mapId uint32) (*Map, error) {
 	}
 	model.addFieldBoss()
 	model.setMobRespawn()
+
+	model.ObstacleDamages = obstacles.damagesIn(&root)
 
 	reactors := root.find("reactor")
 	if reactors != nil {

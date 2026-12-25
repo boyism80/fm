@@ -695,6 +695,11 @@ func (m *Map) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			mapInstance.SetObjectState(L.CheckString(2), int32(L.OptInt(3, int(ObjectStateReplay))))
 			return 0
 		},
+		"play_object_state": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.PlayObjectState(L.CheckString(2), int32(L.CheckInt(3)))
+			return 0
+		},
 		"show_arena_scores": func(L *lua.LState) int {
 			mapInstance := luax.Check[Map](L, 1)
 			var scores []response.ArenaScore
