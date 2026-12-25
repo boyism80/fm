@@ -82,6 +82,7 @@ rabbitmq:
 		Host:                             l.Host,
 		Port:                             l.Port,
 		InitialRole:                      uint32(l.InitialRole),
+		DeleteNumberPrompt:               l.DeleteNumberPrompt,
 		LoginInstanceID:                  l.LoginInstanceID,
 		InternalHeartbeatIntervalSeconds: l.Internal.HeartbeatIntervalSeconds,
 		InternalHost:                     l.Internal.Host,

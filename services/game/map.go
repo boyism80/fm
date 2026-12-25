@@ -39,6 +39,7 @@ type MapListener interface {
 	OnOXQuiz(mapInstance *Map, ask bool, set uint8, id uint16)
 	OnCoconutHit(mapInstance *Map, id int16, delay int16, state uint8)
 	OnHealerMove(mapInstance *Map, y int16)
+	OnPulleyLocked(mapInstance *Map, locked bool)
 	OnCoconutScore(mapInstance *Map, maple int16, story int16)
 	OnSnowballState(mapInstance *Map, state uint8, snowmanHP [2]int32, position [2]int16, stage [2]uint8, damage [3]int16)
 	OnSnowballHit(mapInstance *Map, target uint8, damage int16, delay int16)

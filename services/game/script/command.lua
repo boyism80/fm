@@ -172,6 +172,47 @@ local notice_tests = {
         end)
         mobs[1]:show_attacked_by(mobs[2], tonumber(args[2]) or 1234)
     end,
+    weekday = function(me, args)
+        me:show_weekday(tonumber(args[2]) or 1)
+    end,
+    questperiod = function(me, args)
+        local quest = tonumber(args[2])
+        if quest == nil then
+            me:message("사용법: /알림테스트 questperiod <퀘스트> <close|open|clear>")
+            return
+        end
+        if args[3] == "clear" then
+            clear_quest_period(quest)
+            return
+        end
+        if args[3] == "open" then
+            set_quest_period(quest, "2000-01-01 00:00:00", "2079-01-01 00:00:00")
+            return
+        end
+        set_quest_period(quest, "2000-01-01 00:00:00", "2000-01-02 00:00:00")
+    end,
+    familylogin = function(me, args)
+        me:family_member_online(args[2] or me:name(), true)
+    end,
+    familyrep = function(me, args)
+        me:family_reputation(me:name(), tonumber(args[2]) or 50)
+    end,
+    mark = function(me, args)
+        local x, y = me:position()
+        me:mark_user(1, "멀리 있는 유저", tonumber(args[2]) or x + 3000, tonumber(args[3]) or y)
+    end,
+    unmark = function(me)
+        me:unmark_user(1)
+    end,
+    pethp = function(me, args)
+        me:check_pet_hp(tonumber(args[2]) or me:hp())
+    end,
+    eventsound = function(me, args)
+        me:play_event_sound(args[2] or "Coconut/Victory")
+    end,
+    minisound = function(me, args)
+        me:play_minigame_sound(args[2] or "Win")
+    end,
     altar = function(me, args)
         me:show_altar_time(tonumber(args[2]) or 5, args[3] == "summoned")
     end,
@@ -295,6 +336,14 @@ local scene_tests = {
         run_on_nearest_npc(me, function(npc)
             npc:show(npc:hidden())
         end)
+    end,
+    npctalk = function(me)
+        run_on_nearest_npc(me, function(npc)
+            me:npc_talk_period(npc, 20000101, 20790101)
+        end)
+    end,
+    pulley = function(me, args)
+        me:map():lock_pulley(args[2] ~= "unlock")
     end,
 }
 

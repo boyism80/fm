@@ -143,6 +143,7 @@ type ReceiveMessengerEvent struct {
 type SetFamily struct {
 	CharacterID uint32
 	Family      FamilyTree
+	News        FamilyNews
 }
 
 type RefreshWedding struct {

@@ -114,6 +114,7 @@ type Login struct {
 	Host                        string           `yaml:"host"`
 	Port                        int              `yaml:"port"`
 	InitialRole                 int              `yaml:"initial_role"`
+	DeleteNumberPrompt          bool             `yaml:"delete_number_prompt"`
 	LoginInstanceID             string           `yaml:"login_instance_id"`
 	Internal                    InternalEndpoint `yaml:"internal"`
 	RabbitMQ                    RabbitMQEndpoint `yaml:"rabbitmq"`

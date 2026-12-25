@@ -192,6 +192,7 @@ export class SessionService {
             .catch((err) => console.error("[social] messenger cleanup failed", err));
         await this.announcePresence(worldId, characterId, {
             family: true,
+            familyOnline: false,
             party: true,
             buddyChannel: -1,
             guildOnline: false,
@@ -254,6 +255,7 @@ export class SessionService {
             }
             await this.announcePresence(worldId, characterId, {
                 family: true,
+                familyOnline: gameToGameTransfer ? undefined : true,
                 party: true,
                 buddyChannel: channelId,
                 guildOnline: gameToGameTransfer ? undefined : true,
@@ -411,11 +413,17 @@ export class SessionService {
     private async announcePresence(
         worldId: number,
         characterId: number,
-        notices: { family?: boolean; party?: boolean; buddyChannel?: number; guildOnline?: boolean },
+        notices: {
+            family?: boolean;
+            familyOnline?: boolean;
+            party?: boolean;
+            buddyChannel?: number;
+            guildOnline?: boolean;
+        },
     ) {
         if (notices.family) {
             await this.familyService
-                .presence(worldId, characterId)
+                .presence(worldId, characterId, notices.familyOnline)
                 .catch((err) => console.error("[social] family presence failed", err));
         }
         if (notices.party && this.partyService) {

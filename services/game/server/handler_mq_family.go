@@ -24,6 +24,7 @@ func (h *familyMq) Handle(_ actor.Context, raw json.RawMessage) error {
 	var payload struct {
 		CharacterIDs []uint32        `json:"character_ids"`
 		Family       json.RawMessage `json:"family"`
+		game.FamilyNews
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return nil
@@ -38,6 +39,7 @@ func (h *familyMq) Handle(_ actor.Context, raw json.RawMessage) error {
 		h.gs.systems.Get[*game.DispatchSystem]().SendToCharacter(nil, id, &game.SetFamily{
 			CharacterID: id,
 			Family:      game.FamilyTreeFromProto(family),
+			News:        payload.FamilyNews,
 		})
 	}
 	return nil

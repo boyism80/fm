@@ -236,6 +236,14 @@ func (l *CharacterListenerImpl) OnFamilyJoined(ch *game.Character, name string) 
 	}, types.SEND_POLICY_ENCRYPT)
 }
 
+func (l *CharacterListenerImpl) OnFamilyMemberOnline(ch *game.Character, name string, online bool) {
+	ch.Send(&response.FamilyMemberOnline{Name: name, Online: online}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnFamilyReputation(ch *game.Character, name string, amount int32) {
+	ch.Send(&response.FamilyReputation{Name: name, Amount: amount}, types.SEND_POLICY_ENCRYPT)
+}
+
 func (l *CharacterListenerImpl) OnFamilySummon(ch *game.Character, name string, mapName string) {
 	ch.Send(&response.FamilySummon{
 		Name:    name,

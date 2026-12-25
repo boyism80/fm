@@ -52,6 +52,7 @@ type LoginConfig struct {
 	Host                             string
 	Port                             int
 	InitialRole                      uint32
+	DeleteNumberPrompt               bool
 	LoginInstanceID                  string
 	InternalHeartbeatIntervalSeconds int
 	InternalHost                     string

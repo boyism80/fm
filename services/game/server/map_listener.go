@@ -39,6 +39,8 @@ func (l *MapListenerImpl) OnPlayerAdded(mapInstance *game.Map, character *game.C
 		character.Listener().OnShowAllianceInfo(character)
 		character.Buffs().ShowAll()
 		character.Listener().OnSkillMacros(character)
+		character.Listener().OnWeekday(character, game.Weekday())
+		character.Listener().OnQuestPeriods(character)
 	} else {
 		characterDTO := character.BuildS2C()
 		characterDTO.SpawnPoint = spawnPoint
@@ -84,6 +86,9 @@ func (l *MapListenerImpl) OnPlayerAdded(mapInstance *game.Map, character *game.C
 	}
 	if y, ok := mapInstance.HealerY(); ok {
 		character.Send(&response.HealerMove{Y: y}, types.SEND_POLICY_ENCRYPT)
+	}
+	if mapInstance.PulleyLocked() {
+		character.Send(&response.LockPulley{Locked: true}, types.SEND_POLICY_ENCRYPT)
 	}
 	for _, page := range mapInstance.HiddenBacks() {
 		character.Send(showBack(mapInstance, page, false, 0), types.SEND_POLICY_ENCRYPT)
@@ -323,6 +328,10 @@ func (l *MapListenerImpl) OnOXQuiz(mapInstance *game.Map, ask bool, set uint8, i
 
 func (l *MapListenerImpl) OnHealerMove(mapInstance *game.Map, y int16) {
 	mapInstance.Broadcast(&response.HealerMove{Y: y}, nil)
+}
+
+func (l *MapListenerImpl) OnPulleyLocked(mapInstance *game.Map, locked bool) {
+	mapInstance.Broadcast(&response.LockPulley{Locked: locked}, nil)
 }
 
 func (l *MapListenerImpl) OnCoconutHit(mapInstance *game.Map, id int16, delay int16, state uint8) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/boyism80/fm/core"
 	"github.com/boyism80/fm/core/async"
+	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
@@ -894,6 +895,28 @@ func (gs *GameServer) registerGameLuaState(luaState *lua.LState) {
 		}
 		L.Push(luax.NewLuable(L, g))
 		return 1
+	})
+	luax.RegisterFunc(luaState, "set_quest_period", func(L *lua.LState) int {
+		from, err := clock.ParseLocalDateTime(L.CheckString(2))
+		if err != nil {
+			L.ArgError(2, err.Error())
+			return 0
+		}
+		to, err := clock.ParseLocalDateTime(L.CheckString(3))
+		if err != nil {
+			L.ArgError(3, err.Error())
+			return 0
+		}
+		gs.systems.Get[*game.QuestPeriodSystem]().Set(game.QuestPeriod{QuestID: uint32(L.CheckInt(1)), From: from, To: to})
+		return 0
+	})
+	luax.RegisterFunc(luaState, "clear_quest_period", func(L *lua.LState) int {
+		gs.systems.Get[*game.QuestPeriodSystem]().Clear(uint32(L.CheckInt(1)))
+		return 0
+	})
+	luax.RegisterFunc(luaState, "channel_notice", func(L *lua.LState) int {
+		gs.systems.Get[*game.NoticeSystem]().BroadcastNotice(constant.MsgNotice, L.CheckString(1), 0, false)
+		return 0
 	})
 	luax.RegisterFunc(luaState, "channel_id", func(L *lua.LState) int {
 		L.Push(lua.LNumber(gs.config.ChannelId))

@@ -22,4 +22,5 @@ func (h *SetFamilyHandler) Handle(_ actor.Context, a *GameLogicActor, msg *game.
 	}
 
 	ch.Family().Set(msg.Family)
+	ch.Family().Announce(msg.News)
 }

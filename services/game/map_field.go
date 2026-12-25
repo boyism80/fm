@@ -35,6 +35,7 @@ const pulleyPullInterval = 500 * time.Millisecond
 type mapHealer struct {
 	y        int16
 	rising   bool
+	locked   bool
 	pulledAt map[uint32]time.Time
 }
 
@@ -103,7 +104,7 @@ func (m *Map) CurrentWeather() (uint32, string, bool) {
 
 func (m *Map) PullPulley(ch *Character) {
 	healer := m.wz.Healer
-	if healer == nil || ch.GetHp() == 0 {
+	if healer == nil || m.healer.locked || ch.GetHp() == 0 {
 		return
 	}
 	now := clock.Now()
@@ -129,6 +130,18 @@ func (m *Map) PullPulley(ch *Character) {
 	}
 	m.listener.OnHealerMove(m, m.healer.y)
 	m.scheduleHealerRise()
+}
+
+func (m *Map) LockPulley(locked bool) {
+	if m.healer.locked == locked {
+		return
+	}
+	m.healer.locked = locked
+	m.listener.OnPulleyLocked(m, locked)
+}
+
+func (m *Map) PulleyLocked() bool {
+	return m.healer.locked
 }
 
 func (m *Map) scheduleHealerRise() {

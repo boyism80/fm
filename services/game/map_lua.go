@@ -693,6 +693,11 @@ func (m *Map) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			mapInstance.SetObjectState(L.CheckString(2), int32(L.OptInt(3, int(ObjectStateReplay))))
 			return 0
 		},
+		"lock_pulley": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.LockPulley(L.CheckBool(2))
+			return 0
+		},
 		"players_in_area": func(L *lua.LState) int {
 			mapInstance := luax.Check[Map](L, 1)
 			index := L.CheckInt(2)

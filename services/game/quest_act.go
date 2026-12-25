@@ -216,7 +216,11 @@ func (qc *Quests) CanStart(questID uint32, opts QuestPhaseOpts) error {
 	if def.Meta.AutoStart || def.Meta.AutoAccept {
 		checkOpts.NpcID = nil
 	}
-	if !qc.passesRequirements(def.Start.Requirements, existing, checkOpts) {
+	requirements := def.Start.Requirements
+	if period, found := qc.owner.gameWorld.Systems().Get[*QuestPeriodSystem]().Find(def.ID); found {
+		requirements.Start, requirements.End = period.From, period.To
+	}
+	if !qc.passesRequirements(requirements, existing, checkOpts) {
 		return ErrQuestNotStartable
 	}
 	exchange := qc.buildPhaseExchange(def.Start.Actions, questActionOpts{

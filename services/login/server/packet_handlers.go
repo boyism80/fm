@@ -10,4 +10,5 @@ func (ls *LoginServer) registerPacketHandlers() {
 	ls.Bind[SelectCharacter]()
 	ls.Bind[AuthSecondPassword]()
 	ls.Bind[SelectCharacterWithSecondPassword]()
+	ls.Bind[EnterDeleteNumber]()
 }

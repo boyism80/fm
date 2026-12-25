@@ -43,6 +43,10 @@ func (h *DeleteCharacter) Handle(ctx *core.ClientContext, req *request.DeleteCha
 		return ctx.Client.Send(deleteResp, types.SEND_POLICY_ENCRYPT)
 	}
 
+	if h.ls.config.DeleteNumberPrompt {
+		return ctx.Client.Send(&response.AskDeleteNumber{}, types.SEND_POLICY_ENCRYPT)
+	}
+
 	async.NewTask(ctx.ActorContext, core.InternalRPCPerStepTimeout).ThenRPC(
 		func(c context.Context) (*internal.DeleteCharacterReply, error) {
 			return h.ls.systems.Get[*rpc.InternalConnection]().Client.DeleteCharacter(c, &internal.DeleteCharacterRequest{AccountId: accountId, CharacterId: req.ID, WorldId: loginClient.GetWorldId()})

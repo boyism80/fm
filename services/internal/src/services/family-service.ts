@@ -35,6 +35,13 @@ type Relative = {
     buff_feature: FamilyFeature;
 };
 
+type FamilyReputationChange = { character_id: number; name: string; amount: number };
+
+type FamilyNews = {
+    presence?: { character_id: number; online: boolean };
+    reputation?: FamilyReputationChange[];
+};
+
 const RELATIVES = `
     SELECT * FROM social_family
     WHERE character_id = ANY($1::int[])
@@ -145,7 +152,7 @@ export class FamilyService {
         };
     }
 
-    private async publish(world: number, ids: number[]): Promise<Family[]> {
+    private async publish(world: number, ids: number[], news: FamilyNews = {}): Promise<Family[]> {
         const families = await this.families(world, ids);
         for (const family of families) {
             const channels = new Map<number, number[]>();
@@ -157,19 +164,29 @@ export class FamilyService {
             }
             for (const [channel, members] of channels) {
                 await this.socialService
-                    .publish(world, channel, "family", { character_ids: members, family: Family.toJSON(family) })
+                    .publish(world, channel, "family", {
+                        character_ids: members,
+                        family: Family.toJSON(family),
+                        ...news,
+                    })
                     .catch((err) => console.error("[family] publish failed", err));
             }
         }
         return families;
     }
 
-    private async reply(world: number, status: FamilyResult, id: number, ...others: number[]): Promise<FamilyReply> {
+    private async reply(
+        world: number,
+        status: FamilyResult,
+        id: number,
+        others: number[] = [],
+        news: FamilyNews = {},
+    ): Promise<FamilyReply> {
         if (status !== FamilyResult.FAMILY_RESULT_OK) {
             return { status, family: undefined };
         }
 
-        const families = await this.publish(world, [id, ...others.filter((n) => n !== 0)]);
+        const families = await this.publish(world, [id, ...others.filter((n) => n !== 0)], news);
         return { status, family: families.find((f) => f.members.some((m) => m.characterId === id)) };
     }
 
@@ -222,7 +239,7 @@ export class FamilyService {
             .sort((a, b) => a - b);
         const receivers = await this.internalContext.withPgGlobalTransaction(world, async (tx) => {
             await tx.query("SELECT pg_advisory_xact_lock($1, $2)", [0x66616d69, character.characterId]);
-            const credited: number[] = [];
+            const credited: FamilyReputationChange[] = [];
             for (const id of ids) {
                 if (id === character.characterId) {
                     await tx.query(
@@ -258,13 +275,17 @@ export class FamilyService {
                     ON CONFLICT (character_id, receiver_id) DO UPDATE SET reputation=EXCLUDED.reputation`,
                     [character.characterId, id, reputation[id]],
                 );
-                credited.push(id);
+                credited.push({ character_id: id, name: character.name, amount: Number(delta) });
             }
             return credited;
         });
 
         if (receivers.length > 0) {
-            await this.publish(world, receivers);
+            await this.publish(
+                world,
+                receivers.map((r) => r.character_id),
+                { reputation: receivers },
+            );
         }
     }
 
@@ -282,8 +303,10 @@ export class FamilyService {
         await this.publish(req.worldId, [req.characterId]);
     }
 
-    async presence(world: number, characterId: number) {
-        await this.publish(world, [characterId]);
+    // online is left out when the character only moves between servers.
+    async presence(world: number, characterId: number, online?: boolean) {
+        const news = online === undefined ? {} : { presence: { character_id: characterId, online } };
+        await this.publish(world, [characterId], news);
     }
 
     private checkJoin(rows: Map<number, Relative>, senior: FamilyMember, junior: FamilyMember): FamilyResult {
@@ -392,7 +415,7 @@ export class FamilyService {
             }
             return FamilyResult.FAMILY_RESULT_OK;
         });
-        return this.reply(world, status, id, juniorId, seniorId);
+        return this.reply(world, status, id, [juniorId, seniorId]);
     }
 
     // A deleted character leaves its senior and lets its juniors go, the same as separating, so it no longer holds
@@ -440,6 +463,7 @@ export class FamilyService {
         const moving =
             feature === FamilyFeature.FAMILY_FEATURE_TELEPORT || feature === FamilyFeature.FAMILY_FEATURE_SUMMON;
         const payer = feature === FamilyFeature.FAMILY_FEATURE_SUMMON ? req.targetId : id;
+        const spent: FamilyReputationChange[] = [];
         const status = await this.withFamilies(world, moving ? [id, req.targetId] : [id], async (tx, rows) => {
             const me = rows.get(id);
             const paying = rows.get(payer);
@@ -502,6 +526,7 @@ export class FamilyService {
                 payer,
                 COSTS[feature],
             ]);
+            spent.push({ character_id: payer, name: paying.name, amount: -COSTS[feature]! });
             if (!moving) {
                 const short =
                     feature === FamilyFeature.FAMILY_FEATURE_DROP_15_MINUTES ||
@@ -514,7 +539,7 @@ export class FamilyService {
             }
             return FamilyResult.FAMILY_RESULT_OK;
         });
-        return this.reply(world, status, id, payer);
+        return this.reply(world, status, id, [payer], { reputation: spent });
     }
 
     // A refund writes its tombstone before looking for the reservation, so a
@@ -561,6 +586,6 @@ export class FamilyService {
             );
             return payer;
         });
-        return this.reply(world, FamilyResult.FAMILY_RESULT_OK, id, payer);
+        return this.reply(world, FamilyResult.FAMILY_RESULT_OK, id, [payer]);
     }
 }

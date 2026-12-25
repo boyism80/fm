@@ -248,7 +248,15 @@ type CharacterListener interface {
 	OnScreenLocked(ch *Character, locked bool)
 	OnMinimapShown(ch *Character, visible bool)
 	OnOthersShown(ch *Character, visible bool)
+	OnWeekday(ch *Character, weekday time.Weekday)
+	OnQuestPeriods(ch *Character)
+	OnUserMarked(ch *Character, id uint32, name string, at types.Point[int32])
+	OnUserUnmarked(ch *Character, id uint32)
+	OnPetHPCheck(ch *Character, loss uint32)
+	OnEventSound(ch *Character, path string)
+	OnMinigameSound(ch *Character, name string)
 	OnAltarTime(ch *Character, minutes uint32, summoned bool)
+	OnNpcTalkPeriod(ch *Character, npcID uint32, from uint32, to uint32)
 	OnLieDetectorStarted(ch *Character, target string)
 	OnLieDetectorQuestion(ch *Character, image []byte, skill bool)
 	OnLieDetectorResult(ch *Character, result pconst.LieDetectorResult, skill bool)
@@ -295,6 +303,8 @@ type CharacterListener interface {
 	OnFamilyInviteResult(ch *Character, accepted bool, name string)
 	OnFamilyJoined(ch *Character, name string)
 	OnFamilySummon(ch *Character, name string, mapName string)
+	OnFamilyMemberOnline(ch *Character, name string, online bool)
+	OnFamilyReputation(ch *Character, name string, amount int32)
 }
 
 type MobListener interface {

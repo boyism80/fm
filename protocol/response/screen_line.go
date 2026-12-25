@@ -8,6 +8,10 @@ type ScreenLine interface {
 	WritesScreenLine() bool
 }
 
+func (p *FamilyReputation) WritesScreenLine() bool {
+	return p.Amount >= 0
+}
+
 func (m *GainExp) WritesScreenLine() bool {
 	return true
 }
