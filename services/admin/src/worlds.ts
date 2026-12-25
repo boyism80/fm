@@ -4,7 +4,7 @@ import type { GameServerWorldConfig, InternalConfig } from "@fm/shared/types/int
 import { Refusal } from "./refusal";
 
 export type ChannelState = { id: number; max: number; alive: boolean; online: number };
-export type WorldState = { id: number; name: string; channels: ChannelState[] };
+export type WorldState = { id: number; name: string; channels: ChannelState[]; inCashShops: number };
 
 export class Worlds {
     readonly ids: number[];
@@ -32,10 +32,14 @@ export class Worlds {
     async state(): Promise<WorldState[]> {
         return Promise.all(
             this.ids.map(async (id) => {
-                const { world_name: name, channels } = this.configs[String(id)]!;
-                const online = await this.ctx
-                    .getRedisGlobalAccess(id)
-                    .client.mget(channels.map((channel) => redisAliveKey(`w${id}:game:c${channel.channel_id}`)));
+                const { world_name: name, channels, cash_shops: cashShops = [] } = this.configs[String(id)]!;
+                const { client } = this.ctx.getRedisGlobalAccess(id);
+                const counts = await client.mget([
+                    ...channels.map((channel) => redisAliveKey(`w${id}:game:c${channel.channel_id}`)),
+                    ...cashShops.map((shop) => redisAliveKey(`w${id}:cashshop:cs${shop.cash_shop_id}`)),
+                ]);
+                const online = counts.slice(0, channels.length);
+                const shopping = counts.slice(channels.length);
                 return {
                     id,
                     name,
@@ -45,6 +49,7 @@ export class Worlds {
                         alive: online[index] != null,
                         online: Number(online[index] ?? 0),
                     })),
+                    inCashShops: shopping.reduce((total, count) => total + Number(count ?? 0), 0),
                 };
             }),
         );

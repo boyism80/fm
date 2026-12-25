@@ -84,7 +84,7 @@ let me = null;
 async function refreshWorlds() {
     worlds = await get("state");
     for (const one of worlds) {
-        one.online = sum(one.channels, (channel) => channel.online);
+        one.online = sum(one.channels, (channel) => channel.online) + one.inCashShops;
     }
 }
 

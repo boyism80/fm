@@ -50,7 +50,7 @@ const PAGES = {
                 "모든 월드의 채팅 금지와 정지",
             ],
         ].filter(Boolean);
-        const online = sum(channels, ({ channel }) => channel.online);
+        const inView = worlds.filter((one) => now.scope === null || one.id === now.scope);
         const sorted = [...worlds].sort(SORTS[param("sort")] ?? SORTS[""]);
         return (
             head(
@@ -58,7 +58,7 @@ const PAGES = {
                 worldName(now.scope),
                 `<div class="row"><a class="btn" href="${link("notice")}">공지 보내기</a><a class="btn" href="${link("give")}">지급</a><a class="btn" href="${link("coupons")}">쿠폰 만들기</a></div>`,
             ) +
-            `<div class="sum"><div><small>접속자</small><b>${comma(online)}</b></div>${now.scope === null ? `<div><small>월드</small><b>${worlds.length}</b></div>` : ""}<div><small>가동 중인 채널</small><b>${channels.length - down.length} / ${channels.length}</b></div></div>` +
+            `<div class="sum"><div><small>접속자</small><b>${comma(sum(inView, (one) => one.online))}</b></div><div><small>그중 캐시샵</small><b>${comma(sum(inView, (one) => one.inCashShops))}</b></div>${now.scope === null ? `<div><small>월드</small><b>${worlds.length}</b></div>` : ""}<div><small>가동 중인 채널</small><b>${channels.length - down.length} / ${channels.length}</b></div></div>` +
             card(
                 "확인할 일",
                 "",
