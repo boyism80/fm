@@ -9464,6 +9464,146 @@
       <string name="prob" value="[R8]0.06"/>
     </imgdir>
   </imgdir>
+  <imgdir name="m6110300">
+    <imgdir name="0">
+      <int name="money" value="136"/>
+      <int name="min" value="102"/>
+      <int name="max" value="136"/>
+      <string name="prob" value="[R8]0.7"/>
+    </imgdir>
+    <imgdir name="1">
+      <int name="item" value="2000006"/>
+      <string name="prob" value="[R8]0.001"/>
+    </imgdir>
+    <imgdir name="2">
+      <int name="item" value="4020007"/>
+      <string name="prob" value="[R8]0.00015"/>
+    </imgdir>
+    <imgdir name="3">
+      <int name="item" value="4010000"/>
+      <string name="prob" value="[R8]0.001"/>
+    </imgdir>
+    <imgdir name="4">
+      <int name="item" value="4004000"/>
+      <string name="prob" value="[R8]0.00008"/>
+    </imgdir>
+    <imgdir name="5">
+      <int name="item" value="1041078"/>
+      <string name="prob" value="[R8]0.00004"/>
+    </imgdir>
+    <imgdir name="6">
+      <int name="item" value="1041089"/>
+      <string name="prob" value="[R8]0.00004"/>
+    </imgdir>
+    <imgdir name="7">
+      <int name="item" value="1002022"/>
+      <string name="prob" value="[R8]0.00004"/>
+    </imgdir>
+    <imgdir name="8">
+      <int name="item" value="1032019"/>
+      <string name="prob" value="[R8]0.00004"/>
+    </imgdir>
+    <imgdir name="9">
+      <int name="item" value="1051047"/>
+      <string name="prob" value="[R8]0.00004"/>
+    </imgdir>
+    <imgdir name="10">
+      <int name="item" value="1040099"/>
+      <string name="prob" value="[R8]0.00002"/>
+    </imgdir>
+    <imgdir name="11">
+      <int name="item" value="1060088"/>
+      <string name="prob" value="[R8]0.00002"/>
+    </imgdir>
+    <imgdir name="12">
+      <int name="item" value="1432006"/>
+      <string name="prob" value="[R8]0.00002"/>
+    </imgdir>
+    <imgdir name="13">
+      <int name="item" value="1462008"/>
+      <string name="prob" value="[R8]0.00002"/>
+    </imgdir>
+    <imgdir name="14">
+      <int name="item" value="1472024"/>
+      <string name="prob" value="[R8]0.00002"/>
+    </imgdir>
+    <imgdir name="15">
+      <int name="item" value="1102022"/>
+      <string name="prob" value="[R8]0.000015"/>
+    </imgdir>
+    <imgdir name="16">
+      <int name="item" value="1382007"/>
+      <string name="prob" value="[R8]0.000015"/>
+    </imgdir>
+    <imgdir name="17">
+      <int name="item" value="1472026"/>
+      <string name="prob" value="[R8]0.00001"/>
+    </imgdir>
+    <imgdir name="18">
+      <int name="item" value="1082107"/>
+      <string name="prob" value="[R8]0.00001"/>
+    </imgdir>
+    <imgdir name="19">
+      <int name="item" value="1040104"/>
+      <string name="prob" value="[R8]0.00001"/>
+    </imgdir>
+    <imgdir name="20">
+      <int name="item" value="1060092"/>
+      <string name="prob" value="[R8]0.00001"/>
+    </imgdir>
+    <imgdir name="21">
+      <int name="item" value="1072157"/>
+      <string name="prob" value="[R8]0.00001"/>
+    </imgdir>
+    <imgdir name="22">
+      <int name="item" value="1032020"/>
+      <string name="prob" value="[R8]0.000015"/>
+    </imgdir>
+    <imgdir name="23">
+      <int name="item" value="1051062"/>
+      <string name="prob" value="[R8]0.00001"/>
+    </imgdir>
+    <imgdir name="24">
+      <int name="item" value="4000354"/>
+      <string name="prob" value="[R8]0.4"/>
+    </imgdir>
+    <imgdir name="25">
+      <int name="item" value="1072306"/>
+      <string name="prob" value="[R8]0.00002"/>
+    </imgdir>
+    <imgdir name="26">
+      <int name="item" value="2040933"/>
+      <string name="prob" value="[R8]0.00007"/>
+    </imgdir>
+    <imgdir name="27">
+      <int name="item" value="2049100"/>
+      <string name="prob" value="[R8]0.00007"/>
+    </imgdir>
+    <imgdir name="28">
+      <int name="item" value="4007005"/>
+      <string name="prob" value="[R8]0.0003"/>
+    </imgdir>
+    <imgdir name="29">
+      <int name="item" value="4007007"/>
+      <string name="prob" value="[R8]0.0003"/>
+    </imgdir>
+    <imgdir name="30">
+      <int name="item" value="4130004"/>
+      <string name="prob" value="[R8]0.0001"/>
+    </imgdir>
+    <imgdir name="31">
+      <int name="item" value="4130009"/>
+      <string name="prob" value="[R8]0.0001"/>
+    </imgdir>
+    <imgdir name="32">
+      <int name="item" value="4130011"/>
+      <string name="prob" value="[R8]0.0001"/>
+    </imgdir>
+    <imgdir name="33">
+      <int name="item" value="2384011"/>
+      <string name="prob" value="[R8]0.001"/>
+    </imgdir>
+  </imgdir>
   <imgdir name="m6110301">
     <imgdir name="0">
       <int name="item" value="4031745"/>
