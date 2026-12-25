@@ -50,6 +50,7 @@ export class SessionRepository {
             characterId: toNumberOrNull(hash.character_id),
             characterName: hash.character_name || null,
             channelId: toNumberOrNull(hash.channel_id),
+            mapId: toNumberOrNull(hash.map_id),
             cashShopId: toNumberOrNull(hash.cash_shop_id),
             returnChannelId: toNumberOrNull(hash.return_channel_id),
             gameToGameTransfer: (hash.game_to_game_transfer || "0") === "1",
@@ -168,7 +169,10 @@ export class SessionRepository {
                 fields.debuffs = fromServer && debuffs.length > 0 ? JSON.stringify(debuffs) : "";
                 fields.presentation = fromServer && presentation != null ? JSON.stringify(presentation) : "";
             }
-            const write = client.multi().hset(key, fields).hdel(key, "channel_id", "cash_shop_id", "return_channel_id");
+            const write = client
+                .multi()
+                .hset(key, fields)
+                .hdel(key, "channel_id", "map_id", "cash_shop_id", "return_channel_id");
             if (sourceCashShopId == null && sourceChannelId != null) {
                 write.hset(key, "return_channel_id", String(sourceChannelId));
             }
@@ -306,6 +310,7 @@ export class SessionRepository {
         transitionTtl: number,
         gameTtl: number,
         owner: { characterId: number; channelId?: number; cashShopId?: number } | null,
+        mapId: number | null,
     ) {
         return this.locked(accountId, async (session, key, client): Promise<Array<number | string>> => {
             if (!this.exists(session)) {
@@ -321,7 +326,11 @@ export class SessionRepository {
             } else if (state === AS.ACCOUNT_SESSION_STATE_GAME || state === AS.ACCOUNT_SESSION_STATE_CASH_SHOP) {
                 ttl = gameTtl;
             }
-            await client.expire(key, ttl);
+            const write = client.multi().expire(key, ttl);
+            if (mapId != null) {
+                write.hset(key, "map_id", String(mapId));
+            }
+            await write.exec();
             return [1, SessionErrorCode.SESSION_NONE, ttl, String(state)];
         });
     }

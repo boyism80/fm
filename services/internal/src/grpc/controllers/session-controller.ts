@@ -226,14 +226,14 @@ export class SessionGrpcController {
             });
             return;
         }
-        const { characterId, channelId, cashShopId } = call.request;
+        const { characterId, channelId, cashShopId, mapId } = call.request;
         let owner: { characterId: number; channelId?: number; cashShopId?: number } | null = null;
         if (characterId != null && cashShopId != null) {
             owner = { characterId, cashShopId };
         } else if (characterId != null && channelId != null) {
             owner = { characterId, channelId };
         }
-        const result = await this.sessionService.refresh(call.request.accountId, owner);
+        const result = await this.sessionService.refresh(call.request.accountId, owner, mapId ?? null);
         callback(null, {
             ok: result.ok,
             errorCode: result.code ?? SessionErrorCode.SESSION_UNKNOWN,

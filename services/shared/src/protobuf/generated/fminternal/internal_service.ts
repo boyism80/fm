@@ -3297,6 +3297,7 @@ export interface RefreshSessionRequest {
   characterId?: number | undefined;
   channelId?: number | undefined;
   cashShopId?: number | undefined;
+  mapId?: number | undefined;
 }
 
 export interface RefreshSessionReply {
@@ -25201,7 +25202,14 @@ export const DeleteCharacterReply: MessageFns<DeleteCharacterReply> = {
 };
 
 function createBaseRefreshSessionRequest(): RefreshSessionRequest {
-  return { worldId: 0, accountId: 0, characterId: undefined, channelId: undefined, cashShopId: undefined };
+  return {
+    worldId: 0,
+    accountId: 0,
+    characterId: undefined,
+    channelId: undefined,
+    cashShopId: undefined,
+    mapId: undefined,
+  };
 }
 
 export const RefreshSessionRequest: MessageFns<RefreshSessionRequest> = {
@@ -25220,6 +25228,9 @@ export const RefreshSessionRequest: MessageFns<RefreshSessionRequest> = {
     }
     if (message.cashShopId !== undefined) {
       writer.uint32(40).uint32(message.cashShopId);
+    }
+    if (message.mapId !== undefined) {
+      writer.uint32(48).uint32(message.mapId);
     }
     return writer;
   },
@@ -25271,6 +25282,14 @@ export const RefreshSessionRequest: MessageFns<RefreshSessionRequest> = {
           message.cashShopId = reader.uint32();
           continue;
         }
+        case 6: {
+          if (tag !== 48) {
+            break;
+          }
+
+          message.mapId = reader.uint32();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -25307,6 +25326,11 @@ export const RefreshSessionRequest: MessageFns<RefreshSessionRequest> = {
         : isSet(object.cash_shop_id)
         ? globalThis.Number(object.cash_shop_id)
         : undefined,
+      mapId: isSet(object.mapId)
+        ? globalThis.Number(object.mapId)
+        : isSet(object.map_id)
+        ? globalThis.Number(object.map_id)
+        : undefined,
     };
   },
 
@@ -25327,6 +25351,9 @@ export const RefreshSessionRequest: MessageFns<RefreshSessionRequest> = {
     if (message.cashShopId !== undefined) {
       obj.cashShopId = Math.round(message.cashShopId);
     }
+    if (message.mapId !== undefined) {
+      obj.mapId = Math.round(message.mapId);
+    }
     return obj;
   },
 
@@ -25340,6 +25367,7 @@ export const RefreshSessionRequest: MessageFns<RefreshSessionRequest> = {
     message.characterId = object.characterId ?? undefined;
     message.channelId = object.channelId ?? undefined;
     message.cashShopId = object.cashShopId ?? undefined;
+    message.mapId = object.mapId ?? undefined;
     return message;
   },
 };

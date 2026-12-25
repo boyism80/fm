@@ -10,6 +10,8 @@ export interface AccountSession {
     characterId: number | null;
     characterName: string | null;
     channelId: number | null;
+    // Null until the channel reports the map; the character row holds the map it entered with.
+    mapId: number | null;
     cashShopId: number | null;
     returnChannelId: number | null;
     gameToGameTransfer: boolean;

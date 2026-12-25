@@ -338,13 +338,18 @@ export class SessionService {
         }
     }
 
-    async refresh(accountId: number, owner: { characterId: number; channelId?: number; cashShopId?: number } | null) {
+    async refresh(
+        accountId: number,
+        owner: { characterId: number; channelId?: number; cashShopId?: number } | null,
+        mapId: number | null,
+    ) {
         const raw = await this.repo.refresh(
             accountId,
             this.ttlByState(AccountSessionState.ACCOUNT_SESSION_STATE_LOGIN),
             this.ttlByState(AccountSessionState.ACCOUNT_SESSION_STATE_TRANSITION),
             this.ttlByState(AccountSessionState.ACCOUNT_SESSION_STATE_GAME),
             owner,
+            mapId,
         );
         const [ok, code] = this.atomicResultTuple(raw);
         if (ok !== 1) {

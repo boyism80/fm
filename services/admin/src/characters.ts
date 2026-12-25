@@ -90,6 +90,10 @@ function placeOf(session: AccountSession | null | undefined, characterId: number
     return session.state === AccountSessionState.ACCOUNT_SESSION_STATE_GAME ? session.channelId : null;
 }
 
+function mapOf(session: AccountSession | null | undefined, row: CharacterRow): number {
+    return placeOf(session, row.id) != null ? (session?.mapId ?? row.map_id) : row.map_id;
+}
+
 export class Characters {
     constructor(
         private readonly ctx: InternalContext,
@@ -211,7 +215,7 @@ export class Characters {
                 loginId: account?.login_id ?? "",
                 level: row.level,
                 classId: row.class_id,
-                map: this.gameData.mapName(row.map_id),
+                map: this.gameData.mapName(mapOf(sessionById.get(row.account_id), row)),
                 place: placeOf(sessionById.get(row.account_id), row.id),
                 meso: row.meso,
                 fame: row.population,

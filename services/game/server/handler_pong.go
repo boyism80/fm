@@ -36,6 +36,7 @@ func (h *Pong) Handle(ctx *core.ClientContext, req *request.Pong) error {
 	if ctx.ActorContext == nil {
 		return fmt.Errorf("game pong: actor context required for internal RPC")
 	}
+	currentMap := character.GetMap()
 	async.NewTask(ctx.ActorContext, core.InternalRPCPerStepTimeout).ThenRPC(
 		func(cctx context.Context) (*internal.RefreshSessionReply, error) {
 			req := &internal.RefreshSessionRequest{
@@ -47,6 +48,10 @@ func (h *Pong) Handle(ctx *core.ClientContext, req *request.Pong) error {
 				req.CharacterId = &v
 				ch := h.gs.config.ChannelId
 				req.ChannelId = &ch
+			}
+			if currentMap != nil {
+				mapID := currentMap.TemplateID()
+				req.MapId = &mapID
 			}
 			return h.gs.systems.Get[*rpc.InternalConnection]().Client.RefreshSession(cctx, req)
 		}, func(reply *internal.RefreshSessionReply) error {
