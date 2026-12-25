@@ -53,11 +53,11 @@ function M.pass(me, portal)
     local map_id = me:map():wz():id()
     local stage = map_id % 10
     if sm == nil or sm:get_property("phase") ~= "running" then
-        me:map(me:map(), 0, { relocate = true })
+        me:map(me:map(), 0)
         return
     end
     if portal:name() ~= string.format("ch%02d", stage_portal(sm, stage)) then
-        me:map(me:map(), 0, { relocate = true })
+        me:map(me:map(), 0)
         return
     end
     if stage < #MAPS_BY_STAGE then

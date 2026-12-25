@@ -708,22 +708,25 @@ func (ch *Character) ShowWheel(tombstone types.Point[int32]) {
 	}
 }
 
-func (ch *Character) Relocate(spawnPoint uint8) error {
+// Relocate takes the character through a portal to the portal of the same map it leads to. The client looks that one up
+// by name and stays where it is when the map has none; Warp places a character at a portal itself.
+func (ch *Character) Relocate(portalID uint8) error {
 	m := ch.GetMap()
 	if m == nil {
 		return fmt.Errorf("not on a map")
 	}
-	if m.wz == nil {
-		return fmt.Errorf("map model not found")
+	portal := m.FindPortal(portalID)
+	if portal == nil {
+		return fmt.Errorf("invalid portal %d", portalID)
 	}
-	pos, ok := m.wz.GetSpawnPosition(spawnPoint)
-	if !ok {
-		return fmt.Errorf("invalid spawn point %d", spawnPoint)
+	destination := m.FindPortalByName(portal.wz.Target)
+	if destination == nil {
+		return fmt.Errorf("portal %q leads to no portal of map %d", portal.wz.Name, m.GetMapID())
 	}
 	ch.stance = constant.StanceDefaultValue
-	beforePosition := ch.moveTo(m, pos)
+	beforePosition := ch.moveTo(m, destination.wz.Position)
 	if ch.listener != nil {
-		ch.listener.OnFieldRelocate(ch, spawnPoint)
+		ch.listener.OnFieldRelocate(ch, portalID)
 		ch.listener.OnPlayerMove(ch, beforePosition, []dto.MoveFragment{
 			&dto.TeleportMovement{
 				BasicMovement: &dto.BasicMovement{
@@ -754,12 +757,7 @@ func (ch *Character) Follow(name string) {
 		}
 		spawnPoint := targetMap.wz.FindClosestPortalID(target.position)
 		return func(ctx actor.Context) {
-			var err error
-			if ch.GetMap() == targetMap {
-				err = ch.Relocate(spawnPoint)
-			} else {
-				err = ch.Warp(ctx, targetMap, spawnPoint)
-			}
+			err := ch.Warp(ctx, targetMap, spawnPoint)
 			if err != nil {
 				ch.Message(fmt.Sprintf("따라가기 실패: %v", err))
 			}
