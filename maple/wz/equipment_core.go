@@ -21,6 +21,7 @@ type EquipmentCore struct {
 	Knockback     int
 	Pets          []uint32
 	TamingMob     uint32
+	BonusExp      BonusExp
 }
 
 var equipmentPartsByCategory = map[uint32][]constant.EquipmentPartsType{
@@ -124,3 +125,4 @@ func (core *EquipmentCore) GetRequired() RequiredStats {
 }
 func (core *EquipmentCore) GetAbility() AbilityStats { return core.Ability }
 func (core *EquipmentCore) GetTamingMob() uint32     { return core.TamingMob }
+func (core *EquipmentCore) GetBonusExp() BonusExp    { return core.BonusExp }

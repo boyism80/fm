@@ -73,6 +73,8 @@ func loadCashItems(path string) (*[]*CashItem, error) {
 					model.PetSkill |= constant.PetSkillConsumeMP
 				case "soldInform":
 					model.SoldInform = intField.Value == 1
+				case "meso":
+					model.Meso = intField.Value
 				case "cash":
 				}
 			}
@@ -707,7 +709,6 @@ func loadWeapons(path string) (Item, error) {
 		case "medalTag":
 		case "tradBlock":
 		case "MaxHP":
-		case "bonusExp":
 		case "incCraft":
 		case "specialID":
 		case "speed":
@@ -780,6 +781,8 @@ func loadWeapons(path string) (Item, error) {
 		case "level":
 		case "setItemID":
 			break
+		case "bonusExp":
+			model.BonusExp = v.bonusExp()
 
 		default:
 			mutex.Lock()

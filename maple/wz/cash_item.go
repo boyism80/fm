@@ -10,4 +10,5 @@ type CashItem struct {
 	PetFood         *PetFood
 	SoldInform      bool
 	StateChangeItem uint32
+	Meso            int
 }

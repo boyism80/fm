@@ -1,6 +1,8 @@
 package game
 
 import (
+	"time"
+
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
@@ -42,6 +44,26 @@ func (ch *Character) luaItemFuncs() map[string]lua.LGFunction {
 				result = ExchangeLackCapacity
 			}
 			L.Push(lua.LNumber(result))
+			return 1
+		},
+		"bonus_exp_percent": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			L.Push(lua.LNumber(ch.inventory.bonusExp.Percent()))
+			return 1
+		},
+		"bonus_exp_worn": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			parts := constant.EquipmentPartsType(L.CheckInt(2))
+			if L.GetTop() >= 3 {
+				L.Push(lua.LBool(ch.inventory.bonusExp.SetWornFor(parts, time.Duration(L.CheckInt(3))*time.Second)))
+				return 1
+			}
+			worn, ok := ch.inventory.bonusExp.WornFor(parts)
+			if !ok {
+				L.Push(lua.LNil)
+				return 1
+			}
+			L.Push(lua.LNumber(worn / time.Second))
 			return 1
 		},
 		"tag_equipment": func(L *lua.LState) int {

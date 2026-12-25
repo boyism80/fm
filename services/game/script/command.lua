@@ -131,6 +131,8 @@ local effect_tests = {
     end,
 }
 
+local CASH_PENDANT = EquipmentPart.Pendant - 100
+
 local notice_tests = {
     portal = function(me)
         me:portal_closed()
@@ -216,6 +218,16 @@ local notice_tests = {
     end,
     altar = function(me, args)
         me:show_altar_time(tonumber(args[2]) or 5, args[3] == "summoned")
+    end,
+    mesobag = function(me, args)
+        if args[2] == "fail" then
+            me:meso_bag_failed()
+            return
+        end
+        me:meso_bag_opened(tonumber(args[2]) or 60000)
+    end,
+    bonusexp = function(me, args)
+        me:equipment_bonus_exp(CASH_PENDANT, tonumber(args[2]) or 0, tonumber(args[3]) or 10)
     end,
 }
 
@@ -370,6 +382,19 @@ local content_tests = {
     end,
     arenaresult = function(me)
         me:map():show_arena_result()
+    end,
+    bonusexp = function(me, args)
+        local minutes = tonumber(args[2])
+        if minutes ~= nil then
+            me:bonus_exp_worn(CASH_PENDANT, math.floor(minutes * 60))
+        end
+        local worn = me:bonus_exp_worn(CASH_PENDANT)
+        if worn == nil then
+            me:message("경험치 보너스가 있는 펜던트를 끼고 있지 않습니다.")
+            return
+        end
+        me:message(string.format("펜던트를 %d분 %d초 동안 꼈습니다. 사냥 경험치 +%d%%", math.floor(worn / 60), worn % 60,
+            me:bonus_exp_percent()))
     end,
 }
 
@@ -801,6 +826,33 @@ local command_funcs = {
                 return true
             end
             me:message(string.format("아이템 생성: %s x%d", args[1], count))
+            return true
+        end,
+    },
+    ["장비제작"] = {
+        privilege = ROLE.Admin,
+        usage = "<아이템이름> [올스탯] [공격력과 마력] - 능력치를 정해 장비 생성",
+        command = function(me, args)
+            if not args[1] or args[1] == "" then
+                me:message("사용법: /장비제작 <아이템이름> [올스탯] [공격력과 마력]")
+                return true
+            end
+            local item_id = tonumber(args[1]) or name2item(args[1])
+            if item_id == nil then
+                me:message("존재하지 않는 아이템입니다: " .. args[1])
+                return true
+            end
+            local all = math.max(0, math.min(32767, math.floor(tonumber(args[2]) or 100)))
+            local attack = math.max(0, math.min(32767, math.floor(tonumber(args[3]) or 100)))
+            local result = me:exchange(nil, {
+                item = { [item_id] = 1 },
+                stats = { str = all, dex = all, int = all, luk = all, watk = attack, matk = attack },
+            })
+            if result ~= ExchangeResult.OK then
+                me:message("장비를 만들지 못했습니다. 아이템 코드와 빈 칸을 확인해 주세요: " .. args[1])
+                return true
+            end
+            me:message(string.format("장비 제작: %s (올스탯 %d, 공격력과 마력 %d)", args[1], all, attack))
             return true
         end,
     },

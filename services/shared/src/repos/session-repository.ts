@@ -1,8 +1,8 @@
 import type Redis from "ioredis";
 import { redisSessionKey } from "../redis-session-key";
 import { AccountSessionState, accountSessionStateFromRedisHash } from "../session-state";
-import { SessionErrorCode } from "../protobuf/generated/fminternal/internal_service";
-import type { CharacterPresentation, Debuff } from "../protobuf/generated/fminternal/internal_service";
+import { CharacterPresentation, SessionErrorCode } from "../protobuf/generated/fminternal/internal_service";
+import type { Debuff } from "../protobuf/generated/fminternal/internal_service";
 import type { InternalContext } from "../context/internal-context";
 import type { AccountSession } from "../session-types";
 import type { CharacterRepository } from "./character-repository";
@@ -54,7 +54,7 @@ export class SessionRepository {
             returnChannelId: toNumberOrNull(hash.return_channel_id),
             gameToGameTransfer: (hash.game_to_game_transfer || "0") === "1",
             debuffs: hash.debuffs ? (JSON.parse(hash.debuffs) as Debuff[]) : [],
-            presentation: hash.presentation ? (JSON.parse(hash.presentation) as CharacterPresentation) : null,
+            presentation: hash.presentation ? CharacterPresentation.fromJSON(JSON.parse(hash.presentation)) : null,
             timestamps: {
                 createdAt: hash.created_at || null,
                 updatedAt: hash.updated_at || null,

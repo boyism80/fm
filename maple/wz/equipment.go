@@ -11,4 +11,5 @@ type Equipment interface {
 	GetRequired() RequiredStats
 	GetAbility() AbilityStats
 	GetTamingMob() uint32
+	GetBonusExp() BonusExp
 }

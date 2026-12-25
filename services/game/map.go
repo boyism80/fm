@@ -373,6 +373,7 @@ func (m *Map) AddPlayer(ctx actor.Context, playerID uint32, character *Character
 		character.skills.RestorePassives()
 		character.debuffs.restore()
 		character.buffs.restoreEffects()
+		character.inventory.bonusExp.resume()
 	}
 	character.buffs.scheduleExpires()
 	if m.wz.Limits(constant.FieldLimitMount) {

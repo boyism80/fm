@@ -540,6 +540,7 @@ func (inv *Inventory) takeOff(parts constant.EquipmentPartsType) Equipment {
 	delete(inv.equipped, parts)
 	ch.updateLook()
 	ch.mount.changeEquipment(parts)
+	inv.bonusExp.changeEquipment(parts)
 	inv.notifyEquipmentChanged(parts, before, nil)
 	return before
 }
@@ -697,6 +698,7 @@ func (inv *Inventory) Equip(slot int16, parts constant.EquipmentPartsType) error
 	if swap {
 		ch.mount.changeEquipment(parts)
 	}
+	inv.bonusExp.changeEquipment(parts)
 	inv.notifyEquipmentChanged(parts, old, newEq)
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
 	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/types"
@@ -89,6 +90,24 @@ func (ch *Character) luaNoticeFuncs() map[string]lua.LGFunction {
 		"show_altar_time": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			ch.listener.OnAltarTime(ch, uint32(L.CheckInt(2)), L.OptBool(3, false))
+			return 0
+		},
+		"meso_bag_opened": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnMesoBagOpened(ch, uint32(L.CheckInt(2)))
+			return 0
+		},
+		"meso_bag_failed": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnMesoBagFailed(ch)
+			return 0
+		},
+		"equipment_bonus_exp": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnEquipmentBonusExp(ch, constant.EquipmentPartsType(L.CheckInt(2)), wz.BonusExpStep{
+				WornFor: time.Duration(L.CheckInt(3)) * time.Hour,
+				Percent: L.CheckInt(4),
+			})
 			return 0
 		},
 		"npc_talk_period": func(L *lua.LState) int {

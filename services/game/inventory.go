@@ -6,6 +6,7 @@ import (
 
 type Inventory struct {
 	owner    *Character
+	bonusExp *EquipmentBonusExp
 	tabs     map[constant.InventoryType]*InventoryTab
 	equipped map[constant.EquipmentPartsType]Equipment
 	rings    Rings
@@ -14,7 +15,8 @@ type Inventory struct {
 
 func NewInventory(owner *Character) *Inventory {
 	return &Inventory{
-		owner: owner,
+		owner:    owner,
+		bonusExp: NewEquipmentBonusExp(owner),
 		tabs: map[constant.InventoryType]*InventoryTab{
 			constant.InventoryTypeEquipment:    NewInventoryTab(),
 			constant.InventoryTypeConsume:      NewInventoryTab(),

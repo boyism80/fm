@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/boyism80/fm/maple/constant"
+	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/services/game"
 	"github.com/boyism80/fm/types"
@@ -50,6 +52,25 @@ func (l *CharacterListenerImpl) OnMinigameSound(ch *game.Character, name string)
 
 func (l *CharacterListenerImpl) OnAltarTime(ch *game.Character, minutes uint32, summoned bool) {
 	ch.Send(&response.ShowAltarTime{Summoned: summoned, Minutes: minutes}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnMesoBagOpened(ch *game.Character, meso uint32) {
+	ch.Send(&response.MesoBagOpened{Meso: meso}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnMesoBagFailed(ch *game.Character) {
+	ch.Send(&response.MesoBagFailed{}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnEquipmentBonusExp(ch *game.Character, parts constant.EquipmentPartsType, step wz.BonusExpStep) {
+	if parts > constant.EquipmentPartsCashOffset {
+		return
+	}
+	ch.Send(&response.EquipmentBonusExp{
+		Part:    uint32(constant.EquipmentPartsCashOffset - parts),
+		Hours:   uint32(step.WornFor / time.Hour),
+		Percent: uint32(step.Percent),
+	}, types.SEND_POLICY_ENCRYPT)
 }
 
 // The client only asks whether the script has a name; the server runs the script of the NPC number.

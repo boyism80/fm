@@ -280,6 +280,10 @@ func (x *Homing) SkillWz() *wz.Skill {
 	return x.skillWz
 }
 
+func (x *Inventory) BonusExp() *EquipmentBonusExp {
+	return x.bonusExp
+}
+
 func (x *Inventory) Rings() Rings {
 	return x.rings
 }

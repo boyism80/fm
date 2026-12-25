@@ -2579,11 +2579,17 @@ export interface EnterGameReply {
   chatBlockedUntilUnixMs: number;
 }
 
-/** What other players see on a character that lives only while it is online: it follows a channel change or a cash shop visit. */
+/** What a character has only while it is online: it follows a channel change or a cash shop visit. */
 export interface CharacterPresentation {
   chalkboard: string;
   itemEffectId: number;
   mountHp: number;
+  bonusExpWornSinceUnixMs: { [key: number]: number };
+}
+
+export interface CharacterPresentation_BonusExpWornSinceUnixMsEntry {
+  key: number;
+  value: number;
 }
 
 export interface UnsettledRequest {
@@ -14510,7 +14516,7 @@ export const EnterGameReply: MessageFns<EnterGameReply> = {
 };
 
 function createBaseCharacterPresentation(): CharacterPresentation {
-  return { chalkboard: "", itemEffectId: 0, mountHp: 0 };
+  return { chalkboard: "", itemEffectId: 0, mountHp: 0, bonusExpWornSinceUnixMs: {} };
 }
 
 export const CharacterPresentation: MessageFns<CharacterPresentation> = {
@@ -14524,6 +14530,10 @@ export const CharacterPresentation: MessageFns<CharacterPresentation> = {
     if (message.mountHp !== 0) {
       writer.uint32(24).uint32(message.mountHp);
     }
+    globalThis.Object.entries(message.bonusExpWornSinceUnixMs).forEach(([key, value]: [string, number]) => {
+      CharacterPresentation_BonusExpWornSinceUnixMsEntry.encode({ key: key as any, value }, writer.uint32(34).fork())
+        .join();
+    });
     return writer;
   },
 
@@ -14558,6 +14568,17 @@ export const CharacterPresentation: MessageFns<CharacterPresentation> = {
           message.mountHp = reader.uint32();
           continue;
         }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          const entry4 = CharacterPresentation_BonusExpWornSinceUnixMsEntry.decode(reader, reader.uint32());
+          if (entry4.value !== undefined) {
+            message.bonusExpWornSinceUnixMs[entry4.key] = entry4.value;
+          }
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -14580,6 +14601,23 @@ export const CharacterPresentation: MessageFns<CharacterPresentation> = {
         : isSet(object.mount_hp)
         ? globalThis.Number(object.mount_hp)
         : 0,
+      bonusExpWornSinceUnixMs: isObject(object.bonusExpWornSinceUnixMs)
+        ? (globalThis.Object.entries(object.bonusExpWornSinceUnixMs) as [string, any][]).reduce(
+          (acc: { [key: number]: number }, [key, value]: [string, any]) => {
+            acc[globalThis.Number(key)] = globalThis.Number(value);
+            return acc;
+          },
+          {},
+        )
+        : isObject(object.bonus_exp_worn_since_unix_ms)
+        ? (globalThis.Object.entries(object.bonus_exp_worn_since_unix_ms) as [string, any][]).reduce(
+          (acc: { [key: number]: number }, [key, value]: [string, any]) => {
+            acc[globalThis.Number(key)] = globalThis.Number(value);
+            return acc;
+          },
+          {},
+        )
+        : {},
     };
   },
 
@@ -14594,6 +14632,15 @@ export const CharacterPresentation: MessageFns<CharacterPresentation> = {
     if (message.mountHp !== 0) {
       obj.mountHp = Math.round(message.mountHp);
     }
+    if (message.bonusExpWornSinceUnixMs) {
+      const entries = globalThis.Object.entries(message.bonusExpWornSinceUnixMs) as [string, number][];
+      if (entries.length > 0) {
+        obj.bonusExpWornSinceUnixMs = {};
+        entries.forEach(([k, v]) => {
+          obj.bonusExpWornSinceUnixMs[k] = Math.round(v);
+        });
+      }
+    }
     return obj;
   },
 
@@ -14605,6 +14652,101 @@ export const CharacterPresentation: MessageFns<CharacterPresentation> = {
     message.chalkboard = object.chalkboard ?? "";
     message.itemEffectId = object.itemEffectId ?? 0;
     message.mountHp = object.mountHp ?? 0;
+    message.bonusExpWornSinceUnixMs =
+      (globalThis.Object.entries(object.bonusExpWornSinceUnixMs ?? {}) as [string, number][]).reduce(
+        (acc: { [key: number]: number }, [key, value]: [string, number]) => {
+          if (value !== undefined) {
+            acc[globalThis.Number(key)] = globalThis.Number(value);
+          }
+          return acc;
+        },
+        {},
+      );
+    return message;
+  },
+};
+
+function createBaseCharacterPresentation_BonusExpWornSinceUnixMsEntry(): CharacterPresentation_BonusExpWornSinceUnixMsEntry {
+  return { key: 0, value: 0 };
+}
+
+export const CharacterPresentation_BonusExpWornSinceUnixMsEntry: MessageFns<
+  CharacterPresentation_BonusExpWornSinceUnixMsEntry
+> = {
+  encode(
+    message: CharacterPresentation_BonusExpWornSinceUnixMsEntry,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.key !== 0) {
+      writer.uint32(8).int32(message.key);
+    }
+    if (message.value !== 0) {
+      writer.uint32(16).int64(message.value);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CharacterPresentation_BonusExpWornSinceUnixMsEntry {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseCharacterPresentation_BonusExpWornSinceUnixMsEntry();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.key = reader.int32();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.value = longToNumber(reader.int64());
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): CharacterPresentation_BonusExpWornSinceUnixMsEntry {
+    return {
+      key: isSet(object.key) ? globalThis.Number(object.key) : 0,
+      value: isSet(object.value) ? globalThis.Number(object.value) : 0,
+    };
+  },
+
+  toJSON(message: CharacterPresentation_BonusExpWornSinceUnixMsEntry): unknown {
+    const obj: any = {};
+    if (message.key !== 0) {
+      obj.key = Math.round(message.key);
+    }
+    if (message.value !== 0) {
+      obj.value = Math.round(message.value);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<CharacterPresentation_BonusExpWornSinceUnixMsEntry>, I>>(
+    base?: I,
+  ): CharacterPresentation_BonusExpWornSinceUnixMsEntry {
+    return CharacterPresentation_BonusExpWornSinceUnixMsEntry.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<CharacterPresentation_BonusExpWornSinceUnixMsEntry>, I>>(
+    object: I,
+  ): CharacterPresentation_BonusExpWornSinceUnixMsEntry {
+    const message = createBaseCharacterPresentation_BonusExpWornSinceUnixMsEntry();
+    message.key = object.key ?? 0;
+    message.value = object.value ?? 0;
     return message;
   },
 };

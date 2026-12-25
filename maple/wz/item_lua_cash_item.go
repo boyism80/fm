@@ -10,6 +10,15 @@ func (*CashItem) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			pushWzItemID(L, ud.Value)
 			return 1
 		},
+		"meso": func(L *lua.LState) int {
+			item, ok := L.CheckUserData(1).Value.(*CashItem)
+			if !ok {
+				L.ArgError(1, "meso: cash item expected")
+				return 0
+			}
+			L.Push(lua.LNumber(item.Meso))
+			return 1
+		},
 	}
 }
 

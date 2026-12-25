@@ -976,6 +976,7 @@ func (ch *Character) ComputeMobKillExp(raw uint32) uint32 {
 		exp = mulClamp(exp, uint32(rate)) / 100
 	}
 	exp = mulClamp(exp, uint32(ch.buffs.HolySymbolExpRate())) / 100
+	exp = mulClamp(exp, uint32(100+ch.inventory.bonusExp.Percent())) / 100
 	if ch.debuffs.Has(constant.DebuffFlagCurse) {
 		exp /= 2
 	}

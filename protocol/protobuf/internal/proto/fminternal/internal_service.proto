@@ -781,11 +781,12 @@ message EnterGameReply {
   int64 chat_blocked_until_unix_ms = 27;
 }
 
-// What other players see on a character that lives only while it is online: it follows a channel change or a cash shop visit.
+// What a character has only while it is online: it follows a channel change or a cash shop visit.
 message CharacterPresentation {
   string chalkboard = 1;
   uint32 item_effect_id = 2;
   uint32 mount_hp = 3;
+  map<int32, int64> bonus_exp_worn_since_unix_ms = 4;
 }
 
 enum UnsettledType {

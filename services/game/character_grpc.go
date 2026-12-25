@@ -68,6 +68,7 @@ func NewCharacterFromInternalProto(sender Sendable, listener CharacterListener, 
 		random: [3]stream.RandomStream{stream.NewRandomStream(), stream.NewRandomStream(), stream.NewRandomStream()},
 	}
 	ch.stats = &Stats{owner: ch, base: BaseStats{str: uint16(p.GetStr()), dex: uint16(p.GetDex()), int: uint16(p.GetIntStat()), luk: uint16(p.GetLuk())}, population: int16(p.GetPopulation()), populationHistory: NewPopulationHistoryFromInternalProto(p.GetPopulationHistory())}
+	ch.scene = &Scene{owner: ch}
 	ch.points = &Points{owner: ch, ap: uint16(p.GetAbilityPoint()), sp: uint16(p.GetSkillPoint()), hpmpUsed: uint16(p.GetHpApUsed())}
 	ch.party = &PartyMembership{owner: ch}
 	if partyID != nil {
@@ -132,6 +133,7 @@ func NewCharacterFromInternalProto(sender Sendable, listener CharacterListener, 
 	ch.chalkboard = reply.GetPresentation().GetChalkboard()
 	ch.itemEffectID = reply.GetPresentation().GetItemEffectId()
 	ch.mount.hp = reply.GetPresentation().GetMountHp()
+	ch.inventory.bonusExp.Load(reply.GetPresentation().GetBonusExpWornSinceUnixMs())
 	ch.SetHp(p.GetHp(), false)
 	ch.SetMp(p.GetMp(), false)
 	ch.quests.Load(reply.GetQuests())
