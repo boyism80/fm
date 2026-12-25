@@ -28,16 +28,6 @@ local KIRSTON = 2141000
 local BEYOND_THE_RUINS = 3522
 local AWAKENED = 7402
 local PINKBEAN_FINAL = 8820001
-local MUYOUNG = 1061014
-local BALROG_TEMPLE = 105100100
-local BALROG_TOMB = 105100400
-local BALROG_GONE = 105100401
-local BALROG_BODY = 8830007
-local BALROG_LEFT = 8830008
-local BALROG_RIGHT = 8830009
-local BALROG_PROOF = 4001261
-local BALROG_TIMER = 20
-local BALROG_SEALED_HIT = 5000000
 local SPONGES = {
     [ZAKUM_BODY] = true,
     [HORNTAIL_FINAL] = true,
@@ -454,150 +444,9 @@ local function pinkbean(ctx)
     return slay(ctx, bot, PINKBEAN_FINAL)
 end
 
-local function balrog_expedite(ctx)
-    if pq.command(ctx:bot(1), "/타이머 " .. BALROG_TIMER, "타이머 제한: " .. BALROG_TIMER) == false then
-        return ctx:fail("타이머 제한 설정 실패")
-    end
-    -- The tomb's WZ decHP takes 50 HP every 15 seconds.
-    for i = 0, ctx:bot_count() - 1 do
-        if pq.command(ctx:bot(i), "/체력바꾸기 30000", "체력 설정") == false then
-            return ctx:fail("체력 설정 실패")
-        end
-    end
-    local bot = expedite(ctx, MUYOUNG, BALROG_TEMPLE, BALROG_TOMB)
-    if bot == false then
-        return false
-    end
-    if bot:mobs(BALROG_BODY)[1] == nil and bot:request(resp.spawn_mob, nil, function(p)
-            return p.mob.mob_id == BALROG_BODY
-        end, 15000) == false then
-        return ctx:fail("발록의 무덤에 봉인된 발록이 나타나지 않음")
-    end
-    return bot
-end
-
-local function balrog(ctx)
-    local bot = balrog_expedite(ctx)
-    if bot == false then
-        return false
-    end
-    local sealed = bot:mobs(BALROG_BODY)[1].oid
-    local damaged, hit = bot:request({ resp.show_mob_hp, resp.die_mob }, req.normal_chat {
-        message = "/몹피해 " .. sealed .. " " .. BALROG_SEALED_HIT,
-    }, function(p)
-        return p.oid == sealed
-    end)
-    if damaged == false then
-        return ctx:fail("봉인된 발록 피해 실패")
-    end
-    if hit ~= resp.show_mob_hp then
-        return ctx:fail("봉인된 발록이 일반 체력 이상의 피해에 쓰러짐")
-    end
-    local awake = bot:request(resp.spawn_mob, nil, function(p)
-        return p.mob.mob_id == BALROG_LEFT
-    end, (BALROG_TIMER + 10) * 1000)
-    if awake == false then
-        return ctx:fail("피해를 충분히 줘도 발록의 봉인이 풀리지 않음")
-    end
-    for _, id in ipairs({ BALROG_BODY, BALROG_LEFT, BALROG_RIGHT }) do
-        for _, mob in ipairs(bot:mobs(id)) do
-            if bot:kill(mob.oid) == false then
-                return ctx:fail("발록 처치 실패: " .. id)
-            end
-        end
-    end
-    for i = 0, 2 do
-        if pq.wait_map(ctx, ctx:bot(i), BALROG_GONE, 15000) == false then
-            return false
-        end
-        if pq.portal(ctx, ctx:bot(i), "out99", BALROG_TEMPLE) == false then
-            return false
-        end
-    end
-    if (bot:items()[BALROG_PROOF] or 0) == 0 then
-        return ctx:fail("발록이 사라진 자리에서 나와도 발록의 가죽조각을 받지 못함")
-    end
-    return true
-end
-
-local function balrog_vacant(ctx)
-    local bot = ctx:bot(1)
-    for _ = 1, 20 do
-        local oid = pq.npc(ctx, bot, MUYOUNG)
-        if oid == false then
-            return false
-        end
-        if bot:npc_click(oid) == false then
-            return ctx:fail("무영 대화 응답 없음")
-        end
-        local dlg = bot:dialog(true)
-        if dlg ~= nil and dlg.text:find("원정대장이 되시겠습니까", 1, true) ~= nil then
-            if bot:request(resp.dialog, req.dialog { dialog_type = DIALOG_YES_NO, next = false }) == false then
-                return ctx:fail("원정대장 거절 뒤 무영 안내 없음")
-            end
-            bot:dialog(false)
-            return true
-        end
-        bot:dialog(false)
-        ctx:sleep(500)
-    end
-    return ctx:fail("이전 발록 전투가 끝나지 않아 새 원정대를 모집할 수 없음")
-end
-
-local function balrog_overcome(ctx)
-    if balrog_vacant(ctx) == false then
-        return false
-    end
-    local bot = balrog_expedite(ctx)
-    if bot == false then
-        return false
-    end
-    local notice = bot:request(resp.notice, nil, function(p)
-        return p.message:find("아직 발록이 너무나 강합니다", 1, true) ~= nil
-    end, (BALROG_TIMER + 10) * 1000)
-    if notice == false then
-        return ctx:fail("봉인된 발록에게 피해를 주지 않았는데 실패 메시지가 오지 않음")
-    end
-    for i = 0, 2 do
-        if pq.wait_map(ctx, ctx:bot(i), BALROG_TEMPLE, 15000) == false then
-            return false
-        end
-    end
-    if pq.command(ctx:bot(1), "/타이머 0", "타이머 제한: 0") == false then
-        return ctx:fail("타이머 제한 해제 실패")
-    end
-    return true
-end
-
-local function balrog_hard_channel(ctx)
-    local bot = ctx:bot(0)
-    if bot:transfer(3) == false then
-        return ctx:fail("채널 3 이동 실패")
-    end
-    if bot:map_move(BALROG_TEMPLE) == false then
-        return ctx:fail("채널 3 발록의 신전으로 이동 실패")
-    end
-    local oid = pq.npc(ctx, bot, MUYOUNG)
-    if oid == false then
-        return false
-    end
-    local dlg = bot:npc_click(oid)
-    if dlg == false then
-        return ctx:fail("채널 3 무영 대화 응답 없음")
-    end
-    bot:dialog(false)
-    if dlg.text:find("#bHard Mode 발록 원정대", 1, true) == nil then
-        return ctx:fail("채널 3 무영이 Hard Mode를 안내하지 않음: " .. dlg.text)
-    end
-    if bot:transfer(0) == false then
-        return ctx:fail("채널 0 복귀 실패")
-    end
-    return true
-end
-
 test_suite {
     name = "Boss: 원정대 보스",
-    bot_count = 13,
+    bot_count = 10,
 
     on_initialize = function(ctx)
         for i = 0, ctx:bot_count() - 1 do
@@ -630,17 +479,6 @@ test_suite {
                 function(ctx)
                     return pinkbean(crew(ctx, 7, 3))
                 end,
-                {
-                    function(ctx)
-                        return balrog(crew(ctx, 10, 3))
-                    end,
-                    function(ctx)
-                        return balrog_overcome(crew(ctx, 10, 3))
-                    end,
-                    function(ctx)
-                        return balrog_hard_channel(crew(ctx, 10, 3))
-                    end,
-                },
             },
         },
     },

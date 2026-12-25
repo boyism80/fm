@@ -3,6 +3,7 @@ local pq = require("script/integration/lib/party_quest")
 local ELEMENT_ROCK = 2270002
 local CATCH_MOB = 9300157
 local CAUGHT = 4031868
+local ROCKS = 30
 local HENESYS = 100000000
 local HUNTING_GROUND = 104040000
 local EQUIP = 1
@@ -100,7 +101,7 @@ end
 -- A catch item takes a mob only down to its share of HP, and not twice in a moment.
 local function catch_item(ctx)
     local bot = ctx:bot(0)
-    if setup(ctx, bot, ELEMENT_ROCK .. ":3") == false then
+    if setup(ctx, bot, ELEMENT_ROCK .. ":" .. ROCKS) == false then
         return false
     end
     if bot:force_instance_move(HENESYS, "다른 스위트의 몬스터와 분리") == false then
@@ -133,13 +134,24 @@ local function catch_item(ctx)
     if pq.command(bot, "/몹피해 " .. oid .. " 100", "몹 피해") == false then
         return ctx:fail("몹 피해 실패")
     end
-    local caught = use(resp.show_catch)
-    if check(ctx, caught ~= false and caught.success and caught.mob_oid == oid and caught.item_id == ELEMENT_ROCK, "잡기 성공 그림이 오지 않음") == false then
+    -- The rock takes a weak mob half of the time, and a miss uses the rock up as well.
+    local used, caught = 0, nil
+    repeat
+        if used > 0 then
+            ctx:sleep(1000)
+        end
+        caught = use(resp.show_catch)
+        used = used + 1
+        if check(ctx, caught ~= false and caught.mob_oid == oid and caught.item_id == ELEMENT_ROCK, "잡기 그림이 오지 않음") == false then
+            return false
+        end
+    until caught.success or used == ROCKS
+    if check(ctx, caught.success, "잡기 아이템을 모두 써도 몬스터가 잡히지 않음") == false then
         return false
     end
     ctx:sleep(300)
     local items = bot:items()
-    return check(ctx, (items[ELEMENT_ROCK] or 0) == 2 and (items[CAUGHT] or 0) == 1, "잡기 아이템과 받은 아이템 수가 다름")
+    return check(ctx, (items[ELEMENT_ROCK] or 0) == ROCKS - used and (items[CAUGHT] or 0) == 1, "잡기 아이템과 받은 아이템 수가 다름")
 end
 
 -- Only a scroll can enhance equipment; another consume item is refused and kept.
