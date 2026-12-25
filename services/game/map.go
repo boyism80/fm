@@ -1190,7 +1190,11 @@ func (m *Map) SpawnMob(mobId uint32, position types.Point[int16], mobSpawn *MobS
 	m.sections.add(mob)
 	m.listener.OnMobSpawned(m, mob, spawnType, link)
 	m.controllerTable.EnterMob(mob)
-	mob.scheduleRemoveAfter()
+	var origin *Mob
+	if spawnType == constant.MobSpawnTypeRevive {
+		origin = m.GetMob(link)
+	}
+	mob.scheduleRemoveAfter(origin)
 	mob.startTimedDrop()
 
 	if sm := m.StateMachine(); sm != nil {

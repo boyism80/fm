@@ -11,7 +11,8 @@ return {
         if map == nil then
             return
         end
-        map:spawn_mob(8820008, 8, -53)
+        -- Every statue is drawn from one point, which is where the map has the resting ones.
+        map:spawn_mob(8820008, 5, -46)
 
         for _, ch in pairs(map:characters()) do
             for _, quest_id in ipairs(BEYOND_THE_RUINS) do

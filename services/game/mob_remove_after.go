@@ -8,7 +8,8 @@ import (
 
 const mobTimerRemoveAfterKey = "mob:removeAfter"
 
-func (m *Mob) scheduleRemoveAfter() {
+// scheduleRemoveAfter counts from when the mob shows, after the mob it is revived from has played its death.
+func (m *Mob) scheduleRemoveAfter(origin *Mob) {
 	if m == nil || m.wz == nil {
 		return
 	}
@@ -21,6 +22,9 @@ func (m *Mob) scheduleRemoveAfter() {
 	}
 
 	delay := time.Duration(removeAfter) * time.Second
+	if origin != nil {
+		delay += origin.wz.Die
+	}
 	m.RemoveTimer(mobTimerRemoveAfterKey)
 	m.AddTimer(mobTimerRemoveAfterKey, delay, false, func() {
 		if m == nil || m.GetHp() == 0 {

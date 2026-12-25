@@ -4,7 +4,7 @@ local pinkbean = require("script/lib/pinkbean")
 
 return {
     on_revive = function(mob, map, x, y, revives)
-        pinkbean.advance_sponge(map, x, y, 8820014, {
+        pinkbean.advance_sponge(mob, map, x, y, 8820014, {
             { marker = 8820024, part = 8820015 },
             { marker = 8820025, part = 8820016 },
             { marker = 8820026, part = 8820017 },

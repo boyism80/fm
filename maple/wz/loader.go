@@ -2258,6 +2258,11 @@ func loadMob(path string) (*Mob, error) {
 		}
 		model.Hits = append(model.Hits, duration)
 	}
+	if motion := root.find("die1"); motion != nil {
+		for _, frame := range motion.Canvases {
+			model.Die += time.Duration(frame.Int("delay", 0)) * time.Millisecond
+		}
+	}
 	// The bot does not follow the mob's frames, so it takes the first one the mob stands, moves or flies in.
 	for _, name := range []string{"stand", "move", "fly"} {
 		if motion := root.find(name); motion != nil && len(motion.Canvases) > 0 {

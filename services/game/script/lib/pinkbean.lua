@@ -1,6 +1,7 @@
 local M = {}
 
-local SPONGE_DIE_MS = 4380
+-- The sponges' die1 (8820009 to 8820013) covers the resting statues in solid white from 1080 to 1440 ms.
+local WHITE_OUT_MS = 1260
 
 function M.mobs_by_id(map)
     local by_id = {}
@@ -16,33 +17,26 @@ function M.mobs_by_id(map)
     return by_id
 end
 
-function M.advance_sponge(map, x, y, next_sponge_id, stages)
-    sleep(SPONGE_DIE_MS)
+-- The death of a sponge draws every statue waking, and the next statues show as it ends.
+function M.advance_sponge(sponge, map, x, y, next_sponge_id, stages)
     local mobs = M.mobs_by_id(map)
-    local markers = {}
-    for _, stage in ipairs(stages) do
-        local marker = mobs[stage.marker]
-        if marker == nil then
-            return
-        end
-        markers[#markers + 1] = marker
-    end
-
-    local sponge = map:spawn_mob(next_sponge_id, x, y)
-    if sponge == nil then
+    local next_sponge = map:spawn_mob(next_sponge_id, x, y, MobSpawnType.Revive, sponge:oid())
+    if next_sponge == nil then
         return
     end
 
-    for i, stage in ipairs(stages) do
-        local part = map:spawn_mob(stage.part, x, y, MobSpawnType.Revive, markers[i]:oid())
-        if part == nil then
-            return
+    local markers = {}
+    for _, stage in ipairs(stages) do
+        local part = map:spawn_mob(stage.part, x, y, MobSpawnType.Revive, sponge:oid())
+        if part ~= nil then
+            part:parent(next_sponge)
         end
-        part:parent(sponge)
+        markers[#markers + 1] = mobs[stage.marker]
     end
 
+    sleep(WHITE_OUT_MS)
     for _, marker in ipairs(markers) do
-        marker:kill(MobDieAnimation.FadeOut)
+        marker:kill(MobDieAnimation.Disappear)
     end
 end
 

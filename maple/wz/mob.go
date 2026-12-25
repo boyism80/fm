@@ -1,6 +1,10 @@
 package wz
 
-import "github.com/boyism80/fm/types"
+import (
+	"time"
+
+	"github.com/boyism80/fm/types"
+)
 
 // MobHpDisplay is who sees a mob's HP while it is hit, decided once at load as the original did.
 type MobHpDisplay uint8
@@ -67,6 +71,7 @@ type Mob struct {
 	Mobile bool
 	Fly    bool
 	Hits   []int
+	Die    time.Duration
 	Body   types.Rect[int32]
 	// OriginX is how far the image of that frame reaches behind the mob's position: its origin's x
 	// (Mob_GetFrameOriginX 0x5A8B74).
