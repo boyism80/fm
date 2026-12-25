@@ -37,8 +37,8 @@ func (p *StartControlMob) Serialize(writer *stream.StreamWriter) error {
 	writer.Write16(p.Mob.Position.X)
 	writer.Write16(p.Mob.Position.Y)
 	writer.WriteU8(p.Mob.Stance)
-	writer.WriteU16(0)
 	writer.Write16(p.Mob.Foothold)
+	writer.Write16(p.Mob.HomeFoothold)
 	writer.Write8(int8(p.Mob.Appear))
 	writer.Write8(int8(p.Mob.CarnivalTeam))
 	writer.WriteU32(0)
@@ -53,8 +53,8 @@ func (p *StartControlMob) Deserialize(reader *stream.StreamReader) {
 	p.Mob.Deserialize(reader)
 	p.Mob.Position = types.Vector2[int16]{X: reader.Read16(), Y: reader.Read16()}
 	p.Mob.Stance = reader.ReadU8()
-	reader.Skip(2)
 	p.Mob.Foothold = reader.Read16()
+	p.Mob.HomeFoothold = reader.Read16()
 	p.Mob.Appear = constant.MobSpawnType(reader.Read8())
 	p.Mob.CarnivalTeam = constant.CarnivalTeam(reader.Read8())
 }

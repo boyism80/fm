@@ -51,7 +51,7 @@ func (h *MoveMob) Handle(ctx *core.ClientContext, req *request.MoveMob) error {
 
 	for _, mnt := range req.Movements {
 		if move, ok := mnt.(*dto.AbsoluteLifeMovement); ok {
-			mob.Place(move.Position)
+			mob.PlaceOn(move.Position, move.Foothold)
 		}
 
 		mob.SetStance(mnt.GetStance())

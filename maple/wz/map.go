@@ -178,24 +178,18 @@ func (model *Map) FootholdBelow(p types.Point[int16]) (*Foothold, int16, bool) {
 		Right:  p.X,
 		Bottom: bottom,
 	}, &candidates)
-	xMatches := make([]Foothold, 0, len(candidates))
-	for _, fh := range candidates {
-		if fh.X1 <= p.X && fh.X2 >= p.X {
-			xMatches = append(xMatches, fh)
-		}
-	}
-	sort.Slice(xMatches, func(i, j int) bool {
-		return xMatches[i].Y2 < xMatches[j].Y1
-	})
-	for i := range xMatches {
-		if xMatches[i].Wall {
+	var nearest *Foothold
+	var nearestY int16
+	for i := range candidates {
+		fh := &candidates[i]
+		if fh.Wall || p.X < fh.X1 || p.X > fh.X2 {
 			continue
 		}
-		if y := xMatches[i].SurfaceY(p.X); y >= p.Y {
-			return &xMatches[i], y, true
+		if y := fh.SurfaceY(p.X); y >= p.Y && (nearest == nil || y < nearestY) {
+			nearest, nearestY = fh, y
 		}
 	}
-	return nil, 0, false
+	return nearest, nearestY, nearest != nil
 }
 
 func (model *Map) PointBelow(point types.Point[int16]) *types.Point[int16] {

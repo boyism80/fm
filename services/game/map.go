@@ -1129,20 +1129,22 @@ func (m *Map) SpawnMob(mobId uint32, position types.Point[int16], mobSpawn *MobS
 		return nil, fmt.Errorf("mob model not found for ID: %d", mobId)
 	}
 
-	footholdID := int16(0)
+	homeFootholdID := int16(0)
 	if mobSpawn != nil && mobSpawn.Wz != nil {
-		footholdID = mobSpawn.Wz.Foothold
+		homeFootholdID = mobSpawn.Wz.Foothold
 	}
 
 	position.Y = position.Y - 1
 	spawnPoint := position
+	footholdID := int16(0)
 	if foothold, y, ok := m.wz.FootholdBelow(position); ok {
-		if footholdID == 0 {
+		if homeFootholdID == 0 {
+			homeFootholdID = foothold.ID
+		}
+		if !mobWz.Fly {
 			footholdID = foothold.ID
 		}
-		// The client drops a mob that starts below its foothold, and y is the slope cut to whole pixels, so the mob
-		// starts one pixel above it as on the original server.
-		spawnPoint.Y = y - 1
+		spawnPoint.Y = y
 	}
 
 	mob := &Mob{
@@ -1161,6 +1163,7 @@ func (m *Map) SpawnMob(mobId uint32, position types.Point[int16], mobSpawn *MobS
 			stance: 5,
 		},
 		foothold:     footholdID,
+		homeFoothold: homeFootholdID,
 		wz:           mobWz,
 		spawn:        mobSpawn,
 		expRate:      100,

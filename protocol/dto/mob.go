@@ -17,6 +17,7 @@ type Mob struct {
 	Position     types.Vector2[int16]
 	Stance       uint8
 	Foothold     int16
+	HomeFoothold int16
 	Hp           uint32
 	MaxHp        uint32
 	Mp           uint32

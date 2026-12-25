@@ -51,6 +51,7 @@ func (m *Mob) BuildS2C() *dto.Mob {
 		Position:     m.position,
 		Stance:       m.stance,
 		Foothold:     m.foothold,
+		HomeFoothold: m.homeFoothold,
 		Hp:           m.GetHp(),
 		MaxHp:        m.GetMaxHp(),
 		Mp:           m.GetMp(),

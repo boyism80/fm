@@ -29,6 +29,7 @@ type Mob struct {
 	wz            *wz.Mob
 	fake          bool
 	foothold      int16
+	homeFoothold  int16
 	spawn         *MobSpawn
 	buffs         *MobBuffs
 	skills        *MobSkills
@@ -240,6 +241,12 @@ func (m *Mob) resistsElement(skillWz *wz.Skill) bool {
 		}
 	}
 	return false
+}
+
+// The client drops a mob from the air when it is shown without the foothold it stands on; foothold is 0 in the air.
+func (m *Mob) PlaceOn(position types.Point[int16], foothold int16) {
+	m.Place(position)
+	m.foothold = foothold
 }
 
 func (m *Mob) SendSpawnSyncToViewer(viewer *Character) {

@@ -25,8 +25,8 @@ func (p *SpawnMob) Serialize(writer *stream.StreamWriter) error {
 	writer.Write16(p.Mob.Position.X)
 	writer.Write16(p.Mob.Position.Y)
 	writer.WriteU8(p.Mob.Stance)
-	writer.WriteU16(0)
 	writer.Write16(p.Mob.Foothold)
+	writer.Write16(p.Mob.HomeFoothold)
 	writer.Write8(int8(p.SpawnType))
 
 	if p.SpawnType == -3 || p.SpawnType >= 0 {
@@ -44,8 +44,8 @@ func (p *SpawnMob) Deserialize(reader *stream.StreamReader) {
 	p.Mob.Deserialize(reader)
 	p.Mob.Position = types.Vector2[int16]{X: reader.Read16(), Y: reader.Read16()}
 	p.Mob.Stance = reader.ReadU8()
-	reader.Skip(2)
 	p.Mob.Foothold = reader.Read16()
+	p.Mob.HomeFoothold = reader.Read16()
 	p.SpawnType = constant.MobSpawnType(reader.Read8())
 	if p.SpawnType == -3 || p.SpawnType >= 0 {
 		p.Link = reader.ReadU32()
