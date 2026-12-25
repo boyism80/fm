@@ -7,6 +7,7 @@ import (
 	"github.com/boyism80/fm/stream"
 )
 
+// Notice with an empty scrolling message takes the scrolling notice off the screen.
 type Notice struct {
 	Type    constant.ServerMessageType
 	Channel int
@@ -21,7 +22,10 @@ func (p *Notice) Opcode() uint16 {
 func (p *Notice) Serialize(sw *stream.StreamWriter) error {
 	sw.WriteU8(uint8(p.Type))
 	if p.Type == constant.MsgScrollingTop {
-		sw.WriteU8(1)
+		sw.WriteBoolean(p.Message != "")
+		if p.Message == "" {
+			return nil
+		}
 	}
 	sw.WriteStr16(p.Message)
 
@@ -44,8 +48,8 @@ func (p *Notice) Serialize(sw *stream.StreamWriter) error {
 
 func (p *Notice) Deserialize(sr *stream.StreamReader) {
 	p.Type = constant.ServerMessageType(sr.ReadU8())
-	if p.Type == constant.MsgScrollingTop {
-		sr.ReadU8()
+	if p.Type == constant.MsgScrollingTop && !sr.ReadBool() {
+		return
 	}
 	p.Message = sr.ReadStr16()
 	switch p.Type {

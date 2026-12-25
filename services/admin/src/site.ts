@@ -73,6 +73,7 @@ export class Site {
             ["main", (operator, body) => actions.main(operator, body)],
             ["give", (operator, body) => actions.give(operator, body)],
             ["notice", (operator, body) => actions.notice(operator, body)],
+            ["notice/end", (operator, body) => actions.endNotice(operator, body)],
             ["coupons", (operator, body) => actions.coupons(operator, body)],
             ["time", (operator, body) => actions.time(operator, body)],
             ["mute", (operator, body) => actions.mute(operator, body)],

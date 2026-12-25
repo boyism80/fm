@@ -297,9 +297,9 @@ const PAGES = {
                         ["chat", "채팅창"],
                     ],
                     "scroll",
-                )}</div></div>
+                )}<small class="line">위쪽 흐름은 지우거나 게임을 다시 켤 때까지 남습니다.</small></div></div>
                 <label class="field"><span>내용 (200자까지)</span><textarea name="message" rows="4" maxlength="200" required></textarea></label>
-                <div class="row"><button class="btn main">공지 보내기</button><small id="notice-total"></small></div></form>`,
+                <div class="row"><button class="btn main">공지 보내기</button><button type="button" class="btn" data-ask="endNotice">흐름 공지 지우기</button><small id="notice-total"></small></div></form>`,
             ) +
             card(
                 "게임에서 보이는 모습",

@@ -39,9 +39,6 @@ func (h *globalMqNotice) Handle(_ actor.Context, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return nil
 	}
-	if payload.Message == "" {
-		return nil
-	}
 	if payload.SourceChannelID == h.gs.config.ChannelId {
 		return nil
 	}

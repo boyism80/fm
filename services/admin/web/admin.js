@@ -156,6 +156,14 @@ const SENDS = {
         done: "서버 시간을 바꿨습니다.",
     }),
 };
+Object.assign(ASKS, {
+    endNotice: () => ({
+        title: `${reachText()}의 흐름 공지를 지울까요?`,
+        label: "흐름 공지 지우기",
+        run: () => post("notice/end", { worldIds: reached().map((one) => one.id) }),
+        after: (outcomes) => afterWorlds(outcomes, () => say("흐름 공지를 지웠습니다.")),
+    }),
+});
 
 function showWorlds() {
     const text = $("#worlds-text").value.trim();

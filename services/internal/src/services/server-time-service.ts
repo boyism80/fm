@@ -2,6 +2,7 @@ import type { RabbitMQService } from "./rabbitmq-service";
 
 const SERVER_DATETIME_EVENT = "server_datetime_changed";
 const NOTICE_EVENT = "notice";
+const SCROLLING_NOTICE = 4;
 
 export class ServerTimeService {
     private readonly rabbitmqService: RabbitMQService;
@@ -43,7 +44,8 @@ export class ServerTimeService {
             return false;
         }
         const text = message;
-        if (text.length <= 0 || text.length > 200) {
+        // An empty scrolling notice takes the one on the screen off.
+        if ((text.length <= 0 && messageType !== SCROLLING_NOTICE) || text.length > 200) {
             return false;
         }
         if (nextLines.length > 2 || nextLines.some((line) => line.length <= 0 || line.length > 200)) {

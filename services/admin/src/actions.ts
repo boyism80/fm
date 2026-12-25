@@ -32,7 +32,8 @@ const CASH_INVENTORY = 5;
 const EQUIPMENT_INVENTORY = 1;
 // A channel does not show the notice it sent itself, so the tool sends as none of them.
 const NO_CHANNEL = 0xffff_ffff;
-const NOTICE_TYPES: Record<string, number> = { chat: 0, popup: 1, scroll: 4 };
+const SCROLLING_NOTICE = 4;
+const NOTICE_TYPES: Record<string, number> = { chat: 0, popup: 1, scroll: SCROLLING_NOTICE };
 const COUPON_KINDS: Record<string, CashCouponKind> = {
     nx: CashCouponKind.CASH_COUPON_KIND_NX_CASH,
     point: CashCouponKind.CASH_COUPON_KIND_MAPLE_POINT,
@@ -134,6 +135,14 @@ export class Actions {
         if (messageType === undefined) {
             throw new Refusal("보이는 방식을 골라 주세요.");
         }
+        return this.sendNotice(body, messageType, message);
+    }
+
+    async endNotice(_operator: AccountModel, body: Body) {
+        return this.sendNotice(body, SCROLLING_NOTICE, "");
+    }
+
+    private sendNotice(body: Body, messageType: number, message: string) {
         return this.inWorlds(body, async (worldId) => {
             const { ok } = await this.internal.call(this.internal.client.broadcastNotice, {
                 worldId,
