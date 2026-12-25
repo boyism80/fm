@@ -41,6 +41,9 @@ func (l *MapListenerImpl) OnPlayerAdded(mapInstance *game.Map, character *game.C
 		character.Listener().OnSkillMacros(character)
 		character.Listener().OnWeekday(character, game.Weekday())
 		character.Listener().OnQuestPeriods(character)
+		if window, opened := l.gs.systems.Get[*game.ClaimSystem]().Window(); opened {
+			character.Listener().OnClaimWindow(character, window, true)
+		}
 	} else {
 		characterDTO := character.BuildS2C()
 		characterDTO.SpawnPoint = spawnPoint

@@ -405,6 +405,7 @@ export enum UnsettledType {
   UNSETTLED_TYPE_WEDDING_INVITE = 17,
   UNSETTLED_TYPE_TRADE_RESTORE = 18,
   UNSETTLED_TYPE_BUDDY_CAPACITY = 19,
+  UNSETTLED_TYPE_CLAIM_FILE = 20,
   UNRECOGNIZED = -1,
 }
 
@@ -470,6 +471,9 @@ export function unsettledTypeFromJSON(object: any): UnsettledType {
     case 19:
     case "UNSETTLED_TYPE_BUDDY_CAPACITY":
       return UnsettledType.UNSETTLED_TYPE_BUDDY_CAPACITY;
+    case 20:
+    case "UNSETTLED_TYPE_CLAIM_FILE":
+      return UnsettledType.UNSETTLED_TYPE_CLAIM_FILE;
     case -1:
     case "UNRECOGNIZED":
     default:
@@ -519,6 +523,8 @@ export function unsettledTypeToJSON(object: UnsettledType): string {
       return "UNSETTLED_TYPE_TRADE_RESTORE";
     case UnsettledType.UNSETTLED_TYPE_BUDDY_CAPACITY:
       return "UNSETTLED_TYPE_BUDDY_CAPACITY";
+    case UnsettledType.UNSETTLED_TYPE_CLAIM_FILE:
+      return "UNSETTLED_TYPE_CLAIM_FILE";
     case UnsettledType.UNRECOGNIZED:
     default:
       return "UNRECOGNIZED";
@@ -748,6 +754,51 @@ export function buffKindToJSON(object: BuffKind): string {
     case BuffKind.BUFF_KIND_ITEM:
       return "BUFF_KIND_ITEM";
     case BuffKind.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
+export enum FileClaimResult {
+  FILE_CLAIM_RESULT_OK = 0,
+  FILE_CLAIM_RESULT_TARGET_NOT_FOUND = 1,
+  FILE_CLAIM_RESULT_LIMIT_REACHED = 2,
+  FILE_CLAIM_RESULT_FALSE_CLAIMANT = 3,
+  UNRECOGNIZED = -1,
+}
+
+export function fileClaimResultFromJSON(object: any): FileClaimResult {
+  switch (object) {
+    case 0:
+    case "FILE_CLAIM_RESULT_OK":
+      return FileClaimResult.FILE_CLAIM_RESULT_OK;
+    case 1:
+    case "FILE_CLAIM_RESULT_TARGET_NOT_FOUND":
+      return FileClaimResult.FILE_CLAIM_RESULT_TARGET_NOT_FOUND;
+    case 2:
+    case "FILE_CLAIM_RESULT_LIMIT_REACHED":
+      return FileClaimResult.FILE_CLAIM_RESULT_LIMIT_REACHED;
+    case 3:
+    case "FILE_CLAIM_RESULT_FALSE_CLAIMANT":
+      return FileClaimResult.FILE_CLAIM_RESULT_FALSE_CLAIMANT;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return FileClaimResult.UNRECOGNIZED;
+  }
+}
+
+export function fileClaimResultToJSON(object: FileClaimResult): string {
+  switch (object) {
+    case FileClaimResult.FILE_CLAIM_RESULT_OK:
+      return "FILE_CLAIM_RESULT_OK";
+    case FileClaimResult.FILE_CLAIM_RESULT_TARGET_NOT_FOUND:
+      return "FILE_CLAIM_RESULT_TARGET_NOT_FOUND";
+    case FileClaimResult.FILE_CLAIM_RESULT_LIMIT_REACHED:
+      return "FILE_CLAIM_RESULT_LIMIT_REACHED";
+    case FileClaimResult.FILE_CLAIM_RESULT_FALSE_CLAIMANT:
+      return "FILE_CLAIM_RESULT_FALSE_CLAIMANT";
+    case FileClaimResult.UNRECOGNIZED:
     default:
       return "UNRECOGNIZED";
   }
@@ -3122,6 +3173,28 @@ export interface SetAccountBannedRequest {
 
 export interface SetAccountBannedReply {
   ok: boolean;
+}
+
+export interface FileClaimRequest {
+  worldId: number;
+  channelId: number;
+  mapId: number;
+  accountId: number;
+  characterId: number;
+  characterName: string;
+  targetName: string;
+  kind: number;
+  description: string;
+  /** Only a report about chat has it, as the client of the claimant wrote it down. */
+  chatLog?: string | undefined;
+  weeklyLimit: number;
+  requestId: string;
+}
+
+export interface FileClaimReply {
+  result: FileClaimResult;
+  /** How many more reports the character can file this week. */
+  left: number;
 }
 
 export interface CharacterOverview {
@@ -23059,6 +23132,371 @@ export const SetAccountBannedReply: MessageFns<SetAccountBannedReply> = {
   fromPartial<I extends Exact<DeepPartial<SetAccountBannedReply>, I>>(object: I): SetAccountBannedReply {
     const message = createBaseSetAccountBannedReply();
     message.ok = object.ok ?? false;
+    return message;
+  },
+};
+
+function createBaseFileClaimRequest(): FileClaimRequest {
+  return {
+    worldId: 0,
+    channelId: 0,
+    mapId: 0,
+    accountId: 0,
+    characterId: 0,
+    characterName: "",
+    targetName: "",
+    kind: 0,
+    description: "",
+    chatLog: undefined,
+    weeklyLimit: 0,
+    requestId: "0",
+  };
+}
+
+export const FileClaimRequest: MessageFns<FileClaimRequest> = {
+  encode(message: FileClaimRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.worldId !== 0) {
+      writer.uint32(8).uint32(message.worldId);
+    }
+    if (message.channelId !== 0) {
+      writer.uint32(16).uint32(message.channelId);
+    }
+    if (message.mapId !== 0) {
+      writer.uint32(24).uint32(message.mapId);
+    }
+    if (message.accountId !== 0) {
+      writer.uint32(32).uint32(message.accountId);
+    }
+    if (message.characterId !== 0) {
+      writer.uint32(40).uint32(message.characterId);
+    }
+    if (message.characterName !== "") {
+      writer.uint32(50).string(message.characterName);
+    }
+    if (message.targetName !== "") {
+      writer.uint32(58).string(message.targetName);
+    }
+    if (message.kind !== 0) {
+      writer.uint32(64).uint32(message.kind);
+    }
+    if (message.description !== "") {
+      writer.uint32(74).string(message.description);
+    }
+    if (message.chatLog !== undefined) {
+      writer.uint32(82).string(message.chatLog);
+    }
+    if (message.weeklyLimit !== 0) {
+      writer.uint32(88).uint32(message.weeklyLimit);
+    }
+    if (message.requestId !== "0") {
+      writer.uint32(96).uint64(message.requestId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): FileClaimRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseFileClaimRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.worldId = reader.uint32();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.channelId = reader.uint32();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.mapId = reader.uint32();
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.accountId = reader.uint32();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.characterId = reader.uint32();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.characterName = reader.string();
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.targetName = reader.string();
+          continue;
+        }
+        case 8: {
+          if (tag !== 64) {
+            break;
+          }
+
+          message.kind = reader.uint32();
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.description = reader.string();
+          continue;
+        }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.chatLog = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.weeklyLimit = reader.uint32();
+          continue;
+        }
+        case 12: {
+          if (tag !== 96) {
+            break;
+          }
+
+          message.requestId = reader.uint64().toString();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): FileClaimRequest {
+    return {
+      worldId: isSet(object.worldId)
+        ? globalThis.Number(object.worldId)
+        : isSet(object.world_id)
+        ? globalThis.Number(object.world_id)
+        : 0,
+      channelId: isSet(object.channelId)
+        ? globalThis.Number(object.channelId)
+        : isSet(object.channel_id)
+        ? globalThis.Number(object.channel_id)
+        : 0,
+      mapId: isSet(object.mapId)
+        ? globalThis.Number(object.mapId)
+        : isSet(object.map_id)
+        ? globalThis.Number(object.map_id)
+        : 0,
+      accountId: isSet(object.accountId)
+        ? globalThis.Number(object.accountId)
+        : isSet(object.account_id)
+        ? globalThis.Number(object.account_id)
+        : 0,
+      characterId: isSet(object.characterId)
+        ? globalThis.Number(object.characterId)
+        : isSet(object.character_id)
+        ? globalThis.Number(object.character_id)
+        : 0,
+      characterName: isSet(object.characterName)
+        ? globalThis.String(object.characterName)
+        : isSet(object.character_name)
+        ? globalThis.String(object.character_name)
+        : "",
+      targetName: isSet(object.targetName)
+        ? globalThis.String(object.targetName)
+        : isSet(object.target_name)
+        ? globalThis.String(object.target_name)
+        : "",
+      kind: isSet(object.kind) ? globalThis.Number(object.kind) : 0,
+      description: isSet(object.description) ? globalThis.String(object.description) : "",
+      chatLog: isSet(object.chatLog)
+        ? globalThis.String(object.chatLog)
+        : isSet(object.chat_log)
+        ? globalThis.String(object.chat_log)
+        : undefined,
+      weeklyLimit: isSet(object.weeklyLimit)
+        ? globalThis.Number(object.weeklyLimit)
+        : isSet(object.weekly_limit)
+        ? globalThis.Number(object.weekly_limit)
+        : 0,
+      requestId: isSet(object.requestId)
+        ? globalThis.String(object.requestId)
+        : isSet(object.request_id)
+        ? globalThis.String(object.request_id)
+        : "0",
+    };
+  },
+
+  toJSON(message: FileClaimRequest): unknown {
+    const obj: any = {};
+    if (message.worldId !== 0) {
+      obj.worldId = Math.round(message.worldId);
+    }
+    if (message.channelId !== 0) {
+      obj.channelId = Math.round(message.channelId);
+    }
+    if (message.mapId !== 0) {
+      obj.mapId = Math.round(message.mapId);
+    }
+    if (message.accountId !== 0) {
+      obj.accountId = Math.round(message.accountId);
+    }
+    if (message.characterId !== 0) {
+      obj.characterId = Math.round(message.characterId);
+    }
+    if (message.characterName !== "") {
+      obj.characterName = message.characterName;
+    }
+    if (message.targetName !== "") {
+      obj.targetName = message.targetName;
+    }
+    if (message.kind !== 0) {
+      obj.kind = Math.round(message.kind);
+    }
+    if (message.description !== "") {
+      obj.description = message.description;
+    }
+    if (message.chatLog !== undefined) {
+      obj.chatLog = message.chatLog;
+    }
+    if (message.weeklyLimit !== 0) {
+      obj.weeklyLimit = Math.round(message.weeklyLimit);
+    }
+    if (message.requestId !== "0") {
+      obj.requestId = globalThis.String(message.requestId);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<FileClaimRequest>, I>>(base?: I): FileClaimRequest {
+    return FileClaimRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<FileClaimRequest>, I>>(object: I): FileClaimRequest {
+    const message = createBaseFileClaimRequest();
+    message.worldId = object.worldId ?? 0;
+    message.channelId = object.channelId ?? 0;
+    message.mapId = object.mapId ?? 0;
+    message.accountId = object.accountId ?? 0;
+    message.characterId = object.characterId ?? 0;
+    message.characterName = object.characterName ?? "";
+    message.targetName = object.targetName ?? "";
+    message.kind = object.kind ?? 0;
+    message.description = object.description ?? "";
+    message.chatLog = object.chatLog ?? undefined;
+    message.weeklyLimit = object.weeklyLimit ?? 0;
+    message.requestId = object.requestId ?? "0";
+    return message;
+  },
+};
+
+function createBaseFileClaimReply(): FileClaimReply {
+  return { result: 0, left: 0 };
+}
+
+export const FileClaimReply: MessageFns<FileClaimReply> = {
+  encode(message: FileClaimReply, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.result !== 0) {
+      writer.uint32(8).int32(message.result);
+    }
+    if (message.left !== 0) {
+      writer.uint32(16).uint32(message.left);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): FileClaimReply {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseFileClaimReply();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.result = reader.int32() as any;
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.left = reader.uint32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): FileClaimReply {
+    return {
+      result: isSet(object.result) ? fileClaimResultFromJSON(object.result) : 0,
+      left: isSet(object.left) ? globalThis.Number(object.left) : 0,
+    };
+  },
+
+  toJSON(message: FileClaimReply): unknown {
+    const obj: any = {};
+    if (message.result !== 0) {
+      obj.result = fileClaimResultToJSON(message.result);
+    }
+    if (message.left !== 0) {
+      obj.left = Math.round(message.left);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<FileClaimReply>, I>>(base?: I): FileClaimReply {
+    return FileClaimReply.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<FileClaimReply>, I>>(object: I): FileClaimReply {
+    const message = createBaseFileClaimReply();
+    message.result = object.result ?? 0;
+    message.left = object.left ?? 0;
     return message;
   },
 };
@@ -43455,6 +43893,15 @@ export const InternalService = {
       Buffer.from(SetAccountBannedReply.encode(value).finish()),
     responseDeserialize: (value: Buffer): SetAccountBannedReply => SetAccountBannedReply.decode(value),
   },
+  fileClaim: {
+    path: "/fm.internal.Internal/FileClaim" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: FileClaimRequest): Buffer => Buffer.from(FileClaimRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): FileClaimRequest => FileClaimRequest.decode(value),
+    responseSerialize: (value: FileClaimReply): Buffer => Buffer.from(FileClaimReply.encode(value).finish()),
+    responseDeserialize: (value: Buffer): FileClaimReply => FileClaimReply.decode(value),
+  },
   setSecondPassword: {
     path: "/fm.internal.Internal/SetSecondPassword" as const,
     requestStream: false as const,
@@ -44517,6 +44964,7 @@ export interface InternalServer extends UntypedServiceImplementation {
   setAccountRole: handleUnaryCall<SetAccountRoleRequest, SetAccountRoleReply>;
   setAccountChatBlocked: handleUnaryCall<SetAccountChatBlockedRequest, SetAccountChatBlockedReply>;
   setAccountBanned: handleUnaryCall<SetAccountBannedRequest, SetAccountBannedReply>;
+  fileClaim: handleUnaryCall<FileClaimRequest, FileClaimReply>;
   setSecondPassword: handleUnaryCall<SetSecondPasswordRequest, SecondPasswordReply>;
   removeSecondPassword: handleUnaryCall<RemoveSecondPasswordRequest, SecondPasswordReply>;
   authorizeCharacterSelection: handleUnaryCall<AuthorizeCharacterSelectionRequest, AuthorizeCharacterSelectionReply>;
@@ -45184,6 +45632,21 @@ export interface InternalClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: SetAccountBannedReply) => void,
+  ): ClientUnaryCall;
+  fileClaim(
+    request: FileClaimRequest,
+    callback: (error: ServiceError | null, response: FileClaimReply) => void,
+  ): ClientUnaryCall;
+  fileClaim(
+    request: FileClaimRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: FileClaimReply) => void,
+  ): ClientUnaryCall;
+  fileClaim(
+    request: FileClaimRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: FileClaimReply) => void,
   ): ClientUnaryCall;
   setSecondPassword(
     request: SetSecondPasswordRequest,

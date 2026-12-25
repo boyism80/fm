@@ -1204,6 +1204,23 @@ dialog .row {
 .part {
     border-top: 1px solid var(--line);
 }
+.claim .end {
+    margin-left: auto;
+}
+.claim .said,
+.claim .chat {
+    margin: 8px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.claim .chat {
+    max-height: 220px;
+    padding: 10px 12px;
+    overflow-y: auto;
+    background: var(--hover);
+    border-radius: 8px;
+    font: inherit;
+}
 .cols.close {
     gap: 14px;
 }

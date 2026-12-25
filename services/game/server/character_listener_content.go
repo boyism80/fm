@@ -18,3 +18,16 @@ func (l *CharacterListenerImpl) OnRockPaperScissorsResult(ch *game.Character, ha
 func (l *CharacterListenerImpl) OnRockPaperScissorsMode(ch *game.Character, mode pconst.RockPaperScissorsMode) {
 	ch.Send(&response.RockPaperScissors{Mode: mode}, types.SEND_POLICY_ENCRYPT)
 }
+
+func (l *CharacterListenerImpl) OnClaimWindow(ch *game.Character, window game.ClaimWindow, opened bool) {
+	ch.Send(&response.ClaimHours{Begin: window.Begin, End: window.End}, types.SEND_POLICY_ENCRYPT)
+	ch.Send(&response.ClaimAvailable{Available: opened}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnClaimAccepted(ch *game.Character, weekly bool, left uint32) {
+	ch.Send(&response.ClaimResult{Result: pconst.ClaimResultAccepted, Weekly: weekly, Left: left}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnClaimRefused(ch *game.Character, result pconst.ClaimResult) {
+	ch.Send(&response.ClaimResult{Result: result}, types.SEND_POLICY_ENCRYPT)
+}

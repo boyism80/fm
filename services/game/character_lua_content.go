@@ -2,6 +2,7 @@ package game
 
 import (
 	"github.com/boyism80/fm/core/luax"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	lua "github.com/yuin/gopher-lua"
 )
 
@@ -49,6 +50,16 @@ func (ch *Character) luaContentFuncs() map[string]lua.LGFunction {
 			}
 			L.Push(lua.LBool(game != nil))
 			return 1
+		},
+		"claim_accepted": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnClaimAccepted(ch, L.CheckBool(2), uint32(L.CheckInt(3)))
+			return 0
+		},
+		"claim_refused": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnClaimRefused(ch, pconst.ClaimResult(L.CheckInt(2)))
+			return 0
 		},
 	}
 }

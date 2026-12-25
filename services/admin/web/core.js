@@ -94,6 +94,7 @@ const MENU = [
         "유저",
         [
             ["users", "유저"],
+            ["claims", "신고"],
             ["guilds", "길드"],
             ["ranking", "랭킹"],
         ],

@@ -914,6 +914,19 @@ func (gs *GameServer) registerGameLuaState(luaState *lua.LState) {
 		gs.systems.Get[*game.QuestPeriodSystem]().Clear(uint32(L.CheckInt(1)))
 		return 0
 	})
+	luax.RegisterFunc(luaState, "open_claims", func(L *lua.LState) int {
+		begin, end := L.CheckInt(1), L.CheckInt(2)
+		if begin < 0 || begin > 24 || end < 0 || end > 24 || begin == end {
+			L.ArgError(1, "open_claims: two different hours from 0 to 24 expected")
+			return 0
+		}
+		gs.systems.Get[*game.ClaimSystem]().Open(game.ClaimWindow{Begin: uint8(begin), End: uint8(end), Limit: uint32(L.CheckInt(3))})
+		return 0
+	})
+	luax.RegisterFunc(luaState, "close_claims", func(L *lua.LState) int {
+		gs.systems.Get[*game.ClaimSystem]().Close()
+		return 0
+	})
 	luax.RegisterFunc(luaState, "channel_notice", func(L *lua.LState) int {
 		gs.systems.Get[*game.NoticeSystem]().BroadcastNotice(constant.MsgNotice, L.CheckString(1), 0, false)
 		return 0

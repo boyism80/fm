@@ -361,6 +361,37 @@ local scene_tests = {
     end,
 }
 
+local claim_tests = {
+    on = function(me, args)
+        open_claims(tonumber(args[3]) or 0, tonumber(args[4]) or 24, tonumber(args[5]) or 5)
+        me:message("이 채널의 신고를 켰습니다. 신고는 운영툴의 신고 화면에서 봅니다. 끄려면 claim off를 쓰세요.")
+    end,
+    off = function(me)
+        close_claims()
+        me:message("이 채널의 신고를 껐습니다.")
+    end,
+    accepted = function(me, args)
+        me:claim_accepted(args[3] ~= "daily", tonumber(args[4]) or 3)
+    end,
+    refused = function(me, args)
+        me:claim_refused(tonumber(args[3]) or 65)
+    end,
+}
+
+local function run_sub_test(me, args, name, tests)
+    local test = tests[args[2]]
+    if test ~= nil then
+        test(me, args)
+        return
+    end
+    local kinds = {}
+    for kind in pairs(tests) do
+        table.insert(kinds, kind)
+    end
+    table.sort(kinds)
+    me:message(string.format("사용법: /콘텐츠테스트 %s <%s>", name, table.concat(kinds, "|")))
+end
+
 local content_tests = {
     rps = function(me, args)
         if args[2] == "meso" or args[2] == "slot" then
@@ -388,6 +419,9 @@ local content_tests = {
     end,
     arenaresult = function(me)
         me:map():show_arena_result()
+    end,
+    claim = function(me, args)
+        run_sub_test(me, args, "claim", claim_tests)
     end,
     bonusexp = function(me, args)
         local minutes = tonumber(args[2])

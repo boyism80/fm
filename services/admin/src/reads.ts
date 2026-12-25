@@ -7,6 +7,7 @@ import {
     type RankingEntry,
 } from "@fm/shared/protobuf/generated/fminternal/internal_service";
 import type { CashShopRepository } from "@fm/shared/repos/cash-shop-repository";
+import { ClaimVerdict, type ClaimedRow, type ClaimRepository } from "@fm/shared/repos/claim-repository";
 import type { ParcelRepository } from "@fm/shared/repos/parcel-repository";
 import type { PlayerNpcRepository } from "@fm/shared/repos/player-npc-repository";
 import type { AccountModel } from "@fm/shared/types/repository-models";
@@ -21,7 +22,13 @@ import type { Worlds } from "./worlds";
 import { ROLE_ADMIN } from "./operators";
 
 const MAX_NAMES = 100;
+const MAX_CLAIMS = 100;
 const QUEST_STARTED = 1;
+const CLAIM_VERDICTS: Record<string, ClaimVerdict> = {
+    "": ClaimVerdict.WAITING,
+    done: ClaimVerdict.DONE,
+    false: ClaimVerdict.FALSE,
+};
 
 type GuildRow = {
     guild_id: string;
@@ -57,6 +64,7 @@ export class Reads {
         private readonly cashShop: CashShopRepository,
         private readonly parcels: ParcelRepository,
         private readonly playerNpcs: PlayerNpcRepository,
+        private readonly claims: ClaimRepository,
     ) {}
 
     state() {
@@ -82,6 +90,7 @@ export class Reads {
             failures: failures.reduce((total, { rows }) => total + Number(rows[0].total), 0),
             lastFailure: lasts.sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
             blocked: blocked.rows[0].total as number,
+            claims: await this.claims.countWaiting(worldIds),
         };
     }
 
@@ -417,6 +426,52 @@ export class Reads {
         }));
     }
 
+    async claimed(params: URLSearchParams) {
+        const kind = params.get("kind") ?? "";
+        const filter = {
+            worldIds: this.scope(params),
+            verdict: CLAIM_VERDICTS[params.get("verdict") ?? ""] ?? ClaimVerdict.WAITING,
+            kind: kind === "" ? null : this.number(params, "kind"),
+            name: containing((params.get("q") ?? "").trim()),
+        };
+        return pageOf<ClaimedRow>(
+            [{ pool: this.ctx.getPgUnifiedPool(), worldIds: filter.worldIds }],
+            this.page(params),
+            (a, b) => b.last.getTime() - a.last.getTime() || a.target_character_id - b.target_character_id,
+            (_shard, limit) => this.claims.listTargets(filter, limit),
+        );
+    }
+
+    async claimsAgainst(params: URLSearchParams) {
+        const targetId = this.number(params, "id");
+        const claims = await this.claims.listAgainst(targetId, MAX_CLAIMS);
+        const latest = claims[0];
+        if (latest === undefined) {
+            throw new Refusal("신고된 적이 없는 캐릭터입니다.", 404);
+        }
+        const [person] = await this.characters.byIds([targetId]);
+        const judges = await this.loginIds(claims.flatMap((claim) => claim.judged_by ?? []));
+        return {
+            id: targetId,
+            name: latest.target_name,
+            person: person ?? null,
+            claims: claims.map((claim) => ({
+                id: claim.id,
+                claimantId: claim.claimant_character_id,
+                claimant: claim.claimant_name,
+                kind: claim.kind,
+                description: claim.description,
+                chatLog: claim.chat_log,
+                channelId: claim.channel_id,
+                map: this.gameData.mapName(claim.map_id),
+                filedAt: claim.created_at,
+                verdict: claim.verdict,
+                judgedBy: claim.judged_by == null ? "" : (judges.get(claim.judged_by) ?? ""),
+                judgedAt: claim.judged_at,
+            })),
+        };
+    }
+
     failures(params: URLSearchParams) {
         return pageOf<FailureRow>(
             globalShards(this.ctx, this.scope(params)),
@@ -500,6 +555,13 @@ export class Reads {
                 characterIds,
             ]);
         return new Map(rows.map((row) => [row.character_id, row.name]));
+    }
+
+    private async loginIds(accountIds: number[]): Promise<Map<number, string>> {
+        const { rows } = await this.ctx
+            .getPgUnifiedPool()
+            .query("SELECT id, login_id FROM accounts WHERE id = ANY($1::int[])", [accountIds]);
+        return new Map(rows.map((row) => [row.id, row.login_id]));
     }
 
     private async character(params: URLSearchParams) {

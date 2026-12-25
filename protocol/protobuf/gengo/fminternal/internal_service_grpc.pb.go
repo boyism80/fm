@@ -56,6 +56,7 @@ const (
 	Internal_SetAccountRole_FullMethodName                 = "/fm.internal.Internal/SetAccountRole"
 	Internal_SetAccountChatBlocked_FullMethodName          = "/fm.internal.Internal/SetAccountChatBlocked"
 	Internal_SetAccountBanned_FullMethodName               = "/fm.internal.Internal/SetAccountBanned"
+	Internal_FileClaim_FullMethodName                      = "/fm.internal.Internal/FileClaim"
 	Internal_SetSecondPassword_FullMethodName              = "/fm.internal.Internal/SetSecondPassword"
 	Internal_RemoveSecondPassword_FullMethodName           = "/fm.internal.Internal/RemoveSecondPassword"
 	Internal_AuthorizeCharacterSelection_FullMethodName    = "/fm.internal.Internal/AuthorizeCharacterSelection"
@@ -197,6 +198,7 @@ type InternalClient interface {
 	SetAccountRole(ctx context.Context, in *SetAccountRoleRequest, opts ...grpc.CallOption) (*SetAccountRoleReply, error)
 	SetAccountChatBlocked(ctx context.Context, in *SetAccountChatBlockedRequest, opts ...grpc.CallOption) (*SetAccountChatBlockedReply, error)
 	SetAccountBanned(ctx context.Context, in *SetAccountBannedRequest, opts ...grpc.CallOption) (*SetAccountBannedReply, error)
+	FileClaim(ctx context.Context, in *FileClaimRequest, opts ...grpc.CallOption) (*FileClaimReply, error)
 	SetSecondPassword(ctx context.Context, in *SetSecondPasswordRequest, opts ...grpc.CallOption) (*SecondPasswordReply, error)
 	RemoveSecondPassword(ctx context.Context, in *RemoveSecondPasswordRequest, opts ...grpc.CallOption) (*SecondPasswordReply, error)
 	AuthorizeCharacterSelection(ctx context.Context, in *AuthorizeCharacterSelectionRequest, opts ...grpc.CallOption) (*AuthorizeCharacterSelectionReply, error)
@@ -669,6 +671,16 @@ func (c *internalClient) SetAccountBanned(ctx context.Context, in *SetAccountBan
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetAccountBannedReply)
 	err := c.cc.Invoke(ctx, Internal_SetAccountBanned_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalClient) FileClaim(ctx context.Context, in *FileClaimRequest, opts ...grpc.CallOption) (*FileClaimReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FileClaimReply)
+	err := c.cc.Invoke(ctx, Internal_FileClaim_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1696,6 +1708,7 @@ type InternalServer interface {
 	SetAccountRole(context.Context, *SetAccountRoleRequest) (*SetAccountRoleReply, error)
 	SetAccountChatBlocked(context.Context, *SetAccountChatBlockedRequest) (*SetAccountChatBlockedReply, error)
 	SetAccountBanned(context.Context, *SetAccountBannedRequest) (*SetAccountBannedReply, error)
+	FileClaim(context.Context, *FileClaimRequest) (*FileClaimReply, error)
 	SetSecondPassword(context.Context, *SetSecondPasswordRequest) (*SecondPasswordReply, error)
 	RemoveSecondPassword(context.Context, *RemoveSecondPasswordRequest) (*SecondPasswordReply, error)
 	AuthorizeCharacterSelection(context.Context, *AuthorizeCharacterSelectionRequest) (*AuthorizeCharacterSelectionReply, error)
@@ -1914,6 +1927,9 @@ func (UnimplementedInternalServer) SetAccountChatBlocked(context.Context, *SetAc
 }
 func (UnimplementedInternalServer) SetAccountBanned(context.Context, *SetAccountBannedRequest) (*SetAccountBannedReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetAccountBanned not implemented")
+}
+func (UnimplementedInternalServer) FileClaim(context.Context, *FileClaimRequest) (*FileClaimReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FileClaim not implemented")
 }
 func (UnimplementedInternalServer) SetSecondPassword(context.Context, *SetSecondPasswordRequest) (*SecondPasswordReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetSecondPassword not implemented")
@@ -2892,6 +2908,24 @@ func _Internal_SetAccountBanned_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(InternalServer).SetAccountBanned(ctx, req.(*SetAccountBannedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Internal_FileClaim_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FileClaimRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServer).FileClaim(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Internal_FileClaim_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServer).FileClaim(ctx, req.(*FileClaimRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4814,6 +4848,10 @@ var Internal_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetAccountBanned",
 			Handler:    _Internal_SetAccountBanned_Handler,
+		},
+		{
+			MethodName: "FileClaim",
+			Handler:    _Internal_FileClaim_Handler,
 		},
 		{
 			MethodName: "SetSecondPassword",

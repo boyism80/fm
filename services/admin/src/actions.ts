@@ -6,6 +6,7 @@ import {
     type Inventory,
 } from "@fm/shared/protobuf/generated/fminternal/internal_service";
 import type { AccountRepository } from "@fm/shared/repos/account-repository";
+import { ClaimVerdict, type ClaimRepository } from "@fm/shared/repos/claim-repository";
 import type { PlayerNpcRepository } from "@fm/shared/repos/player-npc-repository";
 import type { UnifiedRepository } from "@fm/shared/repos/unified-repository";
 import type { AccountModel } from "@fm/shared/types/repository-models";
@@ -86,6 +87,7 @@ export class Actions {
         private readonly accounts: AccountRepository,
         private readonly unified: UnifiedRepository,
         private readonly playerNpcs: PlayerNpcRepository,
+        private readonly claims: ClaimRepository,
     ) {}
 
     async main(operator: AccountModel, body: Body) {
@@ -194,6 +196,13 @@ export class Actions {
             reason,
         });
         this.need(ok);
+        return {};
+    }
+
+    async judgeClaim(operator: AccountModel, body: Body) {
+        const claimId = whole(body, "claimId", "신고", 1, MAX_INT);
+        const verdict = body.isFalse === true ? ClaimVerdict.FALSE : ClaimVerdict.DONE;
+        this.need(await this.claims.judge(claimId, verdict, operator.accountId));
         return {};
     }
 

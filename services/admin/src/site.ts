@@ -64,6 +64,8 @@ export class Site {
             ["shops", (params) => reads.shops(params)],
             ["coupons", (params) => reads.coupons(params)],
             ["npcs", (params) => reads.npcs(params)],
+            ["claims", (params) => reads.claimed(params)],
+            ["claims/against", (params) => reads.claimsAgainst(params)],
             ["failures", (params) => reads.failures(params)],
             ["operators", (params) => reads.operators(params)],
         ]);
@@ -75,6 +77,7 @@ export class Site {
             ["time", (operator, body) => actions.time(operator, body)],
             ["mute", (operator, body) => actions.mute(operator, body)],
             ["ban", (operator, body) => actions.ban(operator, body)],
+            ["claims/judge", (operator, body) => actions.judgeClaim(operator, body)],
             ["role", (operator, body) => actions.role(operator, body)],
             ["npc/look", (operator, body) => actions.npcLook(operator, body)],
             ["npc/remove", (operator, body) => actions.npcRemove(operator, body)],

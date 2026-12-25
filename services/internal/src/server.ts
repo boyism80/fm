@@ -17,6 +17,7 @@ import { PlayerNpcGrpcController } from "./grpc/controllers/player-npc-controlle
 import { ParcelGrpcController } from "./grpc/controllers/parcel-controller";
 import { ShopGrpcController } from "./grpc/controllers/shop-controller";
 import { CashShopGrpcController } from "./grpc/controllers/cash-shop-controller";
+import { ClaimGrpcController } from "./grpc/controllers/claim-controller";
 import { SocialGrpcController } from "./grpc/controllers/social-controller";
 import { MarriageGrpcController } from "./grpc/controllers/marriage-controller";
 import { RankingGrpcController } from "./grpc/controllers/ranking-controller";
@@ -160,6 +161,7 @@ async function main() {
         shopController: awilix.asClass(ShopGrpcController).scoped(),
         cashShopController: awilix.asClass(CashShopGrpcController).scoped(),
         marriageController: awilix.asClass(MarriageGrpcController).scoped(),
+        claimController: awilix.asClass(ClaimGrpcController).scoped(),
         socialController: awilix.asClass(SocialGrpcController).scoped(),
         rankingController: awilix.asClass(RankingGrpcController).scoped(),
         medalController: awilix.asClass(MedalGrpcController).scoped(),

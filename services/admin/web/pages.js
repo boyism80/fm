@@ -33,6 +33,11 @@ const PAGES = {
                 .join(", ")}${list.length > 3 ? ` 외 ${list.length - 3}개` : ""}`;
         const todo = [
             down.length && [link("servers", { state: "down" }), `멈춘 채널 ${down.length}개`, names(down)],
+            summary.claims && [
+                link("claims"),
+                `기다리는 신고 ${comma(summary.claims)}건`,
+                "내용을 보고 판단해 주세요.",
+            ],
             busy.length && [link("servers", { state: "busy" }), `혼잡한 채널 ${busy.length}개`, names(busy)],
             summary.failures && [
                 link("failures"),

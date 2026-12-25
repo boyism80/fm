@@ -124,6 +124,7 @@ func NewGameServer(config *GameConfig) (*GameServer, error) {
 	gs.systems.Add[*game.NoticeSystem](game.NewNoticeSystem(server))
 	gs.systems.Add[*game.WeekdaySystem](game.NewWeekdaySystem(server))
 	gs.systems.Add[*game.QuestPeriodSystem](game.NewQuestPeriodSystem(server))
+	gs.systems.Add[*game.ClaimSystem](game.NewClaimSystem(gs, server, conn))
 	gs.systems.Add[*game.PlayerNpcSystem](game.NewPlayerNpcSystem(gs, conn))
 	gs.systems.Add[*game.MedalSystem](game.NewMedalSystem(gs, conn))
 	gs.systems.Add[*mq.Consumers](mq.NewConsumers(actors, config.RabbitMQ, gs.mqQueues()))

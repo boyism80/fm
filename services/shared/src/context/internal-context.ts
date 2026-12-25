@@ -322,6 +322,10 @@ export class InternalContext {
         return this.pgUnified;
     }
 
+    async withPgUnifiedTransaction<T>(fn: TxFn<T>): Promise<T> {
+        return this.withPgTransaction(this.getPgUnifiedPool(), fn);
+    }
+
     getRedisDataAccess(worldId: number, hash: number): { client: Redis } {
         const worldKey = String(worldId);
         const worldRedis = getRedisWorld(this.config, worldId);

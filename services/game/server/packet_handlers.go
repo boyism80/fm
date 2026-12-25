@@ -69,6 +69,7 @@ func (gs *GameServer) registerPacketHandlers() {
 	gs.Bind[Buddy]()
 	gs.Bind[NpcShop]()
 	gs.Bind[RockPaperScissors]()
+	gs.Bind[Claim]()
 	gs.Bind[Storage]()
 	gs.Bind[Duey]()
 	gs.Bind[UseEntrustedShop]()

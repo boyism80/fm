@@ -54,6 +54,7 @@ import {
     GuildRepository,
 } from "@fm/shared/repos/guild-repository";
 import { GuildMemberRepository } from "@fm/shared/repos/guild-member-repository";
+import { ClaimFileRequestRepository, ClaimRepository } from "@fm/shared/repos/claim-repository";
 import { GuildBulletinBoardRepository } from "@fm/shared/repos/guild-bulletin-board-repository";
 import { CharacterBuddyRepository } from "@fm/shared/repos/character-buddy-repository";
 import {
@@ -74,6 +75,7 @@ import { SessionService } from "./services/session-service";
 import { RabbitMQService } from "./services/rabbitmq-service";
 import { PartyService } from "./services/party-service";
 import { GuildService } from "./services/guild-service";
+import { ClaimService } from "./services/claim-service";
 import { GuildBulletinBoardService } from "./services/guild-bulletin-board-service";
 import { AllianceService } from "./services/alliance-service";
 import { BuddyService } from "./services/buddy-service";
@@ -146,6 +148,8 @@ export function createAppContainer() {
         guildChangeRequestRepository: awilix.asClass(GuildChangeRequestRepository).scoped(),
         guildMemberRepository: awilix.asClass(GuildMemberRepository).scoped(),
         guildBulletinBoardRepository: awilix.asClass(GuildBulletinBoardRepository).scoped(),
+        claimRepository: awilix.asClass(ClaimRepository).scoped(),
+        claimFileRequestRepository: awilix.asClass(ClaimFileRequestRepository).scoped(),
         characterBuddyRepository: awilix.asClass(CharacterBuddyRepository).scoped(),
         characterRealtimeStateRepository: awilix.asClass(CharacterRealtimeStateRepository).scoped(),
         buddyCapacityRequestRepository: awilix.asClass(BuddyCapacityRequestRepository).scoped(),
@@ -175,6 +179,7 @@ export function createAppContainer() {
         playerNpcService: awilix.asClass(PlayerNpcService).transient(),
         rankingService: awilix.asClass(RankingService).transient(),
         medalService: awilix.asClass(MedalService).transient(),
+        claimService: awilix.asClass(ClaimService).transient(),
         socialService: awilix.asClass(SocialService).transient(),
         familyService: awilix.asClass(FamilyService).transient(),
     });

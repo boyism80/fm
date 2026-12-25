@@ -5,6 +5,7 @@ import { InternalContext } from "@fm/shared/context/internal-context";
 import { DailyLogFile } from "@fm/shared/log-file";
 import { AccountRepository } from "@fm/shared/repos/account-repository";
 import { CashShopRepository } from "@fm/shared/repos/cash-shop-repository";
+import { ClaimRepository } from "@fm/shared/repos/claim-repository";
 import { CharacterRepository } from "@fm/shared/repos/character-repository";
 import { ParcelRepository } from "@fm/shared/repos/parcel-repository";
 import { PlayerNpcRepository } from "@fm/shared/repos/player-npc-repository";
@@ -35,6 +36,7 @@ async function main() {
     const accounts = new AccountRepository(ctx);
     const unified = new UnifiedRepository(ctx);
     const playerNpcs = new PlayerNpcRepository(ctx);
+    const claims = new ClaimRepository(ctx);
     const uniqueIds = new UniqueIds();
     const worlds = new Worlds(ctx, config.data);
     const sessions = new SessionRepository(ctx, new CharacterRepository(ctx), new DistributedLock());
@@ -49,6 +51,7 @@ async function main() {
         new CashShopRepository(ctx),
         new ParcelRepository(ctx),
         playerNpcs,
+        claims,
     );
     const actions = new Actions(
         internal,
@@ -60,6 +63,7 @@ async function main() {
         accounts,
         unified,
         playerNpcs,
+        claims,
     );
     const site = new Site(new Operators(ctx, accounts, unified), reads, actions, {
         web: pathOf("../web"),
