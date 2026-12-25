@@ -42,159 +42,159 @@ measure:
   store: out/measure/table.jsonl
   # a change of how the bot plays or of what the simulator does takes a new version; former is the version before whose
   # runs still tell of a character, left out of one the change moved far
-  version: "4"
+  version: "5"
   settle_sec: 60
   play_sec: 300
   refills: [0.01, 30, 300]
   characters:
-    - {class: 100, level: 20, tape: out/tapekit/btqc1qj1.tape, former: "3"}
-    - {class: 200, level: 20, tape: out/tapekit/btqc1qj2.tape, former: "3"}
-    - {class: 300, level: 20, tape: out/tapekit/btqc1qj3.tape, former: "3"}
-    - {class: 400, level: 20, tape: out/tapekit/btqc1qj4.tape, former: "3"}
-    - {class: 500, level: 20, tape: out/tapekit/btqc1qj5.tape, former: "3"}
-    - {class: 110, level: 35, tape: out/tapekit/btqc1qj6.tape, former: "3"}
-    - {class: 120, level: 35, tape: out/tapekit/btqc1qj12.tape, former: "3"}
-    - {class: 130, level: 35, tape: out/tapekit/btqc1qj18.tape, former: "3"}
-    - {class: 210, level: 35, tape: out/tapekit/btqc1qj24.tape, former: "3"}
-    - {class: 220, level: 35, tape: out/tapekit/btqc1qj30.tape, former: "3"}
-    - {class: 230, level: 35, tape: out/tapekit/btqc1qj36.tape, former: "3"}
-    - {class: 310, level: 35, tape: out/tapekit/btqc1qj42.tape, former: "3"}
-    - {class: 320, level: 35, tape: out/tapekit/btqc1qj48.tape, former: "3"}
-    - {class: 410, level: 35, tape: out/tapekit/btqc1qj54.tape, former: "3"}
-    - {class: 420, level: 35, tape: out/tapekit/btqc1qj60.tape, former: "3"}
-    - {class: 510, level: 35, tape: out/tapekit/btqc1qj66.tape, former: "3"}
-    - {class: 520, level: 35, tape: out/tapekit/btqc1qj72.tape, former: "3"}
-    - {class: 110, level: 55, tape: out/tapekit/btqc1qj7.tape, former: "3"}
-    - {class: 120, level: 55, tape: out/tapekit/btqc1qj13.tape, former: "3"}
-    - {class: 130, level: 55, tape: out/tapekit/btqc1qj19.tape, former: "3"}
-    - {class: 210, level: 55, tape: out/tapekit/btqc1qj25.tape, former: "3"}
-    - {class: 220, level: 55, tape: out/tapekit/btqc1qj31.tape, former: "3"}
-    - {class: 230, level: 55, tape: out/tapekit/btqc1qj37.tape, former: "3"}
-    - {class: 310, level: 55, tape: out/tapekit/btqc1qj43.tape, former: "3"}
-    - {class: 320, level: 55, tape: out/tapekit/btqc1qj49.tape, former: "3"}
-    - {class: 410, level: 55, tape: out/tapekit/btqc1qj55.tape, former: "3"}
-    - {class: 420, level: 55, tape: out/tapekit/btqc1qj61.tape, former: "3"}
-    - {class: 510, level: 55, tape: out/tapekit/btqc1qj67.tape, former: "3"}
-    - {class: 520, level: 55, tape: out/tapekit/btqc1qj73.tape, former: "3"}
-    - {class: 111, level: 75, tape: out/tapekit/btqc1qj8.tape, former: "3"}
-    - {class: 121, level: 75, tape: out/tapekit/btqc1qj14.tape, former: "3"}
-    - {class: 131, level: 75, tape: out/tapekit/btqc1qj20.tape, former: "3"}
-    - {class: 211, level: 75, tape: out/tapekit/btqc1qj26.tape, former: "3"}
-    - {class: 221, level: 75, tape: out/tapekit/btqc1qj32.tape, former: "3"}
-    - {class: 231, level: 75, tape: out/tapekit/btqc1qj38.tape, former: "3"}
-    - {class: 311, level: 75, tape: out/tapekit/btqc1qj44.tape, former: "3"}
-    - {class: 321, level: 75, tape: out/tapekit/btqc1qj50.tape, former: "3"}
-    - {class: 411, level: 75, tape: out/tapekit/btqc1qj56.tape, former: "3"}
-    - {class: 421, level: 75, tape: out/tapekit/btqc1qj62.tape, former: "3"}
-    - {class: 511, level: 75, tape: out/tapekit/btqc1qj68.tape, former: "3"}
-    - {class: 521, level: 75, tape: out/tapekit/btqc1qj74.tape, former: "3"}
-    - {class: 111, level: 95, tape: out/tapekit/btqc1qj9.tape, former: "3"}
-    - {class: 121, level: 95, tape: out/tapekit/btqc1qj15.tape, former: "3"}
-    - {class: 131, level: 95, tape: out/tapekit/btqc1qj21.tape, former: "3"}
-    - {class: 211, level: 95, tape: out/tapekit/btqc1qj27.tape, former: "3"}
-    - {class: 221, level: 95, tape: out/tapekit/btqc1qj33.tape, former: "3"}
-    - {class: 231, level: 95, tape: out/tapekit/btqc1qj39.tape, former: "3"}
-    - {class: 311, level: 95, tape: out/tapekit/btqc1qj45.tape, former: "3"}
-    - {class: 321, level: 95, tape: out/tapekit/btqc1qj51.tape, former: "3"}
-    - {class: 411, level: 95, tape: out/tapekit/btqc1qj57.tape, former: "3"}
-    - {class: 421, level: 95, tape: out/tapekit/btqc1qj63.tape, former: "3"}
-    - {class: 511, level: 95, tape: out/tapekit/btqc1qj69.tape, former: "3"}
-    - {class: 521, level: 95, tape: out/tapekit/btqc1qj75.tape, former: "3"}
-    - {class: 112, level: 125, tape: out/tapekit/btqc1qj10.tape, former: "3"}
-    - {class: 122, level: 125, tape: out/tapekit/btqc1qj16.tape, former: "3"}
-    - {class: 132, level: 125, tape: out/tapekit/btqc1qj22.tape, former: "3"}
-    - {class: 212, level: 125, tape: out/tapekit/btqc1qj28.tape, former: "3"}
-    - {class: 222, level: 125, tape: out/tapekit/btqc1qj34.tape, former: "3"}
-    - {class: 232, level: 125, tape: out/tapekit/btqc1qj40.tape, former: "3"}
-    - {class: 312, level: 125, tape: out/tapekit/btqc1qj46.tape, former: "3"}
-    - {class: 322, level: 125, tape: out/tapekit/btqc1qj52.tape, former: "3"}
-    - {class: 412, level: 125, tape: out/tapekit/btqc1qj58.tape, former: "3"}
-    - {class: 422, level: 125, tape: out/tapekit/btqc1qj64.tape, former: "3"}
-    - {class: 512, level: 125, tape: out/tapekit/btqc1qj70.tape, former: "3"}
+    - {class: 100, level: 20, tape: out/tapekit/btqc1qj1.tape}
+    - {class: 200, level: 20, tape: out/tapekit/btqc1qj2.tape}
+    - {class: 300, level: 20, tape: out/tapekit/btqc1qj3.tape}
+    - {class: 400, level: 20, tape: out/tapekit/btqc1qj4.tape}
+    - {class: 500, level: 20, tape: out/tapekit/btqc1qj5.tape}
+    - {class: 110, level: 35, tape: out/tapekit/btqc1qj6.tape}
+    - {class: 120, level: 35, tape: out/tapekit/btqc1qj12.tape}
+    - {class: 130, level: 35, tape: out/tapekit/btqc1qj18.tape}
+    - {class: 210, level: 35, tape: out/tapekit/btqc1qj24.tape}
+    - {class: 220, level: 35, tape: out/tapekit/btqc1qj30.tape}
+    - {class: 230, level: 35, tape: out/tapekit/btqc1qj36.tape}
+    - {class: 310, level: 35, tape: out/tapekit/btqc1qj42.tape}
+    - {class: 320, level: 35, tape: out/tapekit/btqc1qj48.tape}
+    - {class: 410, level: 35, tape: out/tapekit/btqc1qj54.tape}
+    - {class: 420, level: 35, tape: out/tapekit/btqc1qj60.tape}
+    - {class: 510, level: 35, tape: out/tapekit/btqc1qj66.tape}
+    - {class: 520, level: 35, tape: out/tapekit/btqc1qj72.tape}
+    - {class: 110, level: 55, tape: out/tapekit/btqc1qj7.tape}
+    - {class: 120, level: 55, tape: out/tapekit/btqc1qj13.tape}
+    - {class: 130, level: 55, tape: out/tapekit/btqc1qj19.tape}
+    - {class: 210, level: 55, tape: out/tapekit/btqc1qj25.tape}
+    - {class: 220, level: 55, tape: out/tapekit/btqc1qj31.tape}
+    - {class: 230, level: 55, tape: out/tapekit/btqc1qj37.tape}
+    - {class: 310, level: 55, tape: out/tapekit/btqc1qj43.tape}
+    - {class: 320, level: 55, tape: out/tapekit/btqc1qj49.tape}
+    - {class: 410, level: 55, tape: out/tapekit/btqc1qj55.tape}
+    - {class: 420, level: 55, tape: out/tapekit/btqc1qj61.tape}
+    - {class: 510, level: 55, tape: out/tapekit/btqc1qj67.tape}
+    - {class: 520, level: 55, tape: out/tapekit/btqc1qj73.tape}
+    - {class: 111, level: 75, tape: out/tapekit/btqc1qj8.tape}
+    - {class: 121, level: 75, tape: out/tapekit/btqc1qj14.tape}
+    - {class: 131, level: 75, tape: out/tapekit/btqc1qj20.tape}
+    - {class: 211, level: 75, tape: out/tapekit/btqc1qj26.tape}
+    - {class: 221, level: 75, tape: out/tapekit/btqc1qj32.tape}
+    - {class: 231, level: 75, tape: out/tapekit/btqc1qj38.tape}
+    - {class: 311, level: 75, tape: out/tapekit/btqc1qj44.tape}
+    - {class: 321, level: 75, tape: out/tapekit/btqc1qj50.tape}
+    - {class: 411, level: 75, tape: out/tapekit/btqc1qj56.tape}
+    - {class: 421, level: 75, tape: out/tapekit/btqc1qj62.tape}
+    - {class: 511, level: 75, tape: out/tapekit/btqc1qj68.tape}
+    - {class: 521, level: 75, tape: out/tapekit/btqc1qj74.tape}
+    - {class: 111, level: 95, tape: out/tapekit/btqc1qj9.tape}
+    - {class: 121, level: 95, tape: out/tapekit/btqc1qj15.tape}
+    - {class: 131, level: 95, tape: out/tapekit/btqc1qj21.tape}
+    - {class: 211, level: 95, tape: out/tapekit/btqc1qj27.tape}
+    - {class: 221, level: 95, tape: out/tapekit/btqc1qj33.tape}
+    - {class: 231, level: 95, tape: out/tapekit/btqc1qj39.tape}
+    - {class: 311, level: 95, tape: out/tapekit/btqc1qj45.tape}
+    - {class: 321, level: 95, tape: out/tapekit/btqc1qj51.tape}
+    - {class: 411, level: 95, tape: out/tapekit/btqc1qj57.tape}
+    - {class: 421, level: 95, tape: out/tapekit/btqc1qj63.tape}
+    - {class: 511, level: 95, tape: out/tapekit/btqc1qj69.tape}
+    - {class: 521, level: 95, tape: out/tapekit/btqc1qj75.tape}
+    - {class: 112, level: 125, tape: out/tapekit/btqc1qj10.tape}
+    - {class: 122, level: 125, tape: out/tapekit/btqc1qj16.tape}
+    - {class: 132, level: 125, tape: out/tapekit/btqc1qj22.tape}
+    - {class: 212, level: 125, tape: out/tapekit/btqc1qj28.tape}
+    - {class: 222, level: 125, tape: out/tapekit/btqc1qj34.tape}
+    - {class: 232, level: 125, tape: out/tapekit/btqc1qj40.tape}
+    - {class: 312, level: 125, tape: out/tapekit/btqc1qj46.tape}
+    - {class: 322, level: 125, tape: out/tapekit/btqc1qj52.tape}
+    - {class: 412, level: 125, tape: out/tapekit/btqc1qj58.tape}
+    - {class: 422, level: 125, tape: out/tapekit/btqc1qj64.tape}
+    - {class: 512, level: 125, tape: out/tapekit/btqc1qj70.tape}
     - {class: 522, level: 125, tape: out/tapekit/btqc1qj76.tape, play_sec: 2400}
-    - {class: 112, level: 150, tape: out/tapekit/btqc1qj11.tape, former: "3"}
-    - {class: 122, level: 150, tape: out/tapekit/btqc1qj17.tape, former: "3"}
-    - {class: 132, level: 150, tape: out/tapekit/btqc1qj23.tape, former: "3"}
-    - {class: 212, level: 150, tape: out/tapekit/btqc1qj29.tape, former: "3"}
-    - {class: 222, level: 150, tape: out/tapekit/btqc1qj35.tape, former: "3"}
-    - {class: 232, level: 150, tape: out/tapekit/btqc1qj41.tape, former: "3"}
-    - {class: 312, level: 150, tape: out/tapekit/btqc1qj47.tape, former: "3"}
-    - {class: 322, level: 150, tape: out/tapekit/btqc1qj53.tape, former: "3"}
-    - {class: 412, level: 150, tape: out/tapekit/btqc1qj59.tape, former: "3"}
-    - {class: 422, level: 150, tape: out/tapekit/btqc1qj65.tape, former: "3"}
-    - {class: 512, level: 150, tape: out/tapekit/btqc1qj71.tape, former: "3"}
+    - {class: 112, level: 150, tape: out/tapekit/btqc1qj11.tape}
+    - {class: 122, level: 150, tape: out/tapekit/btqc1qj17.tape}
+    - {class: 132, level: 150, tape: out/tapekit/btqc1qj23.tape}
+    - {class: 212, level: 150, tape: out/tapekit/btqc1qj29.tape}
+    - {class: 222, level: 150, tape: out/tapekit/btqc1qj35.tape}
+    - {class: 232, level: 150, tape: out/tapekit/btqc1qj41.tape}
+    - {class: 312, level: 150, tape: out/tapekit/btqc1qj47.tape}
+    - {class: 322, level: 150, tape: out/tapekit/btqc1qj53.tape}
+    - {class: 412, level: 150, tape: out/tapekit/btqc1qj59.tape}
+    - {class: 422, level: 150, tape: out/tapekit/btqc1qj65.tape}
+    - {class: 512, level: 150, tape: out/tapekit/btqc1qj71.tape}
     - {class: 522, level: 150, tape: out/tapekit/btqc1qj77.tape, play_sec: 2400}
-    - {class: 111, level: 110, tape: out/tapekit-high/btqhjck1.tape, former: "3"}
-    - {class: 112, level: 135, tape: out/tapekit-high/btqhjck2.tape, former: "3"}
-    - {class: 112, level: 175, tape: out/tapekit-high/btqhjck3.tape, former: "3"}
-    - {class: 121, level: 110, tape: out/tapekit-high/btqhjck4.tape, former: "3"}
-    - {class: 122, level: 135, tape: out/tapekit-high/btqhjck5.tape, former: "3"}
-    - {class: 122, level: 175, tape: out/tapekit-high/btqhjck6.tape, former: "3"}
-    - {class: 131, level: 110, tape: out/tapekit-high/btqhjck7.tape, former: "3"}
-    - {class: 132, level: 135, tape: out/tapekit-high/btqhjck8.tape, former: "3"}
-    - {class: 132, level: 175, tape: out/tapekit-high/btqhjck9.tape, former: "3"}
-    - {class: 211, level: 110, tape: out/tapekit-high/btqhjck10.tape, former: "3"}
-    - {class: 212, level: 135, tape: out/tapekit-high/btqhjck11.tape, former: "3"}
-    - {class: 212, level: 175, tape: out/tapekit-high/btqhjck12.tape, former: "3"}
-    - {class: 221, level: 110, tape: out/tapekit-high/btqhjck13.tape, former: "3"}
-    - {class: 222, level: 135, tape: out/tapekit-high/btqhjck14.tape, former: "3"}
-    - {class: 222, level: 175, tape: out/tapekit-high/btqhjck15.tape, former: "3"}
-    - {class: 231, level: 110, tape: out/tapekit-high/btqhjck16.tape, former: "3"}
-    - {class: 232, level: 135, tape: out/tapekit-high/btqhjck17.tape, former: "3"}
-    - {class: 232, level: 175, tape: out/tapekit-high/btqhjck18.tape, former: "3"}
-    - {class: 311, level: 110, tape: out/tapekit-high/btqhjck19.tape, former: "3"}
-    - {class: 312, level: 135, tape: out/tapekit-high/btqhjck20.tape, former: "3"}
-    - {class: 312, level: 175, tape: out/tapekit-high/btqhjck21.tape, former: "3"}
-    - {class: 321, level: 110, tape: out/tapekit-high/btqhjck22.tape, former: "3"}
-    - {class: 322, level: 135, tape: out/tapekit-high/btqhjck23.tape, former: "3"}
-    - {class: 322, level: 175, tape: out/tapekit-high/btqhjck24.tape, former: "3"}
-    - {class: 411, level: 110, tape: out/tapekit-high/btqhjck25.tape, former: "3"}
-    - {class: 412, level: 135, tape: out/tapekit-high/btqhjck26.tape, former: "3"}
-    - {class: 412, level: 175, tape: out/tapekit-high/btqhjck27.tape, former: "3"}
-    - {class: 421, level: 110, tape: out/tapekit-high/btqhjck28.tape, former: "3"}
-    - {class: 422, level: 135, tape: out/tapekit-high/btqhjck29.tape, former: "3"}
-    - {class: 422, level: 175, tape: out/tapekit-high/btqhjck30.tape, former: "3"}
-    - {class: 511, level: 110, tape: out/tapekit-high/btqhjck31.tape, former: "3"}
-    - {class: 512, level: 135, tape: out/tapekit-high/btqhjck32.tape, former: "3"}
-    - {class: 512, level: 175, tape: out/tapekit-high/btqhjck33.tape, former: "3"}
-    - {class: 521, level: 110, tape: out/tapekit-high/btqhjck34.tape, former: "3"}
+    - {class: 111, level: 110, tape: out/tapekit-high/btqhjck1.tape}
+    - {class: 112, level: 135, tape: out/tapekit-high/btqhjck2.tape}
+    - {class: 112, level: 175, tape: out/tapekit-high/btqhjck3.tape}
+    - {class: 121, level: 110, tape: out/tapekit-high/btqhjck4.tape}
+    - {class: 122, level: 135, tape: out/tapekit-high/btqhjck5.tape}
+    - {class: 122, level: 175, tape: out/tapekit-high/btqhjck6.tape}
+    - {class: 131, level: 110, tape: out/tapekit-high/btqhjck7.tape}
+    - {class: 132, level: 135, tape: out/tapekit-high/btqhjck8.tape}
+    - {class: 132, level: 175, tape: out/tapekit-high/btqhjck9.tape}
+    - {class: 211, level: 110, tape: out/tapekit-high/btqhjck10.tape}
+    - {class: 212, level: 135, tape: out/tapekit-high/btqhjck11.tape}
+    - {class: 212, level: 175, tape: out/tapekit-high/btqhjck12.tape}
+    - {class: 221, level: 110, tape: out/tapekit-high/btqhjck13.tape}
+    - {class: 222, level: 135, tape: out/tapekit-high/btqhjck14.tape}
+    - {class: 222, level: 175, tape: out/tapekit-high/btqhjck15.tape}
+    - {class: 231, level: 110, tape: out/tapekit-high/btqhjck16.tape}
+    - {class: 232, level: 135, tape: out/tapekit-high/btqhjck17.tape}
+    - {class: 232, level: 175, tape: out/tapekit-high/btqhjck18.tape}
+    - {class: 311, level: 110, tape: out/tapekit-high/btqhjck19.tape}
+    - {class: 312, level: 135, tape: out/tapekit-high/btqhjck20.tape}
+    - {class: 312, level: 175, tape: out/tapekit-high/btqhjck21.tape}
+    - {class: 321, level: 110, tape: out/tapekit-high/btqhjck22.tape}
+    - {class: 322, level: 135, tape: out/tapekit-high/btqhjck23.tape}
+    - {class: 322, level: 175, tape: out/tapekit-high/btqhjck24.tape}
+    - {class: 411, level: 110, tape: out/tapekit-high/btqhjck25.tape}
+    - {class: 412, level: 135, tape: out/tapekit-high/btqhjck26.tape}
+    - {class: 412, level: 175, tape: out/tapekit-high/btqhjck27.tape}
+    - {class: 421, level: 110, tape: out/tapekit-high/btqhjck28.tape}
+    - {class: 422, level: 135, tape: out/tapekit-high/btqhjck29.tape}
+    - {class: 422, level: 175, tape: out/tapekit-high/btqhjck30.tape}
+    - {class: 511, level: 110, tape: out/tapekit-high/btqhjck31.tape}
+    - {class: 512, level: 135, tape: out/tapekit-high/btqhjck32.tape}
+    - {class: 512, level: 175, tape: out/tapekit-high/btqhjck33.tape}
+    - {class: 521, level: 110, tape: out/tapekit-high/btqhjck34.tape}
     - {class: 522, level: 135, tape: out/tapekit-high/btqhjck35.tape, play_sec: 2400}
     - {class: 522, level: 175, tape: out/tapekit-high/btqhjck36.tape, play_sec: 2400}
-    - {class: 110, level: 65, tape: out/tapekit-check/btqii581.tape, former: "3"}
-    - {class: 120, level: 65, tape: out/tapekit-check/btqii584.tape, former: "3"}
-    - {class: 130, level: 65, tape: out/tapekit-check/btqii587.tape, former: "3"}
-    - {class: 210, level: 65, tape: out/tapekit-check/btqii5810.tape, former: "3"}
-    - {class: 220, level: 65, tape: out/tapekit-check/btqii5813.tape, former: "3"}
-    - {class: 230, level: 65, tape: out/tapekit-check/btqii5816.tape, former: "3"}
-    - {class: 310, level: 65, tape: out/tapekit-check/btqii5819.tape, former: "3"}
-    - {class: 320, level: 65, tape: out/tapekit-check/btqii5822.tape, former: "3"}
-    - {class: 410, level: 65, tape: out/tapekit-check/btqii5825.tape, former: "3"}
-    - {class: 420, level: 65, tape: out/tapekit-check/btqii5828.tape, former: "3"}
-    - {class: 510, level: 65, tape: out/tapekit-check/btqii5831.tape, former: "3"}
-    - {class: 520, level: 65, tape: out/tapekit-check/btqii5834.tape, former: "3"}
-    - {class: 111, level: 100, tape: out/tapekit-check/btqii582.tape, former: "3"}
-    - {class: 121, level: 100, tape: out/tapekit-check/btqii585.tape, former: "3"}
-    - {class: 131, level: 100, tape: out/tapekit-check/btqii588.tape, former: "3"}
-    - {class: 211, level: 100, tape: out/tapekit-check/btqii5811.tape, former: "3"}
-    - {class: 221, level: 100, tape: out/tapekit-check/btqii5814.tape, former: "3"}
-    - {class: 231, level: 100, tape: out/tapekit-check/btqii5817.tape, former: "3"}
-    - {class: 311, level: 100, tape: out/tapekit-check/btqii5820.tape, former: "3"}
-    - {class: 321, level: 100, tape: out/tapekit-check/btqii5823.tape, former: "3"}
-    - {class: 411, level: 100, tape: out/tapekit-check/btqii5826.tape, former: "3"}
-    - {class: 421, level: 100, tape: out/tapekit-check/btqii5829.tape, former: "3"}
-    - {class: 511, level: 100, tape: out/tapekit-check/btqii5832.tape, former: "3"}
-    - {class: 521, level: 100, tape: out/tapekit-check/btqii5835.tape, former: "3"}
-    - {class: 112, level: 142, tape: out/tapekit-check/btqii583.tape, former: "3"}
-    - {class: 122, level: 142, tape: out/tapekit-check/btqii586.tape, former: "3"}
-    - {class: 132, level: 142, tape: out/tapekit-check/btqii589.tape, former: "3"}
-    - {class: 212, level: 142, tape: out/tapekit-check/btqii5812.tape, former: "3"}
-    - {class: 222, level: 142, tape: out/tapekit-check/btqii5815.tape, former: "3"}
-    - {class: 232, level: 142, tape: out/tapekit-check/btqii5818.tape, former: "3"}
-    - {class: 312, level: 142, tape: out/tapekit-check/btqii5821.tape, former: "3"}
-    - {class: 322, level: 142, tape: out/tapekit-check/btqii5824.tape, former: "3"}
-    - {class: 412, level: 142, tape: out/tapekit-check/btqii5827.tape, former: "3"}
-    - {class: 422, level: 142, tape: out/tapekit-check/btqii5830.tape, former: "3"}
-    - {class: 512, level: 142, tape: out/tapekit-check/btqii5833.tape, former: "3"}
+    - {class: 110, level: 65, tape: out/tapekit-check/btqii581.tape}
+    - {class: 120, level: 65, tape: out/tapekit-check/btqii584.tape}
+    - {class: 130, level: 65, tape: out/tapekit-check/btqii587.tape}
+    - {class: 210, level: 65, tape: out/tapekit-check/btqii5810.tape}
+    - {class: 220, level: 65, tape: out/tapekit-check/btqii5813.tape}
+    - {class: 230, level: 65, tape: out/tapekit-check/btqii5816.tape}
+    - {class: 310, level: 65, tape: out/tapekit-check/btqii5819.tape}
+    - {class: 320, level: 65, tape: out/tapekit-check/btqii5822.tape}
+    - {class: 410, level: 65, tape: out/tapekit-check/btqii5825.tape}
+    - {class: 420, level: 65, tape: out/tapekit-check/btqii5828.tape}
+    - {class: 510, level: 65, tape: out/tapekit-check/btqii5831.tape}
+    - {class: 520, level: 65, tape: out/tapekit-check/btqii5834.tape}
+    - {class: 111, level: 100, tape: out/tapekit-check/btqii582.tape}
+    - {class: 121, level: 100, tape: out/tapekit-check/btqii585.tape}
+    - {class: 131, level: 100, tape: out/tapekit-check/btqii588.tape}
+    - {class: 211, level: 100, tape: out/tapekit-check/btqii5811.tape}
+    - {class: 221, level: 100, tape: out/tapekit-check/btqii5814.tape}
+    - {class: 231, level: 100, tape: out/tapekit-check/btqii5817.tape}
+    - {class: 311, level: 100, tape: out/tapekit-check/btqii5820.tape}
+    - {class: 321, level: 100, tape: out/tapekit-check/btqii5823.tape}
+    - {class: 411, level: 100, tape: out/tapekit-check/btqii5826.tape}
+    - {class: 421, level: 100, tape: out/tapekit-check/btqii5829.tape}
+    - {class: 511, level: 100, tape: out/tapekit-check/btqii5832.tape}
+    - {class: 521, level: 100, tape: out/tapekit-check/btqii5835.tape}
+    - {class: 112, level: 142, tape: out/tapekit-check/btqii583.tape}
+    - {class: 122, level: 142, tape: out/tapekit-check/btqii586.tape}
+    - {class: 132, level: 142, tape: out/tapekit-check/btqii589.tape}
+    - {class: 212, level: 142, tape: out/tapekit-check/btqii5812.tape}
+    - {class: 222, level: 142, tape: out/tapekit-check/btqii5815.tape}
+    - {class: 232, level: 142, tape: out/tapekit-check/btqii5818.tape}
+    - {class: 312, level: 142, tape: out/tapekit-check/btqii5821.tape}
+    - {class: 322, level: 142, tape: out/tapekit-check/btqii5824.tape}
+    - {class: 412, level: 142, tape: out/tapekit-check/btqii5827.tape}
+    - {class: 422, level: 142, tape: out/tapekit-check/btqii5830.tape}
+    - {class: 512, level: 142, tape: out/tapekit-check/btqii5833.tape}
     - {class: 522, level: 142, tape: out/tapekit-check/btqii5836.tape, play_sec: 2400}
   orders:
     100:

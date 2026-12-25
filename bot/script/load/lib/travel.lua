@@ -40,8 +40,9 @@ travel.FERRIES = {
     { line = "Florina", boarder = 1081001, stands = { 110000000 }, fare = 0, back = true, min_level = 0, dest = HOME },
     { line = "World Tour", boarder = 9000020, option = 1, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 500000000 },
     { line = "World Tour", boarder = 9000020, option = 2, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 740000000 },
-    { line = "World Tour", boarder = 9000020, option = 6, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 701000000 },
-    { line = "World Tour", boarder = 9000020, option = 1, stands = { 500000000, 740000000, 701000000 }, fare = 0, back = true, min_level = 0, dest = HOME },
+    { line = "World Tour", boarder = 9000020, option = 3, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 800000000 },
+    { line = "World Tour", boarder = 9000020, option = 4, stands = TOUR_STANDS, fare = 3000, keeps = true, min_level = 0, dest = 701000000 },
+    { line = "World Tour", boarder = 9000020, option = 1, stands = { 500000000, 740000000, 800000000, 701000000 }, fare = 0, back = true, min_level = 0, dest = HOME },
 }
 
 function travel.supply_way(s, g)
