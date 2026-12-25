@@ -1,4 +1,3 @@
-/* The colours are those of the bot dashboard: blue is a choice or something live, red needs a look, the rest is grey. */
 :root {
     --canvas: #f3f3f4;
     --card: #fff;
@@ -765,13 +764,151 @@ dd {
 .screen p {
     overflow-wrap: anywhere;
 }
-iframe {
-    width: 100%;
-    height: calc(100vh - 220px);
-    min-height: 560px;
+.looks {
+    display: grid;
+    grid-template-areas: "items trying" "wearing trying";
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) 420px;
+    gap: 16px;
+    align-items: start;
+}
+.looks select,
+.looks input[type="search"] {
+    height: 30px;
+    font-size: 13px;
+}
+.looks input[type="range"] {
+    flex: 1;
+    min-width: 0;
+}
+.looks [aria-pressed="true"] {
+    background: var(--run-soft);
+    border-color: var(--run-line);
+    color: var(--run);
+}
+.list-of {
+    display: flex;
+    grid-area: items;
+    flex-direction: column;
+    height: 620px;
+}
+.list-of input[type="search"] {
+    flex: 1;
+    min-width: 160px;
+}
+.items {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 8px;
+    align-content: start;
+    overflow-y: auto;
+    padding: 14px;
+}
+.item {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    height: 62px;
+    padding: 6px;
     border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--card);
+    border-radius: 8px;
+    background: var(--inset);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.item:hover {
+    background: var(--hover);
+}
+.item > span:last-child {
+    min-width: 0;
+}
+.item b {
+    display: -webkit-box;
+    overflow: hidden;
+    font-weight: 500;
+    line-height: 1.25;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+.trying {
+    grid-area: trying;
+}
+.scene {
+    height: 360px;
+    overflow: hidden;
+    border-radius: 11px 11px 0 0;
+    background: var(--stage);
+}
+.scene[data-backdrop="bright"] {
+    background: #fff;
+}
+.scene[data-backdrop="checker"] {
+    background: repeating-conic-gradient(var(--card) 0 25%, var(--track) 0 50%) 0 0 / 20px 20px;
+}
+.scene canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+}
+.control {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 7px 14px;
+    border-top: 1px solid var(--line);
+}
+.control h2 {
+    flex: 0 0 60px;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--ink-3);
+}
+.control > select,
+.control > .row {
+    flex: 1;
+    min-width: 0;
+}
+.control .row {
+    gap: 6px;
+}
+.control .value {
+    min-width: 70px;
+    text-align: right;
+}
+#skins .btn {
+    min-width: 29px;
+    padding: 0 4px;
+}
+.wearing {
+    grid-area: wearing;
+}
+.wearing ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.wearing li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 54px;
+    padding: 4px 14px;
+    border-bottom: 1px solid var(--line);
+}
+.wearing em {
+    flex: 0 0 60px;
+    font-size: 13px;
+    font-style: normal;
+    color: var(--ink-3);
+}
+.wearing li > span:not(.icon) {
+    flex: 1;
+    min-width: 0;
 }
 
 dialog {
@@ -814,7 +951,6 @@ dialog .row {
     opacity: 1;
 }
 
-/* one or all of many worlds */
 .scope {
     position: relative;
 }
@@ -915,7 +1051,6 @@ dialog .row {
     display: block;
 }
 
-/* every channel of every world, one cell each */
 .worlds > div {
     display: grid;
     grid-template-columns: 104px 86px minmax(0, 1fr) 112px;
@@ -1121,7 +1256,6 @@ dialog .list {
     border-radius: 8px;
 }
 
-/* Movement only shows where something came from or that something is going on. */
 @keyframes enter {
     from {
         opacity: 0;
@@ -1331,6 +1465,11 @@ dialog::backdrop {
     min-width: 0;
 }
 @media (max-width: 900px) {
+    .looks {
+        grid-template-areas: "trying" "wearing" "items";
+        grid-template-rows: none;
+        grid-template-columns: minmax(0, 1fr);
+    }
     .cols.two,
     .cols.even {
         grid-template-columns: minmax(0, 1fr);
@@ -1368,7 +1507,6 @@ dialog::backdrop {
         border-radius: 11px 11px 0 0;
     }
 }
-/* A phone shows each row of a wide table as a block with its column names. */
 @media (max-width: 640px) {
     .wrap {
         flex-wrap: wrap;
@@ -1441,7 +1579,6 @@ dialog::backdrop {
     }
 }
 
-/* Who asked the system for less movement still sees what appears, but nothing travels. */
 @media (prefers-reduced-motion: reduce) {
     @keyframes enter {
         from {

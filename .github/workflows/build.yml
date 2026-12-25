@@ -39,6 +39,8 @@ jobs:
                   repository: boyism80/fm-assets
                   ssh-key: ${{ secrets.FM_ASSETS_DEPLOY_KEY }}
                   path: assets
+                  # The pictures of the admin tool are large, and no image needs them.
+                  sparse-checkout: wz
                   persist-credentials: false
 
             - name: Log in to the registry

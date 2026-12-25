@@ -30,7 +30,7 @@ export function loadAdminConfig(configPath: string): AdminConfig {
         host: raw.host ?? "127.0.0.1",
         port: raw.port ?? 8091,
         internalAddress: `${raw.internal.host}:${raw.internal.port}`,
-        artFolder: path.resolve(folder, raw.art_folder ?? "client-art"),
+        artFolder: path.resolve(folder, raw.art_folder ?? "../../resources/art"),
         data: loadConfig(path.resolve(folder, raw.internal_config)),
     };
 }

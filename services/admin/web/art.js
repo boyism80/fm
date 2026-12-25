@@ -1,29 +1,14 @@
 // Draws the characters and icons with the pictures of fm-assets, which only some computers have. Without them the places
 // of the pictures stay empty.
 const Art = (() => {
-    const DATA = "/art/data";
-    const places = {};
-    let icons;
     let opened = null;
     const drawn = new Map();
 
     function open() {
-        opened ??= new Promise((done, failed) => {
-            const script = document.createElement("script");
-            script.src = "/art/client-art.js";
-            script.onload = done;
-            script.onerror = () => failed(new Error("그림을 읽지 못했습니다"));
-            document.head.append(script);
-        }).then(() => {
-            const receive = ClientArt.catalog;
-            ClientArt.catalog = (data) => {
-                icons = data.icons;
-                for (const [part, entries] of Object.entries(data.parts)) {
-                    places[part] = new Map(entries.map((entry, index) => [entry.id, index]));
-                }
-                receive(data);
-            };
-            return ClientArt.open(DATA);
+        opened ??= Avatar.open().then((catalog) => {
+            const placed = (entries) => new Map(entries.map((entry, index) => [entry.id, { entry, index }]));
+            const parts = Object.entries(catalog.parts).map(([part, entries]) => [part, placed(entries)]);
+            return { catalog, places: Object.fromEntries(parts) };
         });
         return opened;
     }
@@ -32,7 +17,7 @@ const Art = (() => {
         await opened;
         const key = JSON.stringify(look);
         if (!drawn.has(key)) {
-            drawn.set(key, ClientArt.character(look));
+            drawn.set(key, Avatar.character(look));
         }
         return drawn.get(key);
     }
@@ -87,16 +72,20 @@ const Art = (() => {
         if (opened === null) {
             return;
         }
-        await opened;
+        const { places } = await opened;
         const part = Object.keys(places).find((name) => places[name].has(itemId));
-        if (part === undefined) {
-            return;
+        if (part !== undefined) {
+            await iconOf(node, part, itemId);
         }
-        const { size, row } = icons;
-        const index = places[part].get(itemId);
-        node.style.backgroundImage = `url(${DATA}/icons/${part}.png)`;
+    }
+
+    async function iconOf(node, part, itemId) {
+        const { catalog, places } = await opened;
+        const { size, row } = catalog.icons;
+        const { index } = places[part].get(itemId);
+        node.style.backgroundImage = `url(/art/icons/${part}.png)`;
         node.style.backgroundPosition = `${-(index % row) * size}px ${-Math.floor(index / row) * size}px`;
     }
 
-    return { open, face, stage, icon };
+    return { open, face, stage, icon, iconOf };
 })();

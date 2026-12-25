@@ -406,7 +406,7 @@ const PAGES = {
         return (
             head("외형 미리보기", "아이템을 골라 캐릭터에 입혀 봅니다.") +
             (me.hasArt
-                ? `<iframe src="/art/index.html" title="외형 미리보기"></iframe>`
+                ? LOOKS
                 : `<section class="card"><p class="pad faint">이 서버에는 그림 자료가 없습니다.</p></section>`)
         );
     },

@@ -324,6 +324,7 @@ async function show({ quiet = false } = {}) {
     showNotice();
     showCoupon();
     showReach();
+    showLooks();
 }
 
 function showFrame() {
