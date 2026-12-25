@@ -45,7 +45,23 @@ func (e *Escrow) holdMeso(amount int32) error {
 	return nil
 }
 
-func (e *Escrow) restore() {
+// stake holds what a game pays when it ends, in place of what it held before; nil loses it.
+func (e *Escrow) stake(prize Item) {
+	e.items = nil
+	if prize == nil {
+		return
+	}
+	invType := prize.GetModel().GetInventoryType()
+	slot, ok := e.owner.inventory.tabs[invType].FindSlot(prize)
+	if !ok {
+		// Every slot of a full tab is taken, so restore sends the prize by parcel whichever one is named.
+		slot = 1
+	}
+	e.items = append(e.items, escrowItem{invType: invType, slot: int16(slot), item: prize})
+}
+
+// restore reports false when something had no room and goes to the owner by parcel.
+func (e *Escrow) restore() bool {
 	ch := e.owner
 	var left []json.RawMessage
 	var stayed []escrowItem
@@ -72,13 +88,14 @@ func (e *Escrow) restore() {
 		e.meso = 0
 	}
 	if len(left) == 0 && returnMeso == 0 {
-		return
+		return len(stayed) == 0
 	}
 
 	requestID := ch.unsettled.Add(internal.UnsettledType_UNSETTLED_TYPE_TRADE_RESTORE, 0, tradeRestoreDetail{Items: left, Meso: returnMeso})
 	ch.Post(func(actx actor.Context) {
 		ch.escrow.settleRestore(actx, ch.unsettled.Find(requestID))
 	})
+	return false
 }
 
 func (e *Escrow) putBack(held escrowItem) bool {

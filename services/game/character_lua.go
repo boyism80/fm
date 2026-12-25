@@ -272,6 +272,7 @@ func (ch *Character) LuaBuiltinFuncs() map[string]lua.LGFunction {
 	maps.Copy(funcs, ch.luaPetFuncs())
 	maps.Copy(funcs, ch.luaNoticeFuncs())
 	maps.Copy(funcs, ch.luaSceneFuncs())
+	maps.Copy(funcs, ch.luaContentFuncs())
 	maps.Copy(funcs, ch.luaSocialFuncs())
 	maps.Copy(funcs, ch.luaAdminFuncs())
 	return funcs

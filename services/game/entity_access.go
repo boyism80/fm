@@ -176,6 +176,10 @@ func (x *Character) Wedding() *Wedding {
 	return x.wedding
 }
 
+func (x *Dialog) RockPaperScissors() *RockPaperScissors {
+	return x.rockPaperScissors
+}
+
 func (x *Door) OwnerID() uint32 {
 	return x.ownerID
 }

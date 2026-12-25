@@ -32,6 +32,8 @@ type Dialog struct {
 	asked   *npcDialog
 	waiting bool
 	shop    *wz.Shop
+
+	rockPaperScissors *RockPaperScissors
 }
 
 func NewDialog(owner *Character) *Dialog {
@@ -45,7 +47,18 @@ func (d *Dialog) Thread() *lua.LState {
 }
 
 func (d *Dialog) Busy() bool {
-	return d.Thread() != nil || d.shop != nil
+	return d.Thread() != nil || d.shop != nil || d.rockPaperScissors != nil
+}
+
+// canOpenWindow reports whether the client can take a window of the kind it holds only one of. Opening a second one
+// ends the connection. The thread is the script that opens it, which may go on with its own dialog.
+func (d *Dialog) canOpenWindow(thread *lua.LState) bool {
+	if running := d.Thread(); running != nil && running != thread {
+		return false
+	}
+	return d.shop == nil && d.rockPaperScissors == nil &&
+		!d.owner.account.storage.opened && !d.owner.storeBank.opened() &&
+		d.owner.duey.window == DueyWindowClosed && d.owner.miniRoom == nil
 }
 
 func (d *Dialog) OpenShop(shop *wz.Shop) {
@@ -104,6 +117,7 @@ func (d *Dialog) Reset() {
 func (d *Dialog) Close() {
 	d.owner.account.storage.Close()
 	d.shop = nil
+	d.leaveRockPaperScissors()
 	thread := d.Thread()
 	if thread == nil {
 		return

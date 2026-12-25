@@ -65,6 +65,10 @@ func (m *Map) RemovePlayerNpc(npcID uint32) {
 	}
 }
 
+func (m *Map) HasNpc(npc *Npc) bool {
+	return m != nil && m.objects[constant.ObjectTypeNpc][npc.oid] == Object(npc)
+}
+
 func (m *Map) NpcByTemplate(npcID uint32) *Npc {
 	if m == nil {
 		return nil

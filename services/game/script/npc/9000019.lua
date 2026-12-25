@@ -1,42 +1,29 @@
 -- NPC name (String.wz/Npc.img.xml): 가위바위보 운영자
 
-local function input_number(me, npc, text, default, min, max)
-    local n = tonumber(me:dialog_input(npc, text))
-    if n == nil then
-        n = default
-    end
-    return math.max(min, math.min(max, math.floor(n)))
-end
+local rock_paper_scissors = require("script/lib/rock_paper_scissors")
 
 return {
     on_click = function(me, npc)
-        if me:role() < ROLE.Admin then
-            me:dialog(npc, "여행은 즐거우세요?")
+        local sel = me:dialog_list(npc, "가위바위보로는 저를 이길 자가 없답니다. 저에게 도전하시겠어요?\r\n", {
+            "도전하겠습니다.",
+            "규칙을 알려 주세요.",
+        })
+        if sel == nil then
             return
         end
-
-        local want = input_number(me, npc, "제작할 아이템의 #r코드#k를 입력해주세요.\r\n", 1112400, 0, 2000000)
-        local allstat = input_number(me, npc, "#i" .. want .. "#의 #b올스텟#k 옵션을 선택해주세요.", 100, 0, 32767)
-        local damage = input_number(me, npc, "#i" .. want .. "#의 #b공격력#k과 #b마력#k을 선택해주세요.\r\n(최대 32,767 공격력은 최대 적용 2000)",
-            100, 0, 32767)
-
-        local reward = {
-            item = { [want] = 1 },
-            stats = { str = allstat, dex = allstat, int = allstat, luk = allstat, watk = damage, matk = damage },
-        }
-        if me:exchange(nil, reward) ~= ExchangeResult.OK then
-            me:dialog(npc, "존재하지 않는 아이템코드네요.")
+        if sel == 2 then
+            me:dialog(npc,
+                string.format(
+                    "한 번 도전하는 데 #b%d 메소#k입니다. 이기면 그만두고 증명서를 받거나, 계속해서 더 높은 연승에 도전할 수 있습니다. 비기면 다시 고르면 됩니다.\r\n\r\n#r지거나 제한 시간 안에 고르지 못하면 그때까지의 연승은 사라집니다.#k 연승은 최대 10번까지입니다. 증명서는 #b폴, 쟝, 마틴, 토니#k에게 가져가 주세요.",
+                    rock_paper_scissors.FEE))
             return
         end
-        me:dialog(npc,
-            "#fUI/UIWindow.img/QuestIcon/4/0#\r\n#i" ..
-            want ..
-            "# #b#z" ..
-            want ..
-            "##k\r\nSTR : " ..
-            allstat ..
-            "\r\nDEX : " ..
-            allstat ..
-            "\r\nINT : " .. allstat .. "\r\nLUK : " .. allstat .. "\r\n공격력 : " .. damage .. "\r\n마　력 : " .. damage)
-    end
+        local opened = me:open_rock_paper_scissors(npc, {
+            fee = rock_paper_scissors.FEE,
+            certificates = rock_paper_scissors.CERTIFICATES,
+        })
+        if not opened then
+            me:dialog(npc, "다른 창을 닫고 다시 말을 걸어 주세요.")
+        end
+    end,
 }

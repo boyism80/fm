@@ -1,5 +1,6 @@
 local ex = require("script/lib/expedition")
 local channel_event = require("script/lib/channel_event")
+local rock_paper_scissors = require("script/lib/rock_paper_scissors")
 
 local function string_split(s, sep)
     sep = sep or " "
@@ -348,6 +349,15 @@ local scene_tests = {
 }
 
 local content_tests = {
+    rps = function(me, args)
+        if args[2] == "meso" or args[2] == "slot" then
+            me:refuse_rock_paper_scissors(args[2])
+            return
+        end
+        if not me:open_rock_paper_scissors(9000019) then
+            me:message("다른 창이나 대화가 열려 있어 가위바위보를 열 수 없습니다.")
+        end
+    end,
     arena = function(me, args)
         local scores = {}
         for _, character in pairs(me:map():characters()) do
@@ -2803,6 +2813,27 @@ local command_funcs = {
             else
                 me:message("진행 중인 이벤트가 없습니다.")
             end
+            return true
+        end,
+    },
+    ["가위바위보이벤트"] = {
+        privilege = ROLE.Admin,
+        usage = "<시작 [분]|종료> - 이 채널의 리스항구에 가위바위보 운영자를 세우거나 내보냄",
+        command = function(me, args)
+            local minutes = tonumber(args[2] or 0)
+            if args[1] == "시작" and minutes ~= nil and minutes >= 0 then
+                if not rock_paper_scissors.start(math.floor(minutes)) then
+                    me:message("이 채널에서 가위바위보 이벤트가 이미 진행 중입니다.")
+                end
+                return true
+            end
+            if args[1] == "종료" then
+                if not rock_paper_scissors.stop() then
+                    me:message("진행 중인 가위바위보 이벤트가 없습니다.")
+                end
+                return true
+            end
+            me:message("사용법: /가위바위보이벤트 <시작 [분]|종료>")
             return true
         end,
     },
