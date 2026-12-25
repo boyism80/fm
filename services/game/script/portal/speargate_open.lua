@@ -29,7 +29,7 @@ return {
         local gate = me:map():find_reactor_name("speargate")
         local opened = gate ~= nil and gate:state() == 4
         if opened == false and spears_lit(sm) == false then
-            me:message("지금은 포탈이 닫혀있습니다.", Msg.PinkText)
+            me:portal_closed()
             return
         end
         gq.gain_gp_once(me, sm, "gainGP00", 20)

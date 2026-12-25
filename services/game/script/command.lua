@@ -87,8 +87,105 @@ local function effect_show_reward_item_animation(me, item_id, effect_text)
     return true
 end
 
-local function effect_show_item_maker(me)
-    me:show_item_maker_effect()
+local effect_tests = {
+    skill = function(me, args)
+        effect_show_skill(me, args[2], tonumber(args[3]) or SkillEffectType.Cast)
+    end,
+    basic = function(me, args)
+        effect_show_basic(me, tonumber(args[2]) or EffectType.LevelUp)
+    end,
+    dragon = function(me, args)
+        effect_show_dragon_blood(me, args[2])
+    end,
+    hp = function(me, args)
+        effect_show_hp_healed(me, args[2])
+    end,
+    reward = function(me, args)
+        effect_show_reward_item_animation(me, args[2], args[3])
+    end,
+    maker = function(me, args)
+        me:show_item_maker_effect(args[2] == "fail")
+    end,
+    exp = function(me)
+        me:show_effect(EffectType.ExpIncrease)
+    end,
+    scripted = function(me, args)
+        me:show_scripted_effect(args[2] or "Effect/BasicEff.img/Flame/SquibEffect2", args[3] == "behind")
+    end,
+    quest = function(me, args)
+        me:show_quest_text(table.concat(args, " ", 2))
+    end,
+    pet = function(me, args)
+        me:show_pet_effect(tonumber(args[2]) or PetEffect.LevelUp)
+    end,
+    charm = function(me, args)
+        me:show_exp_protected(tonumber(args[2]) or 5130000)
+    end,
+    summon = function(me, args)
+        local x, y = me:position()
+        me:map():show_summon_effect(tonumber(args[2]) or 0, x, y)
+    end,
+    roulette = function(me, args)
+        me:map():show_reward_roulette(tonumber(args[2]) or 0, tonumber(args[3]) or 0, tonumber(args[4]) or 0)
+    end,
+}
+
+local notice_tests = {
+    portal = function(me)
+        me:portal_closed()
+    end,
+    transfer = function(me)
+        me:transfer_unavailable()
+    end,
+    channel = function(me)
+        me:channel_transfer_refused()
+    end,
+    shop = function(me, args)
+        me:message("3초 뒤에 보냅니다. 상점 검색 결과 창을 열어 두어야 보입니다.")
+        sleep(3000)
+        me:shop_link_result(tonumber(args[2]) or 1)
+    end,
+    petfood = function(me)
+        me:pet_food_refused()
+    end,
+    maker = function(me, args)
+        me:item_maker_result(tonumber(args[2]) or 0, tonumber(args[3]) or 4000000, tonumber(args[4]) or 1)
+    end,
+    cpdied = function(me, args)
+        me:carnival_died(CARNIVAL_TEAM.RED, me:name(), tonumber(args[2]) or 10)
+    end,
+    cpleft = function(me)
+        me:carnival_member_left(CARNIVAL_TEAM.RED, me:name())
+    end,
+    cpresult = function(me, args)
+        me:carnival_result(tonumber(args[2]) or 8)
+    end,
+    mobhit = function(me, args)
+        local mobs = me:map():mobs()
+        if #mobs < 2 then
+            me:message("몬스터가 두 마리 이상 있는 맵에서 써야 합니다.")
+            return
+        end
+        local x = me:position()
+        table.sort(mobs, function(a, b)
+            return math.abs(a:position() - x) < math.abs(b:position() - x)
+        end)
+        mobs[1]:show_attacked_by(mobs[2], tonumber(args[2]) or 1234)
+    end,
+}
+
+local function run_client_test(me, name, tests, args)
+    local test = tests[args[1]]
+    if test == nil then
+        local kinds = {}
+        for kind in pairs(tests) do
+            table.insert(kinds, kind)
+        end
+        table.sort(kinds)
+        me:message(string.format("사용법: /%s <%s>", name, table.concat(kinds, "|")))
+        return true
+    end
+    test(me, args)
     return true
 end
 
@@ -2365,36 +2462,16 @@ local command_funcs = {
     },
     ["이펙트테스트"] = {
         privilege = ROLE.Admin,
-        usage = "<종류> [args] - 이펙트 패킷 테스트 (종류: skill, basic, dragon, hp, reward, maker)",
+        usage = "<종류> [args] - 이펙트 패킷 테스트",
         command = function(me, args)
-            local kind = args[1]
-            if kind == nil or kind == "" then
-                me:message("사용법: /이펙트테스트 <skill|basic|dragon|hp|reward|maker> ...")
-                return true
-            end
-            if kind == "skill" then
-                local skill_arg = args[2]
-                local effect_type = tonumber(args[3]) or SkillEffectType.Cast
-                return effect_show_skill(me, skill_arg, effect_type)
-            end
-            if kind == "basic" then
-                local effect_type = tonumber(args[2]) or EffectType.LevelUp
-                return effect_show_basic(me, effect_type)
-            end
-            if kind == "dragon" then
-                return effect_show_dragon_blood(me, args[2])
-            end
-            if kind == "hp" then
-                return effect_show_hp_healed(me, args[2])
-            end
-            if kind == "reward" then
-                return effect_show_reward_item_animation(me, args[2], args[3])
-            end
-            if kind == "maker" then
-                return effect_show_item_maker(me)
-            end
-            me:message("알 수 없는 종류입니다. skill, basic, dragon, hp, reward, maker 중에서 선택하세요.")
-            return true
+            return run_client_test(me, "이펙트테스트", effect_tests, args)
+        end,
+    },
+    ["알림테스트"] = {
+        privilege = ROLE.Admin,
+        usage = "<종류> [args] - 클라이언트가 보여 주는 알림 테스트",
+        command = function(me, args)
+            return run_client_test(me, "알림테스트", notice_tests, args)
         end,
     },
     ["현재시간"] = {

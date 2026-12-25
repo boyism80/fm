@@ -187,6 +187,10 @@ local function pick(ctx, bot, choice, expected, index)
 end
 
 local function bounce(ctx, bot)
+    -- The altar entrance forbids changing channels, so the bot steps out to the door first.
+    if bot:map() ~= ZAKUM_DOOR and bot:map_move(ZAKUM_DOOR) == false then
+        return ctx:fail(bot:name() .. " 자쿰으로 통하는 문 앞으로 이동 실패")
+    end
     if bot:transfer(1) == false then
         return ctx:fail(bot:name() .. " 채널 1 이동 실패")
     end

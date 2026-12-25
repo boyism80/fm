@@ -2,6 +2,7 @@ package server
 
 import (
 	"github.com/boyism80/fm/maple/constant"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/services/game"
@@ -51,6 +52,10 @@ func (l *CharacterListenerImpl) OnPetFood(ch *game.Character, success bool) {
 	ch.Broadcast(&response.PetCommand{CharacterID: ch.GetID(), Food: true, Success: success}, &game.ObjectBroadcastOption{WithMe: true})
 }
 
+func (l *CharacterListenerImpl) OnPetFoodRefused(ch *game.Character) {
+	ch.Send(&response.PetFoodRefused{Inedible: true}, types.SEND_POLICY_ENCRYPT)
+}
+
 func (l *CharacterListenerImpl) OnPetUpdated(ch *game.Character, pet *game.Pet) {
 	slot, ok := ch.Inventory().FindSlot(constant.InventoryTypeCash, pet)
 	if !ok {
@@ -89,9 +94,9 @@ func (l *CharacterListenerImpl) OnPetSkillChanged(ch *game.Character, pet *game.
 	ch.Send(&response.PetSkillChanged{SN: sn, Add: add, Skill: skill}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (l *CharacterListenerImpl) OnPetLevelUp(ch *game.Character) {
-	ch.Send(&response.ShowSelfEffect{Type: response.EffectTypePet}, types.SEND_POLICY_ENCRYPT)
-	ch.Broadcast(&response.ShowEffect{CharacterID: ch.GetID(), Type: response.EffectTypePet}, nil)
+func (l *CharacterListenerImpl) OnShowPetEffect(ch *game.Character, effect pconst.PetEffect) {
+	ch.Send(&response.ShowSelfEffect{Type: response.EffectTypePet, PetEffect: effect}, types.SEND_POLICY_ENCRYPT)
+	ch.Broadcast(&response.ShowEffect{CharacterID: ch.GetID(), Type: response.EffectTypePet, PetEffect: effect}, nil)
 }
 
 func (l *CharacterListenerImpl) OnSummonSpawn(ch *game.Character, summon *game.Summon) {

@@ -94,19 +94,28 @@ func (inv *Inventory) RemoveItem(invType constant.InventoryType, slot int16, cou
 		return false
 	}
 	if item.GetCount() == count {
-		itemID := item.GetModel().GetID()
-		if err := inven.Remove(uint8(slot)); err != nil {
-			return false
-		}
-		ch.listener.OnRemoveInventorySlot(ch, invType, slot)
-		if invType == constant.InventoryTypeCash && ch.itemEffectID == itemID && inven.Find(itemID) == nil {
-			ch.clearItemEffect()
-		}
+		inv.emptySlot(invType, slot)
 	} else {
 		item.Reduce(count)
 		ch.listener.OnInventorySlotUpdated(ch, invType, slot, item)
 	}
 	return true
+}
+
+func (inv *Inventory) emptySlot(invType constant.InventoryType, slot int16) {
+	ch := inv.owner
+	inven := inv.tabs[invType]
+	item := inven.items[slot]
+	// The client fails on a summoned pet whose item is gone.
+	if ch.pets.active != nil && item == Item(ch.pets.active.item) {
+		ch.pets.Dismiss(constant.PetRemoveReasonNone)
+	}
+	delete(inven.items, slot)
+	ch.listener.OnRemoveInventorySlot(ch, invType, slot)
+	itemID := item.GetModel().GetID()
+	if invType == constant.InventoryTypeCash && ch.itemEffectID == itemID && inven.Find(itemID) == nil {
+		ch.clearItemEffect()
+	}
 }
 
 func (inv *Inventory) restoreItem(invType constant.InventoryType, slot int16, item Item) {
@@ -316,7 +325,6 @@ func (inv *Inventory) ClearInventory() int {
 	if inv == nil || inv.owner == nil {
 		return 0
 	}
-	ch := inv.owner
 	cleared := 0
 	for invType, inven := range inv.tabs {
 		if inven == nil || inven.items == nil {
@@ -330,12 +338,10 @@ func (inv *Inventory) ClearInventory() int {
 			slots = append(slots, slot)
 		}
 		for _, slot := range slots {
-			delete(inven.items, slot)
-			ch.listener.OnRemoveInventorySlot(ch, invType, slot)
+			inv.emptySlot(invType, slot)
 			cleared++
 		}
 	}
-	ch.clearItemEffect()
 	return cleared
 }
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"github.com/boyism80/fm/core"
+	"github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/request"
 )
 
@@ -23,6 +24,6 @@ func (h *ItemMaker) Handle(ctx *core.ClientContext, req *request.ItemMaker) erro
 		return nil
 	}
 
-	ch.Inventory().Make(req.Type, req.ItemID, req.Catalyst, req.Enhancers, int16(req.Slot))
+	ch.Inventory().Make(constant.ItemMakerType(req.Type), req.ItemID, req.Catalyst, req.Enhancers, int16(req.Slot))
 	return nil
 }

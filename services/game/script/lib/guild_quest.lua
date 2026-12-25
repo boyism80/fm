@@ -33,7 +33,11 @@ function M.pass_gate(me, name, clear_key, map_id, spawn, closed)
         opened = sm ~= nil and sm:get_property(clear_key) == "true"
     end
     if opened == false then
-        me:message(closed or "지금은 포탈이 닫혀있습니다.", Msg.PinkText)
+        if closed ~= nil then
+            me:message(closed, Msg.PinkText)
+        else
+            me:portal_closed()
+        end
         return
     end
     me:play_portal_sound()

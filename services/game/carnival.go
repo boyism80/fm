@@ -6,6 +6,7 @@ import (
 
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/maple/constant"
+	pconst "github.com/boyism80/fm/protocol/constant"
 )
 
 type CarnivalState int
@@ -158,10 +159,31 @@ func (m *CarnivalMatch) GetState() CarnivalState {
 }
 
 func (m *CarnivalMatch) ShowResult() {
+	draw := m.Result() == CarnivalResultDraw
 	for _, teamID := range []constant.CarnivalTeam{constant.CarnivalTeamRed, constant.CarnivalTeamBlue} {
-		if team := m.Team(teamID); team != nil {
-			team.ShowResult()
+		team := m.Team(teamID)
+		switch {
+		case team == nil:
+		case draw:
+			team.ShowResult(pconst.CarnivalGameResultDraw)
+		case team.winner:
+			team.ShowResult(pconst.CarnivalGameResultWin)
+		default:
+			team.ShowResult(pconst.CarnivalGameResultLose)
 		}
+	}
+}
+
+func (m *CarnivalMatch) OnMemberLeft(leaver *Character) {
+	team := m.FindTeam(leaver)
+	if team == nil {
+		return
+	}
+	for _, ch := range m.StateMachine().Players() {
+		ch.listener.OnCarnivalMemberLeft(ch, team.teamID, leaver.GetName())
+	}
+	if enemy := m.enemyTeam(team.teamID); enemy != nil {
+		enemy.ShowResult(pconst.CarnivalGameResultOpponentLeft)
 	}
 }
 
@@ -355,7 +377,11 @@ func (m *CarnivalMatch) OnPlayerDied(ch *Character) {
 	if team == nil {
 		return
 	}
-	ch.listener.OnCarnivalDied(ch, team.teamID, ch.GetName(), 0)
+	sm := m.StateMachine()
+	lost := team.loseCP(ch, sm.Map(m.fieldMapID).wz.Carnival.DeathCP)
+	for _, p := range sm.Players() {
+		p.listener.OnCarnivalDied(p, team.teamID, ch.GetName(), uint8(lost))
+	}
 }
 
 func NewCarnivalMember(ch *Character) *CarnivalMember {

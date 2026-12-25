@@ -185,6 +185,12 @@ func (m *Mob) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			L.Push(tbl)
 			return 1
 		},
+		"show_attacked_by": func(L *lua.LState) int {
+			mob := luax.Check[Mob](L, 1)
+			attacker := luax.Check[Mob](L, 2)
+			mob.listener.OnMobAttackedByMob(mob, attacker, nil, int8(L.OptInt(4, -1)), uint32(L.CheckInt(3)), attacker.position.X > mob.position.X)
+			return 0
+		},
 		"kill": func(L *lua.LState) int {
 			mob := luax.Check[Mob](L, 1)
 			dieAnim := constant.MobDieAnimationTypeFadeOut

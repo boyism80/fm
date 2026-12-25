@@ -48,19 +48,27 @@ func (ps *PersonalShop) updateBalloon() {
 	ps.owner.listener.OnMiniRoomBalloon(ps.owner, &balloon)
 }
 
+func (ps *PersonalShop) vacancy(visitorName string) (int, error) {
+	if !ps.published {
+		return 0, &MiniRoomEnterError{Code: pconst.MiniRoomEnterClosed}
+	}
+	if _, ok := ps.banned[visitorName]; ok {
+		return 0, &MiniRoomEnterError{Code: pconst.MiniRoomEnterBlocked}
+	}
+	index, ok := ps.freeSlot()
+	if !ok {
+		return 0, &MiniRoomEnterError{Code: pconst.MiniRoomEnterFull}
+	}
+	return index, nil
+}
+
 func (ps *PersonalShop) Visit(ch *Character) error {
 	if ch.miniRoom != nil {
 		return ErrMiniRoomInvalid
 	}
-	if !ps.published {
-		return &MiniRoomEnterError{Code: pconst.MiniRoomEnterClosed}
-	}
-	if _, ok := ps.banned[ch.GetName()]; ok {
-		return &MiniRoomEnterError{Code: pconst.MiniRoomEnterBlocked}
-	}
-	index, ok := ps.freeSlot()
-	if !ok {
-		return &MiniRoomEnterError{Code: pconst.MiniRoomEnterFull}
+	index, err := ps.vacancy(ch.GetName())
+	if err != nil {
+		return err
 	}
 
 	slot := uint8(index + 1)

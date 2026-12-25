@@ -8,6 +8,7 @@ import (
 
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/types"
 )
@@ -97,6 +98,7 @@ func (p *ActivePet) Feed(slot int16, itemID uint32) error {
 	}
 	food := consume.GetModel().(*wz.Consume).PetFood
 	if food == nil || !food.Feeds(p.item.GetModel().GetID()) {
+		p.owner.listener.OnPetFoodRefused(p.owner)
 		return ErrPetFoodInvalid
 	}
 	if p.item.fullness >= constant.PetMaxFullness {
@@ -187,6 +189,7 @@ func (p *ActivePet) UsePotion(slot int16, itemID uint32) error {
 func (p *ActivePet) FeedCash(itemID uint32) error {
 	model, ok := p.owner.gameWorld.GetResources().Items[itemID].(*wz.CashItem)
 	if !ok || model.PetFood == nil || !model.PetFood.Feeds(p.item.GetModel().GetID()) {
+		p.owner.listener.OnPetFoodRefused(p.owner)
 		return ErrPetFoodInvalid
 	}
 
@@ -220,7 +223,7 @@ func (p *ActivePet) SetCloseness(n int) {
 	levelUp := p.item.SetCloseness(n)
 	p.owner.listener.OnPetUpdated(p.owner, p.item)
 	if levelUp {
-		p.owner.listener.OnPetLevelUp(p.owner)
+		p.owner.listener.OnShowPetEffect(p.owner, pconst.PetEffectLevelUp)
 	}
 }
 

@@ -184,6 +184,11 @@ func (m *CarnivalMatch) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			match.DestroyGuardian(reactor)
 			return 0
 		},
+		"on_member_left": func(L *lua.LState) int {
+			match := luax.Check[CarnivalMatch](L, 1)
+			match.OnMemberLeft(luax.Check[Character](L, 2))
+			return 0
+		},
 		"on_player_died": func(L *lua.LState) int {
 			match := luax.Check[CarnivalMatch](L, 1)
 			ch := luax.Check[Character](L, 2)

@@ -1,6 +1,7 @@
 package game
 
 import (
+	"errors"
 	"log"
 	"time"
 
@@ -87,25 +88,78 @@ func (r *RemoteShops) Scan(actx actor.Context, invType constant.InventoryType, s
 	})
 }
 
-func (r *RemoteShops) VisitFound(actx actor.Context, sn uint32, mapID uint32) error {
-	m := r.owner.GetMap()
-	if r.owner.Occupied() || m == nil || !m.wz.FreeMarket {
-		return ErrMiniRoomInvalid
+// VisitFound asks the map of the shop first, so that a refusal reaches the search window before the character moves.
+func (r *RemoteShops) VisitFound(sn uint32, mapID uint32) {
+	if result := r.linkRefusal(); result != pconst.ShopLinkSuccess {
+		r.owner.listener.OnShopLinkResult(r.owner, result)
+		return
 	}
-	if !r.found[remoteShop{sn: sn, mapID: mapID}] {
-		return ErrMiniRoomInvalid
-	}
-	if m.TemplateID() == mapID {
-		return m.VisitMiniRoom(r.owner, sn, "")
+	target := r.owner.gameWorld.Systems().Get[*MapSystem]().Get(mapID)
+	if target == nil || !r.found[remoteShop{sn: sn, mapID: mapID}] {
+		r.owner.listener.OnShopLinkResult(r.owner, pconst.ShopLinkClosed)
+		return
 	}
 
-	target := r.owner.gameWorld.Systems().Get[*MapSystem]().Get(mapID)
-	if target == nil {
-		return &MiniRoomEnterError{Code: pconst.MiniRoomEnterClosed}
+	visitorID := r.owner.GetID()
+	visitorName := r.owner.GetName()
+	r.owner.gameWorld.Systems().Get[*MapSystem]().Visit(target, func(actor.Context) {
+		result := target.shopLinkResult(sn, visitorID, visitorName)
+		r.owner.gameWorld.Systems().Get[*DispatchSystem]().Visit(visitorID, func(ctx actor.Context, c *Character) {
+			if c != nil {
+				c.remoteShops.follow(ctx, target, sn, result)
+			}
+		})
+	})
+}
+
+func (r *RemoteShops) linkRefusal() pconst.ShopLinkResult {
+	m := r.owner.GetMap()
+	switch {
+	case !r.owner.IsAlive():
+		return pconst.ShopLinkDead
+	case m == nil || !m.wz.FreeMarket:
+		return pconst.ShopLinkFreeMarket
+	case r.owner.Occupied():
+		return pconst.ShopLinkOccupied
 	}
-	return r.owner.gameWorld.Systems().Get[*MapSystem]().Warp(actx, r.owner, target, 0, func(actor.Context) {
+	return pconst.ShopLinkSuccess
+}
+
+func (r *RemoteShops) follow(ctx actor.Context, target *Map, sn uint32, result pconst.ShopLinkResult) {
+	if refusal := r.linkRefusal(); refusal != pconst.ShopLinkSuccess {
+		result = refusal
+	}
+	r.owner.listener.OnShopLinkResult(r.owner, result)
+	if result != pconst.ShopLinkSuccess {
+		return
+	}
+	if r.owner.GetMap() == target {
+		r.owner.listener.OnMiniRoomFailed(r.owner, target.VisitMiniRoom(r.owner, sn, ""))
+		return
+	}
+	err := r.owner.gameWorld.Systems().Get[*MapSystem]().Warp(ctx, r.owner, target, 0, func(actor.Context) {
 		r.owner.listener.OnMiniRoomFailed(r.owner, target.VisitMiniRoom(r.owner, sn, ""))
 	})
+	if err != nil {
+		log.Printf("VisitFound character=%d: %v", r.owner.GetID(), err)
+	}
+}
+
+func (m *Map) shopLinkResult(sn uint32, visitorID uint32, visitorName string) pconst.ShopLinkResult {
+	var err error = &MiniRoomEnterError{Code: pconst.MiniRoomEnterClosed}
+	if es, ok := m.GetObject(constant.ObjectTypeEntrustedShop, sn).(*EntrustedShop); ok {
+		if es.ownerID == visitorID {
+			return pconst.ShopLinkSuccess
+		}
+		_, err = es.vacancy()
+	} else if ps, ok := m.GetObject(constant.ObjectTypePersonalShop, sn).(*PersonalShop); ok {
+		_, err = ps.vacancy(visitorName)
+	}
+	var refused *MiniRoomEnterError
+	if errors.As(err, &refused) {
+		return pconst.ShopLinkResult(refused.Code)
+	}
+	return pconst.ShopLinkSuccess
 }
 
 func (r *RemoteShops) Manage(actx actor.Context, slot int16) error {

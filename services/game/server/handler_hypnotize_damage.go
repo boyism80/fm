@@ -21,6 +21,6 @@ func (h *HypnotizeDamage) Handle(ctx *core.ClientContext, req *request.Hypnotize
 	if req.CharacterID != character.GetID() {
 		return nil
 	}
-	character.HypnotizeDamage(req.SourceOID, req.TargetOID, req.Damage)
+	character.HypnotizeDamage(req.SourceOID, req.TargetOID, int8(req.Action), req.Damage, req.Left)
 	return nil
 }

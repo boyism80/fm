@@ -7,12 +7,14 @@ import (
 type EnvironmentChangeMode uint8
 
 const (
+	EnvironmentChangeModeSummon      EnvironmentChangeMode = 0
 	EnvironmentChangeModeTremble     EnvironmentChangeMode = 1
 	EnvironmentChangeModeObjectState EnvironmentChangeMode = 2
 	EnvironmentChangeModeMapEffect   EnvironmentChangeMode = 3
 	EnvironmentChangeModeSound       EnvironmentChangeMode = 4
 	EnvironmentChangeModeBossHP      EnvironmentChangeMode = 5
 	EnvironmentChangeModeMusic       EnvironmentChangeMode = 6
+	EnvironmentChangeModeRoulette    EnvironmentChangeMode = 7
 )
 
 type EnvironmentChange struct {

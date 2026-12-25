@@ -19,6 +19,7 @@ type CarnivalField struct {
 	Skills         []uint32
 	ReactorRed     uint32
 	ReactorBlue    uint32
+	DeathCP        int
 }
 
 type CarnivalSkill struct {

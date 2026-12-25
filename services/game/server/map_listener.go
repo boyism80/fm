@@ -398,6 +398,14 @@ func (l *MapListenerImpl) OnTremble(mapInstance *game.Map, typ uint8, delay int3
 	}, nil)
 }
 
+func (l *MapListenerImpl) OnShowSummonEffect(mapInstance *game.Map, effect uint8, at types.Point[int32]) {
+	mapInstance.Broadcast(&response.ShowSummonEffect{Effect: effect, Position: at}, nil)
+}
+
+func (l *MapListenerImpl) OnShowRewardRoulette(mapInstance *game.Map, rings [3]uint32) {
+	mapInstance.Broadcast(&response.ShowRewardRoulette{Rings: rings}, nil)
+}
+
 func (l *MapListenerImpl) OnMobControllerChange(mob *game.Mob, before *game.Character, after *game.Character, aggro bool) {
 	switch {
 	case before == nil && after != nil:

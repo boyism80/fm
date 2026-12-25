@@ -9,6 +9,7 @@ import (
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	pconst "github.com/boyism80/fm/protocol/constant"
 )
 
 type CarnivalSummonResult int
@@ -131,6 +132,15 @@ func (t *CarnivalTeam) payCP(ch *Character, personal *CarnivalPersonalCP, amount
 	ch.listener.OnCarnivalObtainedCP(ch, personal.availableCP, personal.totalCP)
 	ch.listener.OnCarnivalPartyCP(ch, t.teamID, t.availableCP, t.totalCP)
 	t.broadcastPartyCP(ch)
+}
+
+func (t *CarnivalTeam) loseCP(ch *Character, amount int) int {
+	personal := t.PersonalCP(ch.GetID())
+	lost := min(amount, personal.availableCP)
+	if lost > 0 {
+		t.payCP(ch, personal, lost)
+	}
+	return lost
 }
 
 func (t *CarnivalTeam) SummonMob(ch *Character, field *Map, num int) CarnivalSummonResult {
@@ -314,9 +324,9 @@ func (t *CarnivalTeam) destroyGuardian(reactor *Reactor) bool {
 	return false
 }
 
-func (t *CarnivalTeam) ShowResult() {
+func (t *CarnivalTeam) ShowResult(result pconst.CarnivalGameResult) {
 	for _, ch := range t.Members() {
-		ch.listener.OnCarnivalResult(ch, t.winner)
+		ch.listener.OnCarnivalResult(ch, result)
 	}
 }
 

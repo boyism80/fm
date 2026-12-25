@@ -11,7 +11,7 @@ return {
             me:play_portal_sound()
             pq.warp(me, 926100202)
         else
-            me:message("지금은 포탈이 닫혀있습니다.", Msg.PinkText)
+            me:portal_closed()
         end
     end
 }

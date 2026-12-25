@@ -315,7 +315,15 @@ func (gs *GameServer) registerEffectTypeConstants(luaState *lua.LState) {
 	t.RawSetString("QuestCompletion", lua.LNumber(response.EffectTypeQuestCompletion))
 	t.RawSetString("RegisterCard", lua.LNumber(response.EffectTypeRegisterCard))
 	t.RawSetString("ItemLevelUp", lua.LNumber(response.EffectTypeItemLevelUp))
+	t.RawSetString("ExpIncrease", lua.LNumber(response.EffectTypeExpIncrease))
 	luaState.SetGlobal("EffectType", t)
+}
+
+func (gs *GameServer) registerPetEffectConstants(luaState *lua.LState) {
+	t := luaState.NewTable()
+	t.RawSetString("LevelUp", lua.LNumber(pconst.PetEffectLevelUp))
+	t.RawSetString("Teleport", lua.LNumber(pconst.PetEffectTeleport))
+	luaState.SetGlobal("PetEffect", t)
 }
 
 func (gs *GameServer) registerExchangeResultConstants(luaState *lua.LState) {
@@ -474,6 +482,7 @@ func (gs *GameServer) registerGameLuaState(luaState *lua.LState) {
 	gs.registerMistTypeConstants(luaState)
 	gs.registerSkillEffectTypeConstants(luaState)
 	gs.registerEffectTypeConstants(luaState)
+	gs.registerPetEffectConstants(luaState)
 	gs.registerExchangeResultConstants(luaState)
 	gs.registerServerMessageConstants(luaState)
 	luaState.SetGlobal("DEV", lua.LBool(gs.config.Dev))

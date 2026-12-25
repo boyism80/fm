@@ -174,27 +174,42 @@ func (l *CharacterListenerImpl) OnShowRewardItemAnimation(ch *game.Character, it
 	}, nil)
 }
 
-func (l *CharacterListenerImpl) OnShowSelfItemMakerEffect(ch *game.Character) {
+func (l *CharacterListenerImpl) OnShowSelfItemMakerEffect(ch *game.Character, failed bool) {
 	if ch.GetMap() == nil {
 		return
 	}
 
-	ch.Send(&response.ShowSelfItemMakerEffect{}, types.SEND_POLICY_ENCRYPT)
-	l.OnShowItemMakerEffect(ch)
+	ch.Send(&response.ShowSelfItemMakerEffect{Failed: failed}, types.SEND_POLICY_ENCRYPT)
+	l.OnShowItemMakerEffect(ch, failed)
 }
 
-func (l *CharacterListenerImpl) OnShowItemMakerEffect(ch *game.Character) {
+func (l *CharacterListenerImpl) OnShowItemMakerEffect(ch *game.Character, failed bool) {
 	if ch.GetMap() == nil {
 		return
 	}
 
 	ch.Broadcast(&response.ShowItemMakerEffect{
 		CharacterID: ch.GetID(),
+		Failed:      failed,
 	}, nil)
 }
 
 func (l *CharacterListenerImpl) OnSafetyCharmUsed(ch *game.Character, left uint8) {
 	ch.Send(&response.ShowSelfSafetyCharmEffect{Left: left}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnExpProtected(ch *game.Character, itemID uint32) {
+	ch.Send(&response.ShowSelfExpProtected{ItemID: itemID}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnShowScriptedEffect(ch *game.Character, path string, behind bool) {
+	ch.Send(&response.ShowSelfScriptedEffect{Path: path, Behind: behind}, types.SEND_POLICY_ENCRYPT)
+	ch.Broadcast(&response.ShowScriptedEffect{CharacterID: ch.GetID(), Path: path, Behind: behind}, nil)
+}
+
+func (l *CharacterListenerImpl) OnShowQuestText(ch *game.Character, text string) {
+	ch.Send(&response.ShowSelfQuestText{Text: text}, types.SEND_POLICY_ENCRYPT)
+	ch.Broadcast(&response.ShowQuestText{CharacterID: ch.GetID(), Text: text}, nil)
 }
 
 func (l *CharacterListenerImpl) OnShowWheel(ch *game.Character, itemID uint32, at types.Point[int32]) {

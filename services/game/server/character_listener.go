@@ -187,6 +187,15 @@ func (l *CharacterListenerImpl) OnMonsterBookCover(ch *game.Character, cardID ui
 	ch.Send(&response.MonsterBookSetCover{CardID: cardID}, types.SEND_POLICY_ENCRYPT)
 }
 
+func (l *CharacterListenerImpl) OnFieldTransferRefused(ch *game.Character, reason pconst.FieldTransferRefusal) {
+	ch.Send(&response.FieldTransferRefused{Reason: reason}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnChannelTransferRefused(ch *game.Character) {
+	ch.Send(&response.ChannelTransferRefused{}, types.SEND_POLICY_ENCRYPT)
+	l.OnUnlockAction(ch)
+}
+
 func (l *CharacterListenerImpl) OnTeleportStones(ch *game.Character, vip bool) {
 	ch.Send(&response.TeleportStoneResult{Result: pconst.TeleportStoneResultList, VIP: vip, Maps: ch.TeleportStones().Slots(vip)}, types.SEND_POLICY_ENCRYPT)
 }

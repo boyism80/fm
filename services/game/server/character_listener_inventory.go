@@ -177,9 +177,14 @@ func (l *CharacterListenerImpl) OnShowPopulationGain(ch *game.Character, amount 
 	ch.Send(&response.ShowPopulationGain{Amount: amount}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (l *CharacterListenerImpl) OnItemMakerDestroyed(ch *game.Character) {
-	ch.Send(&response.ShowSelfItemMakerEffect{Failed: true}, types.SEND_POLICY_ENCRYPT)
-	l.OnMessage(ch, constant.MsgPopup, "아이템이 파괴되었습니다.")
+func (l *CharacterListenerImpl) OnItemMakerResult(ch *game.Character, result *response.ItemMakerResult) {
+	ch.Send(result, types.SEND_POLICY_ENCRYPT)
+	switch result.Result {
+	case pconst.ItemMakerResultSuccess:
+		l.OnShowSelfItemMakerEffect(ch, false)
+	case pconst.ItemMakerResultDestroyed:
+		l.OnShowSelfItemMakerEffect(ch, true)
+	}
 }
 
 func (l *CharacterListenerImpl) OnUseSkillBook(ch *game.Character, skillID uint32, masterLevel int, canUse bool, success bool) {

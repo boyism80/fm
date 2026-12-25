@@ -169,19 +169,27 @@ func (es *EntrustedShop) Elapsed() time.Duration {
 	return clock.Now().Sub(es.openedAt)
 }
 
+func (es *EntrustedShop) vacancy() (int, error) {
+	if !es.published || es.onMap == nil {
+		return 0, &MiniRoomEnterError{Code: pconst.MiniRoomEnterClosed}
+	}
+	if es.managing {
+		return 0, &MiniRoomEnterError{Code: pconst.MiniRoomEnterOrganizing}
+	}
+	index, ok := es.freeSlot()
+	if !ok {
+		return 0, &MiniRoomEnterError{Code: pconst.MiniRoomEnterFull}
+	}
+	return index, nil
+}
+
 func (es *EntrustedShop) Visit(ch *Character) error {
 	if ch.miniRoom != nil {
 		return ErrMiniRoomInvalid
 	}
-	if !es.published || es.onMap == nil {
-		return &MiniRoomEnterError{Code: pconst.MiniRoomEnterClosed}
-	}
-	if es.managing {
-		return &MiniRoomEnterError{Code: pconst.MiniRoomEnterOrganizing}
-	}
-	index, ok := es.freeSlot()
-	if !ok {
-		return &MiniRoomEnterError{Code: pconst.MiniRoomEnterFull}
+	index, err := es.vacancy()
+	if err != nil {
+		return err
 	}
 
 	slot := uint8(index + 1)

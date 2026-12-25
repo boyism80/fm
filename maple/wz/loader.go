@@ -1694,6 +1694,8 @@ func parseCarnivalField(root *node) *CarnivalField {
 			mc.ReactorRed = uint32(intField.Value)
 		case "reactorBlue":
 			mc.ReactorBlue = uint32(intField.Value)
+		case "deathCP":
+			mc.DeathCP = intField.Value
 		}
 	}
 	return mc

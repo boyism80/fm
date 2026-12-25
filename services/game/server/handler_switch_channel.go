@@ -6,6 +6,7 @@ import (
 
 	"github.com/boyism80/fm/core"
 	"github.com/boyism80/fm/core/rpc"
+	mconst "github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/protocol/constant"
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 	"github.com/boyism80/fm/protocol/request"
@@ -39,6 +40,11 @@ func (h *SwitchChannel) Handle(ctx *core.ClientContext, req *request.SwitchChann
 	character := gameClient.GetCharacter()
 	if character == nil {
 		return fmt.Errorf("switch channel: character not loaded")
+	}
+
+	if m := character.GetMap(); m != nil && m.Wz().Limits(mconst.FieldLimitMigrate) {
+		character.Listener().OnChannelTransferRefused(character)
+		return nil
 	}
 
 	targetChannel := uint32(req.Channel)

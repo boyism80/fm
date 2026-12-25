@@ -51,6 +51,8 @@ type MapListener interface {
 	OnShowEffect(mapInstance *Map, path string)
 	OnPlaySound(mapInstance *Map, path string)
 	OnTremble(mapInstance *Map, typ uint8, delay int32)
+	OnShowSummonEffect(mapInstance *Map, effect uint8, at types.Point[int32])
+	OnShowRewardRoulette(mapInstance *Map, rings [3]uint32)
 	OnMobHomingRemoved(mapInstance *Map, mob *Mob, removed *Homing, causer *Character)
 	OnMobHomingSet(mapInstance *Map, mob *Mob, homing *Homing, causer *Character)
 	OnMobControllerChange(mob *Mob, before *Character, after *Character, aggro bool)

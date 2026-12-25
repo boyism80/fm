@@ -666,6 +666,16 @@ func (m *Map) LuaBuiltinFuncs() map[string]lua.LGFunction {
 			mapInstance.Tremble(uint8(L.OptInt(2, 0)), int32(L.OptInt(3, 1)))
 			return 0
 		},
+		"show_summon_effect": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.ShowSummonEffect(uint8(L.CheckInt(2)), types.Point[int32]{X: int32(L.CheckInt(3)), Y: int32(L.CheckInt(4))})
+			return 0
+		},
+		"show_reward_roulette": func(L *lua.LState) int {
+			mapInstance := luax.Check[Map](L, 1)
+			mapInstance.ShowRewardRoulette([3]uint32{uint32(L.CheckInt(2)), uint32(L.CheckInt(3)), uint32(L.CheckInt(4))})
+			return 0
+		},
 		"players_in_area": func(L *lua.LState) int {
 			mapInstance := luax.Check[Map](L, 1)
 			index := L.CheckInt(2)

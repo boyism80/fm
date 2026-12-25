@@ -4,6 +4,7 @@ import (
 	"log"
 
 	"github.com/boyism80/fm/maple/constant"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	internal "github.com/boyism80/fm/protocol/protobuf/gengo/fminternal"
 	"github.com/boyism80/fm/protocol/response"
 	"github.com/boyism80/fm/services/game"
@@ -35,6 +36,10 @@ func (l *CharacterListenerImpl) OnShopScannerResult(ch *game.Character, itemID u
 		result.Entries = append(result.Entries, listed)
 	}
 	ch.Send(result, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnShopLinkResult(ch *game.Character, result pconst.ShopLinkResult) {
+	ch.Send(&response.ShopLinkResult{Result: result}, types.SEND_POLICY_ENCRYPT)
 }
 
 func (l *CharacterListenerImpl) OnShopScannerPopular(ch *game.Character, itemIDs []uint32) {

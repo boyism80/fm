@@ -20,6 +20,6 @@ func (h *ShopScannerWarp) Handle(ctx *core.ClientContext, req *request.ShopScann
 	if ch == nil {
 		return nil
 	}
-	ch.Listener().OnMiniRoomFailed(ch, ch.RemoteShops().VisitFound(ctx.ActorContext, req.SN, req.MapID))
+	ch.RemoteShops().VisitFound(req.SN, req.MapID)
 	return nil
 }

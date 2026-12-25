@@ -76,6 +76,23 @@ local function party_members_on_map(me)
     return out
 end
 
+-- result is one of the result records of a contest quest: "vic", "lose", "draw", or "gvup" for giving up.
+function M.settle(me, quest_id, result)
+    local quest = me:quest(quest_id)
+    if quest == nil or not quest:started() then
+        return
+    end
+    local count = tonumber(quest:record_ex(result)) or 0
+    quest:record_ex(result, tostring(count + 1))
+    local wins = tonumber(quest:record_ex("vic")) or 0
+    local try_count = tonumber(quest:record_ex("try")) or 0
+    if try_count > 0 then
+        quest:record_ex("VR", tostring(math.ceil(wins * 100 / try_count)))
+    end
+    recalc_rank(quest)
+    quest:start_time(0)
+end
+
 function M.hooks(quest_id, have, results)
     local function quest_start(me)
         local quest = me:quest(quest_id)

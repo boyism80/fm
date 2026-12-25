@@ -70,11 +70,12 @@ func (ch *Character) luaEffectFuncs() map[string]lua.LGFunction {
 				response.EffectTypeClassChange,
 				response.EffectTypeQuestCompletion,
 				response.EffectTypeRegisterCard,
-				response.EffectTypeItemLevelUp:
+				response.EffectTypeItemLevelUp,
+				response.EffectTypeExpIncrease:
 				ch.listener.OnShowSelfEffect(ch, effectType)
 				return 0
 			default:
-				L.ArgError(2, "show_effect() supports EffectType.LevelUp, ClassChange, QuestCompletion, RegisterCard, or ItemLevelUp")
+				L.ArgError(2, "show_effect() supports EffectType.LevelUp, ClassChange, QuestCompletion, RegisterCard, ItemLevelUp, or ExpIncrease")
 				return 0
 			}
 		},
@@ -152,7 +153,34 @@ func (ch *Character) luaEffectFuncs() map[string]lua.LGFunction {
 		},
 		"show_item_maker_effect": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
-			ch.listener.OnShowSelfItemMakerEffect(ch)
+			ch.listener.OnShowSelfItemMakerEffect(ch, L.OptBool(2, false))
+			return 0
+		},
+		"show_scripted_effect": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnShowScriptedEffect(ch, L.CheckString(2), L.OptBool(3, false))
+			return 0
+		},
+		"show_quest_text": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnShowQuestText(ch, L.CheckString(2))
+			return 0
+		},
+		"show_pet_effect": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			effect := pconst.PetEffect(L.CheckInt(2))
+			switch effect {
+			case pconst.PetEffectLevelUp, pconst.PetEffectTeleport:
+				ch.listener.OnShowPetEffect(ch, effect)
+				return 0
+			default:
+				L.ArgError(2, "show_pet_effect() supports PetEffect.LevelUp or PetEffect.Teleport")
+				return 0
+			}
+		},
+		"show_exp_protected": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.listener.OnExpProtected(ch, uint32(L.CheckInt(2)))
 			return 0
 		},
 

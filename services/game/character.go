@@ -641,11 +641,11 @@ func (ch *Character) EnterPortal(ctx actor.Context, portalName string) error {
 
 	targetMap := ch.gameWorld.Systems().Get[*MapSystem]().Find(m.StateMachine(), uint32(portal.wz.TargetMapId))
 	if targetMap == nil {
-		ch.listener.OnUpdateStats(ch, nil, true)
+		ch.listener.OnFieldTransferRefused(ch, pconst.FieldTransferUnavailable)
 		return nil
 	}
 	if targetMap.wz != nil && ch.level < targetMap.wz.LevelLimit && !ch.ActsAsGM() {
-		ch.listener.OnUnlockAction(ch)
+		ch.listener.OnFieldTransferRefused(ch, pconst.FieldTransferUnavailable)
 		return fmt.Errorf("map %d needs level %d", targetMap.wz.ID, targetMap.wz.LevelLimit)
 	}
 	targetPortal := targetMap.FindPortalByName(portal.wz.Target)

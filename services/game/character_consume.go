@@ -163,7 +163,7 @@ func (ch *Character) UseReturnScroll(ctx actor.Context, slot int16, itemID uint3
 	}
 	m := ch.GetMap()
 	if m == nil || m.wz == nil || m.GetLuaRoot() == nil || m.BlocksMove() {
-		ch.listener.OnUpdateStats(ch, nil, true)
+		ch.listener.OnFieldTransferRefused(ch, pconst.FieldTransferUnavailable)
 		return nil
 	}
 
@@ -178,7 +178,7 @@ func (ch *Character) UseReturnScroll(ctx actor.Context, slot int16, itemID uint3
 		return err
 	}
 	if allowed != lua.LTrue {
-		ch.listener.OnUpdateStats(ch, nil, true)
+		ch.listener.OnFieldTransferRefused(ch, pconst.FieldTransferUnavailable)
 		return nil
 	}
 
@@ -188,7 +188,7 @@ func (ch *Character) UseReturnScroll(ctx actor.Context, slot int16, itemID uint3
 	}
 	target := ch.gameWorld.Systems().Get[*MapSystem]().Find(m.StateMachine(), targetID)
 	if target == nil {
-		ch.listener.OnUpdateStats(ch, nil, true)
+		ch.listener.OnFieldTransferRefused(ch, pconst.FieldTransferUnavailable)
 		return nil
 	}
 

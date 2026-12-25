@@ -6,33 +6,52 @@ import (
 
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	pconst "github.com/boyism80/fm/protocol/constant"
+	"github.com/boyism80/fm/protocol/response"
 )
 
-func (inv *Inventory) Make(typ uint32, itemID uint32, catalyst bool, enhancers []uint32, slot int16) {
-	if inv.owner.GetHp() == 0 || inv.owner.gameWorld == nil {
-		return
-	}
-	switch typ {
-	case 1, 2:
-		inv.makeItem(itemID, catalyst, enhancers)
-	case 3:
-		inv.makeCrystal(itemID)
-	case 4:
-		inv.disassemble(slot, itemID)
-	}
+func (inv *Inventory) Make(typ pconst.ItemMakerType, itemID uint32, catalyst bool, enhancers []uint32, slot int16) {
+	inv.owner.listener.OnItemMakerResult(inv.owner, inv.make(typ, itemID, catalyst, enhancers, slot))
 }
 
-func (inv *Inventory) makeItem(itemID uint32, catalyst bool, enhancers []uint32) {
+func (inv *Inventory) make(typ pconst.ItemMakerType, itemID uint32, catalyst bool, enhancers []uint32, slot int16) *response.ItemMakerResult {
+	if inv.owner.GetHp() == 0 || inv.owner.gameWorld == nil {
+		return makerFailed()
+	}
+	switch typ {
+	case pconst.ItemMakerTypeMake, pconst.ItemMakerTypeMakeGem:
+		return inv.makeItem(typ, itemID, catalyst, enhancers)
+	case pconst.ItemMakerTypeCrystal:
+		return inv.makeCrystal(itemID)
+	case pconst.ItemMakerTypeDisassemble:
+		return inv.disassemble(slot, itemID)
+	}
+	return makerFailed()
+}
+
+func makerFailed() *response.ItemMakerResult {
+	return &response.ItemMakerResult{Result: pconst.ItemMakerResultFailed}
+}
+
+func (inv *Inventory) makerRefused(result ExchangeResult, rewardID uint32) *response.ItemMakerResult {
+	model := inv.owner.itemModel(rewardID)
+	if result != ExchangeLackCapacity || model == nil {
+		return makerFailed()
+	}
+	return &response.ItemMakerResult{Result: pconst.ItemMakerNoSlot(uint8(model.GetInventoryType()))}
+}
+
+func (inv *Inventory) makeItem(typ pconst.ItemMakerType, itemID uint32, catalyst bool, enhancers []uint32) *response.ItemMakerResult {
 	resources := inv.owner.gameWorld.GetResources()
 	recipe := resources.ItemMake[itemID]
 	if recipe == nil || int(inv.owner.GetLevel()) < recipe.RequiredLevel || inv.owner.skills.makerLevel() < recipe.RequiredSkillLevel {
-		return
+		return makerFailed()
 	}
 	if recipe.Classes != nil && !slices.ContainsFunc(recipe.Classes, inv.owner.class.Of) {
-		return
+		return makerFailed()
 	}
 	if recipe.RequiredItem != 0 && !inv.HasItem(recipe.RequiredItem) {
-		return
+		return makerFailed()
 	}
 	if recipe.RequiredEquip != 0 {
 		owned := inv.HasItem(recipe.RequiredEquip)
@@ -42,24 +61,24 @@ func (inv *Inventory) makeItem(itemID uint32, catalyst bool, enhancers []uint32)
 			}
 		}
 		if !owned {
-			return
+			return makerFailed()
 		}
 	}
 	if len(enhancers) > recipe.EnhancerCount {
-		return
+		return makerFailed()
 	}
 
 	cost := ExchangeSide{Items: make(map[uint32]uint16)}
 	for _, ingredient := range recipe.Ingredients {
 		if ingredient.Count > ^uint16(0)-cost.Items[ingredient.ItemID] {
-			return
+			return makerFailed()
 		}
 		cost.Items[ingredient.ItemID] += ingredient.Count
 	}
 	rate := 1
 	if catalyst {
 		if recipe.Catalyst == 0 {
-			return
+			return makerFailed()
 		}
 		cost.Items[recipe.Catalyst]++
 		rate += 5
@@ -68,7 +87,7 @@ func (inv *Inventory) makeItem(itemID uint32, catalyst bool, enhancers []uint32)
 	for _, enhancerID := range enhancers {
 		model := resources.Items[enhancerID]
 		if model == nil || model.GetTraits()&constant.ItemTraitMakerGem == 0 {
-			return
+			return makerFailed()
 		}
 		cost.Items[enhancerID]++
 		rate += 3 * (int(enhancerID%10) + 1)
@@ -102,20 +121,20 @@ func (inv *Inventory) makeItem(itemID uint32, catalyst bool, enhancers []uint32)
 	if !destroyed {
 		spec.Reward.Items = map[uint32]uint16{rewardID: rewardCount}
 	}
-	if spec.Valid(inv.owner, inv.owner.escrow) != ExchangeOK {
-		return
+	if result := spec.Valid(inv.owner, inv.owner.escrow); result != ExchangeOK {
+		return inv.makerRefused(result, rewardID)
 	}
 
 	var made Item
 	if !destroyed {
 		item, err := NewItem(rewardID, rewardCount, inv.owner.gameWorld)
 		if err != nil {
-			return
+			return makerFailed()
 		}
 		if equipment, ok := item.(Equipment); ok {
 			model, ok := equipment.GetModel().(wz.Equipment)
 			if !ok {
-				return
+				return makerFailed()
 			}
 			for _, gem := range gems {
 				bonus := gem.GetMakerBonus()
@@ -130,46 +149,62 @@ func (inv *Inventory) makeItem(itemID uint32, catalyst bool, enhancers []uint32)
 	}
 
 	inv.owner.payExchangeCost(spec.Cost)
-	if made == nil {
-		inv.owner.listener.OnItemMakerDestroyed(inv.owner)
-		return
+	result := &response.ItemMakerResult{
+		Result: pconst.ItemMakerResultDestroyed,
+		Type:   typ,
+		Gems:   enhancers,
+		Meso:   uint32(cost.Meso),
 	}
-	inv.addItemUnchecked(made, true)
-	inv.owner.listener.OnShowSelfItemMakerEffect(inv.owner)
+	for _, ingredient := range recipe.Ingredients {
+		result.Items = append(result.Items, response.ItemMakerItem{ItemID: ingredient.ItemID, Count: uint32(ingredient.Count)})
+	}
+	if catalyst {
+		result.Catalyst = recipe.Catalyst
+	}
+	if made != nil {
+		inv.addItemUnchecked(made, true)
+		result.Result = pconst.ItemMakerResultSuccess
+		result.Item = response.ItemMakerItem{ItemID: rewardID, Count: uint32(rewardCount)}
+	}
+	return result
 }
 
-func (inv *Inventory) makeCrystal(itemID uint32) {
+func (inv *Inventory) makeCrystal(itemID uint32) *response.ItemMakerResult {
 	model := inv.owner.itemModel(itemID)
 	if model == nil {
-		return
+		return makerFailed()
 	}
 	crystalID := inv.makerCrystalID(model.GetMakerLevel())
 	if crystalID == 0 {
-		return
+		return makerFailed()
 	}
 	spec := ExchangeSpec{
 		Cost:   ExchangeSide{Items: map[uint32]uint16{itemID: 100}},
 		Reward: ExchangeSide{Items: map[uint32]uint16{crystalID: 1}},
 	}
-	if inv.owner.Exchange(spec) != ExchangeOK {
-		return
+	if result := inv.owner.Exchange(spec); result != ExchangeOK {
+		return inv.makerRefused(result, crystalID)
 	}
-	inv.owner.listener.OnShowSelfItemMakerEffect(inv.owner)
+	return &response.ItemMakerResult{
+		Type:  pconst.ItemMakerTypeCrystal,
+		Item:  response.ItemMakerItem{ItemID: crystalID, Count: 1},
+		Items: []response.ItemMakerItem{{ItemID: itemID, Count: 100}},
+	}
 }
 
-func (inv *Inventory) disassemble(slot int16, itemID uint32) {
+func (inv *Inventory) disassemble(slot int16, itemID uint32) *response.ItemMakerResult {
 	item := inv.GetItem(constant.InventoryTypeEquipment, slot)
 	equipment, ok := item.(Equipment)
 	if !ok || item.GetModel().GetID() != itemID || item.GetModel().GetTraits()&(constant.ItemTraitTradeBlock|constant.ItemTraitAccountSharable) != 0 {
-		return
+		return makerFailed()
 	}
 	model, ok := item.GetModel().(wz.Equipment)
 	if !ok {
-		return
+		return makerFailed()
 	}
 	crystalID := inv.makerCrystalID(int(model.GetRequired().Level))
 	if crystalID == 0 {
-		return
+		return makerFailed()
 	}
 
 	quality := equipment.GetEquipmentCore().bonusStats.quality()
@@ -201,15 +236,20 @@ func (inv *Inventory) disassemble(slot int16, itemID uint32) {
 		Cost:   ExchangeSide{Meso: int32(meso - meso%1000)},
 		Reward: ExchangeSide{Items: map[uint32]uint16{crystalID: uint16(count)}},
 	}
-	if spec.Valid(inv.owner, inv.owner.escrow) != ExchangeOK {
-		return
+	if result := spec.Valid(inv.owner, inv.owner.escrow); result != ExchangeOK {
+		return inv.makerRefused(result, crystalID)
 	}
 	if !inv.RemoveItem(constant.InventoryTypeEquipment, slot, 1) {
-		return
+		return makerFailed()
 	}
 	inv.owner.payExchangeCost(spec.Cost)
 	inv.owner.grantExchangeReward(spec.Reward)
-	inv.owner.listener.OnShowSelfItemMakerEffect(inv.owner)
+	return &response.ItemMakerResult{
+		Type:  pconst.ItemMakerTypeDisassemble,
+		Item:  response.ItemMakerItem{ItemID: itemID, Count: 1},
+		Items: []response.ItemMakerItem{{ItemID: crystalID, Count: uint32(count)}},
+		Meso:  uint32(spec.Cost.Meso),
+	}
 }
 
 func (inv *Inventory) makerCrystalID(level int) uint32 {

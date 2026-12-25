@@ -608,16 +608,21 @@ func (l *CharacterListenerImpl) OnCarnivalDied(ch *game.Character, team constant
 	}, types.SEND_POLICY_ENCRYPT)
 }
 
-func (l *CharacterListenerImpl) OnCarnivalResult(ch *game.Character, winner bool) {
-	message := "아쉽게도 패배하였습니다. 잠시 후 자동으로 보상 맵으로 나가집니다."
+func (l *CharacterListenerImpl) OnCarnivalMemberLeft(ch *game.Character, team constant.CarnivalTeam, name string) {
+	ch.Send(&response.CarnivalMemberLeft{Team: team, Name: name}, types.SEND_POLICY_ENCRYPT)
+}
+
+func (l *CharacterListenerImpl) OnCarnivalResult(ch *game.Character, result pconst.CarnivalGameResult) {
+	ch.Send(&response.CarnivalResult{Result: result}, types.SEND_POLICY_ENCRYPT)
+	if result == pconst.CarnivalGameResultOpponentLeft {
+		return
+	}
 	effect := "quest/carnival/lose"
 	sound := "MobCarnival/Lose"
-	if winner {
-		message = "승리하였습니다! 잠시 후 자동으로 보상 맵으로 나가집니다."
+	if result == pconst.CarnivalGameResultWin {
 		effect = "quest/carnival/win"
 		sound = "MobCarnival/Win"
 	}
-	l.OnMessage(ch, constant.MsgLightBlueText, message)
 	ch.Send(&response.EnvironmentChange{
 		Mode: response.EnvironmentChangeModeMapEffect,
 		Env:  effect,

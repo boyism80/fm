@@ -101,6 +101,22 @@ func (l *MobListenerImpl) OnMobAllyDamaged(mob *game.Mob, amount int32) {
 	mob.Broadcast(pkt, nil)
 }
 
+// The client of the controller showed the damage before it sent the attack. Without a controller nobody has seen it.
+func (l *MobListenerImpl) OnMobAttackedByMob(mob *game.Mob, attacker *game.Mob, controller *game.Character, attack int8, damage uint32, left bool) {
+	pkt := &response.MobAttackedByMob{
+		OID:           mob.GetOID(),
+		Attack:        attack,
+		Damage:        damage,
+		AttackerMobID: attacker.Wz().ID,
+		Left:          left,
+	}
+	if controller == nil {
+		mob.Broadcast(pkt, nil)
+		return
+	}
+	controller.Broadcast(pkt, nil)
+}
+
 func (l *MobListenerImpl) OnShowBossHp(mob *game.Mob, clear bool) {
 	if mob == nil {
 		return

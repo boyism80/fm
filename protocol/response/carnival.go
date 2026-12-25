@@ -2,6 +2,7 @@ package response
 
 import (
 	"github.com/boyism80/fm/maple/constant"
+	pconst "github.com/boyism80/fm/protocol/constant"
 	"github.com/boyism80/fm/stream"
 )
 
@@ -136,4 +137,39 @@ func (p *CarnivalDied) Deserialize(reader *stream.StreamReader) {
 	p.Team = constant.CarnivalTeam(reader.ReadU8())
 	p.Name = reader.ReadStr16()
 	p.LostCP = reader.ReadU8()
+}
+
+type CarnivalMemberLeft struct {
+	Team constant.CarnivalTeam
+	Name string
+}
+
+func (p *CarnivalMemberLeft) Opcode() uint16 { return 0xE1 }
+
+func (p *CarnivalMemberLeft) Serialize(writer *stream.StreamWriter) error {
+	writer.WriteU8(0)
+	writer.WriteU8(uint8(p.Team))
+	writer.WriteStr16(p.Name)
+	return nil
+}
+
+func (p *CarnivalMemberLeft) Deserialize(reader *stream.StreamReader) {
+	reader.Skip(1)
+	p.Team = constant.CarnivalTeam(reader.ReadU8())
+	p.Name = reader.ReadStr16()
+}
+
+type CarnivalResult struct {
+	Result pconst.CarnivalGameResult
+}
+
+func (p *CarnivalResult) Opcode() uint16 { return 0xE2 }
+
+func (p *CarnivalResult) Serialize(writer *stream.StreamWriter) error {
+	writer.WriteU8(uint8(p.Result))
+	return nil
+}
+
+func (p *CarnivalResult) Deserialize(reader *stream.StreamReader) {
+	p.Result = pconst.CarnivalGameResult(reader.ReadU8())
 }

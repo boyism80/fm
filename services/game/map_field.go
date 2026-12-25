@@ -7,6 +7,7 @@ import (
 	"github.com/boyism80/fm/core/clock"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
+	"github.com/boyism80/fm/types"
 )
 
 const songDuration = 5 * time.Minute
@@ -229,6 +230,14 @@ func (m *Map) PlaySound(path string) {
 
 func (m *Map) Tremble(typ uint8, delay int32) {
 	m.listener.OnTremble(m, typ, delay)
+}
+
+func (m *Map) ShowSummonEffect(effect uint8, at types.Point[int32]) {
+	m.listener.OnShowSummonEffect(m, effect, at)
+}
+
+func (m *Map) ShowRewardRoulette(rings [3]uint32) {
+	m.listener.OnShowRewardRoulette(m, rings)
 }
 
 func (m *Map) PlayersInArea(index int) int {

@@ -6,6 +6,7 @@ local RANKING_QUEST = 1301
 local WAITING_MS = 180000
 local READY_MS = 10000
 local BATTLE_MS = 600000
+local OVERTIME_MS = 120000
 local REWARD_MS = 10000
 
 local function register_slot(slot, waiting, max_members)
@@ -49,27 +50,20 @@ local function warp_out(sm, match)
         sm:finish(HUB_MAP)
         return
     end
-    local blue = match:blue_team()
-    local red = match:red_team()
-    if blue ~= nil and blue:is_winner() then
-        blue:warp(match:win_map_id(), "sp")
-        if red ~= nil then
-            red:warp(match:lose_map_id(), "sp")
-        end
-    elseif red ~= nil and red:is_winner() then
-        red:warp(match:win_map_id(), "sp")
-        if blue ~= nil then
-            blue:warp(match:lose_map_id(), "sp")
-        end
-    else
-        if red ~= nil then
-            red:warp(match:win_map_id(), "sp")
-        end
-        if blue ~= nil then
-            blue:warp(match:lose_map_id(), "sp")
-        end
+    for _, team in pairs({ match:red_team(), match:blue_team() }) do
+        team:warp(team:is_winner() and match:win_map_id() or match:lose_map_id(), "sp")
     end
     sm:finish(0)
+end
+
+local function abandon(sm, player)
+    local match = match_for_sm(sm)
+    if match ~= nil and match:state() == CARNIVAL_STATE.BATTLE then
+        match:on_member_left(player)
+    else
+        sm:message(player:name() .. "님이 몬스터 카니발에서 나가셨습니다.", Msg.PinkText)
+    end
+    sm:finish(HUB_MAP)
 end
 
 return {
@@ -166,6 +160,12 @@ return {
             sm:restart_timer(BATTLE_MS)
         elseif state == CARNIVAL_STATE.BATTLE then
             local result = match:result()
+            if result == CARNIVAL_RESULT.DRAW and sm:get_property("overtime") == "" then
+                sm:set_property("overtime", "true")
+                sm:message("승패가 결정되지 않아 앞으로 2분간 연장전을 진행합니다.")
+                sm:restart_timer(OVERTIME_MS)
+                return
+            end
             if result == CARNIVAL_RESULT.RED_WIN then
                 match:red_team():set_winner(true)
             elseif result == CARNIVAL_RESULT.BLUE_WIN then
@@ -182,14 +182,16 @@ return {
         end
     end,
 
-    on_player_revive = function(sm, player)
+    on_player_dead = function(sm, player)
         local match = match_for_sm(sm)
-        if match == nil then
-            return
+        if match ~= nil and match:state() == CARNIVAL_STATE.BATTLE then
+            match:on_player_died(player)
         end
+    end,
+
+    on_player_revive = function(sm, player)
         player:hp(math.floor(player:max_hp() / 2))
         player:mp(math.floor(player:max_mp() / 2))
-        match:on_player_died(player)
     end,
 
     on_carnival_summon = function(sm, player, tab, num)
@@ -231,17 +233,18 @@ return {
 
     on_player_leave = function(sm, player, reason)
         if reason == "disconnect" then
-            sm:message(player:name() .. "님이 몬스터 카니발에서 나가셨습니다.", Msg.PinkText)
-            sm:finish(HUB_MAP)
+            abandon(sm, player)
         end
     end,
 
     on_left_party = function(sm, player)
-        sm:finish(HUB_MAP)
+        abandon(sm, player)
     end,
 
-    on_disband_party = function(sm)
-        sm:finish(HUB_MAP)
+    on_disband_party = function(sm, player)
+        local match = match_for_sm(sm)
+        local team = match ~= nil and match:find_team(player) or nil
+        abandon(sm, team ~= nil and team:leader() or player)
     end,
 
     on_finish = function(sm)

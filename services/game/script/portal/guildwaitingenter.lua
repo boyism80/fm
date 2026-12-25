@@ -10,7 +10,7 @@ return {
             return
         end
         if sm:get_property("state") == "waiting" then
-            me:message("지금은 포탈이 닫혀있습니다.", Msg.PinkText)
+            me:portal_closed()
             return
         end
         pq.warp(me, 990000100)

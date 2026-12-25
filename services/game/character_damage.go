@@ -390,7 +390,7 @@ func (ch *Character) ammo(info dto.AttackInfo) (uint16, uint32, bool) {
 	return uint16(count), bullet, true
 }
 
-func (ch *Character) HypnotizeDamage(sourceOID, targetOID, damage uint32) bool {
+func (ch *Character) HypnotizeDamage(sourceOID, targetOID uint32, attack int8, damage uint32, left bool) bool {
 	if ch.Spectating() || !ch.IsAlive() || damage == 0 {
 		return false
 	}
@@ -410,9 +410,8 @@ func (ch *Character) HypnotizeDamage(sourceOID, targetOID, damage uint32) bool {
 	if !source.canAttack(target, damage) {
 		return false
 	}
-	if !target.TakeDamage(ch, damage) {
-		target.listener.OnMobDamaged(target, int32(damage))
-	}
+	target.listener.OnMobAttackedByMob(target, source, ch, attack, damage, left)
+	target.TakeDamage(ch, damage)
 	return true
 }
 
