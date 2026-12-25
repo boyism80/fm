@@ -126,6 +126,9 @@ end
 
 function skills.keep_up(list, why)
     return function(s)
+        if list == skills.SUMMONS and s.on_rope then
+            return
+        end
         local next_id, least = nil, nil
         for id in pairs(s.skills) do
             local sk = list[id] and skills.keeps(s, id) and skill(id) or nil

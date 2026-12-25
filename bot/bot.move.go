@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 
@@ -65,37 +66,20 @@ const (
 	attrTeleport  = 4
 	attrFlashJump = 6
 	attrJumpDown  = 15
+	teleportDrop  = 80.0
+	teleportGap   = 300
 
-	// teleportDrop is how far above or below its point a teleport across finds a floor (UserLocal_TeleportInField
-	// 0x7AD9DD).
-	teleportDrop = 80.0
-	// teleportGap is how long after a teleport the next goes at the earliest: the skill is a request the client sends
-	// one at a time, 300 ms apart (Skill_SendGenericPacket 0x7BFD9D).
-	teleportGap = 300
-
-	// The up key takes a portal whose box holds the character: 20 px to either side and 50 px above and below it
-	// (PortalList_FindAt 0x602909, UserLocal_TryPortal 0x7A54B1). A touched portal's box is 50 px every way
-	// (PortalList_FindTouched 0x6029B9).
 	portalReachX = 20.0
 	portalReachY = 50.0
 	touchReach   = 50.0
+	portalLift   = 10.0
 
-	// The client puts a character that comes through a portal 10 px above the portal it comes out of, and lets it
-	// land (UserLocal_TeleportInField 0x7AD9DD).
-	portalLift = 10.0
-
-	// runUp is how far the bot runs before a run jump. A jump is aimed at a floor up to leapDrop below its takeoff
-	// and at a rope up to ropeDrop below it, from takeoffs takeoffStep apart.
 	runUp       = 40.0
 	leapDrop    = 200.0
 	ropeDrop    = 600.0
 	takeoffStep = 4.0
+	plainLeaps  = 3
 
-	// plainLeaps is how many leaps of a graph fly without a turn: standing, running, and straight up.
-	plainLeaps = 3
-
-	// ropeReach is how far to either side of the character a rope is caught, and edgeInset how far inside the end of
-	// a floor the bot walks to, a little more than it stops off its mark.
 	ropeReach = 10.0
 	edgeInset = stopSlack + 1
 	stopSlack = 2.0
@@ -115,6 +99,8 @@ const (
 	movePortal
 	moveFlashJump
 	moveTeleport
+	moveBoard
+	moveAlight
 )
 
 type moveAction struct {
@@ -256,14 +242,14 @@ type routeCache struct {
 }
 
 type routeKey struct {
-	mapID       uint32
-	speed, jump int
-	flash       uint32
-	flashLevel  int
-	// teleport is the Teleport the character takes, 0 without one, at its level and how far it goes.
-	teleport      uint32
-	teleportLevel int
-	teleportRange int
+	mapID               uint32
+	speed, jump         int
+	flash               uint32
+	flashLevel          int
+	teleport            uint32
+	teleportLevel       int
+	teleportRange       int
+	rideSpeed, rideJump int
 }
 
 func (c *routeCache) find(key routeKey, m *wz.Map) *routeMap {
@@ -316,61 +302,94 @@ type fallKey struct {
 }
 
 type routeMap struct {
-	mu        sync.Mutex
-	built     sync.Once
-	key       routeKey
-	tree      *types.QuadTreeNode[int16, wz.Foothold]
-	footholds map[int16]wz.Foothold
-	ropes     []wz.LadderRope
-	portals   []innerPortal
-	// exits are the touched portals the client takes a character out of the map through, in the order it looks.
-	exits []wz.Portal
-	// exitNodes are the nodes of the exits, by portal id.
-	exitNodes map[uint8]int
-	fs        float64
-	speed     float64
-	jump      float64
-	swim      bool
-	// flash is the Flash Jump the character takes in the air, 0 without one, and the speed it flies on at.
-	flash          uint32
-	flashLevel     int
-	flashX, flashY float64
-	// flashReach and flashTime are how far a Flash Jump taken running carries the character over level ground and
-	// how long it is in the air, 0 without the skill (flashHop).
+	built                 sync.Once
+	key                   routeKey
+	foot                  *routeMap
+	tree                  *types.QuadTreeNode[int16, wz.Foothold]
+	footholds             map[int16]wz.Foothold
+	ropes                 []wz.LadderRope
+	portals               []innerPortal
+	exits                 []wz.Portal
+	exitNodes             map[uint8]int
+	fs                    float64
+	speed                 float64
+	jump                  float64
+	swim                  bool
+	flash                 uint32
+	flashLevel            int
+	flashX, flashY        float64
 	flashReach, flashTime float64
-	// teleport is the Teleport the character takes from a floor, 0 without one, its level, and how far it goes.
-	teleport      uint32
-	teleportLevel int
-	teleportRange float64
-	// zmass is the map's own group, the lowest that holds footholds: its walls and ceilings stop everyone
-	// (VecCtrl_CollideFootholds 0x7F8093, set at 0x86C500).
-	zmass int16
-	// mbr is where the client holds a character in the air (VecCtrl_ClampToMBR 0x7F9011).
-	mbr        types.Rect[int]
-	waterCuts  map[int]bool
-	chains     []footholdChain
-	chainOf    map[int16]int
-	nodes      []routeNode
-	chainNodes [][]int
-	ropeNodes  map[int16][]int
-	links      map[int][]moveEdge
-	// leaps are the jumps the character has at its speed and jump (flights), and catches the same with the up key held,
-	// which in water slows the sinking and so carries farther.
-	leaps, catches []leap
-	// falls caches fall by point, as the graph's edges are.
-	falls map[types.Point[int16]]knockSides
+	teleport              uint32
+	teleportLevel         int
+	teleportRange         float64
+	zmass                 int16
+	mbr                   types.Rect[int]
+	chains                []footholdChain
+	chainOf               map[int16]int
+	nodes                 []routeNode
+	chainNodes            [][]int
+	ropeNodes             map[int16][]int
+	links                 []moveEdges
+	leaps, catches        []leap
+	falls                 memo[types.Point[int16], knockSides]
+	waterCuts             memo[int, bool]
 }
 
-// build makes the graph of m for a character of the speed and jump of its key, which the client turns into factors of
-// its walk, swim, and jump by a hundredth.
+type memo[K comparable, V any] struct {
+	slots []atomic.Pointer[memoEntry[K, V]]
+}
+
+type memoEntry[K comparable, V any] struct {
+	key   K
+	value V
+	next  *memoEntry[K, V]
+}
+
+func (m *memo[K, V]) find(slot int, key K) (V, bool) {
+	for e := m.slots[slot%len(m.slots)].Load(); e != nil; e = e.next {
+		if e.key == key {
+			return e.value, true
+		}
+	}
+	var none V
+	return none, false
+}
+
+func (m *memo[K, V]) keep(slot int, key K, value V) {
+	at := &m.slots[slot%len(m.slots)]
+	e := &memoEntry[K, V]{key: key, value: value}
+	for {
+		e.next = at.Load()
+		if at.CompareAndSwap(e.next, e) {
+			return
+		}
+	}
+}
+
+const (
+	fallSlots  = 1 << 12
+	waterSlots = 1 << 16
+)
+
+type moveEdges struct {
+	found sync.Once
+	edges []moveEdge
+}
+
 func (g *routeMap) build(m *wz.Map) {
 	key := g.key
 	g.fs, g.speed, g.jump = 1, float64(key.speed)/100, float64(key.jump)/100
-	g.waterCuts, g.footholds, g.chainOf = make(map[int]bool), make(map[int16]wz.Foothold), make(map[int16]int)
+	if key.rideSpeed != 0 {
+		g.speed, g.jump = float64(key.rideSpeed)/100, float64(key.rideJump)/100
+		foot := key
+		foot.rideSpeed, foot.rideJump = 0, 0
+		g.foot = routeMaps.find(foot, m)
+		key.flash, key.teleport = 0, 0
+	}
+	g.footholds, g.chainOf = make(map[int16]wz.Foothold), make(map[int16]int)
 	g.exitNodes = make(map[uint8]int)
-	g.ropeNodes, g.links, g.falls = make(map[int16][]int), make(map[int][]moveEdge), make(map[types.Point[int16]]knockSides)
-	// Flash Jump flies 350 px/s across and 250 px/s up, 40 and 20 more for every 4 levels of it
-	// (UserLocal_TryFlashJump 0x7BEBC4).
+	g.ropeNodes = make(map[int16][]int)
+	g.falls.slots = make([]atomic.Pointer[memoEntry[types.Point[int16], knockSides]], fallSlots)
 	if key.flash != 0 {
 		g.flash, g.flashLevel = key.flash, key.flashLevel
 		g.flashX, g.flashY = float64(350+40*(key.flashLevel/4)), float64(-250-20*(key.flashLevel/4))
@@ -388,6 +407,7 @@ func (g *routeMap) build(m *wz.Map) {
 	g.catches = g.leaps
 	g.flashReach, g.flashTime = g.flashHop()
 	if g.swim {
+		g.waterCuts.slots = make([]atomic.Pointer[memoEntry[int, bool]], waterSlots)
 		g.catches = g.flights(-1)
 	}
 	g.tree, g.ropes = m.Footholds, m.LadderRopes
@@ -474,6 +494,7 @@ func (g *routeMap) build(m *wz.Map) {
 		g.exitNodes[p.ID] = len(g.nodes)
 		g.nodes = append(g.nodes, routeNode{chain: -1, rope: wz.LadderRope{X: p.Position.X, Y1: p.Position.Y, Y2: p.Position.Y}, exit: &g.exits[i]})
 	}
+	g.links = make([]moveEdges, len(g.nodes))
 }
 
 func (g *routeMap) flashHop() (float64, float64) {
@@ -730,29 +751,30 @@ func (g *routeMap) about(n int) ([]ground, []wz.LadderRope) {
 }
 
 func (g *routeMap) edges(n int) []moveEdge {
-	if links, ok := g.links[n]; ok {
-		return links
+	node := &g.nodes[n]
+	links := &g.links[n]
+	switch {
+	case node.exit != nil:
+		return nil
+	case node.chain < 0 && g.foot != nil:
+		return g.foot.edges(n)
+	case node.chain < 0:
+		nodes := g.ropeNodes[node.rope.ID]
+		g.links[nodes[0]].found.Do(func() { g.ropeEdges(nodes) })
+	default:
+		links.found.Do(func() {
+			for _, act := range g.actions(n) {
+				if e, ok := g.try(n, act); ok {
+					links.edges = append(links.edges, e)
+				}
+			}
+			links.edges = append(links.edges, g.leapEdges(n)...)
+		})
 	}
-	if g.nodes[n].chain < 0 {
-		g.ropeEdges(g.nodes[n].rope.ID)
-		return g.links[n]
-	}
-	var links []moveEdge
-	for _, act := range g.actions(n) {
-		if e, ok := g.try(n, act); ok {
-			links = append(links, e)
-		}
-	}
-	links = append(links, g.leapEdges(n)...)
-	g.links[n] = links
-	return links
+	return links.edges
 }
 
-// ropeEdges finds the edges of every node of the rope at once. A player jumps off a rope from high enough to land
-// well onto the floor beside it, where a mob before it pushes it back without throwing it off; a jump that lands at
-// the floor's end goes only where no jump from higher up lands better on that floor.
-func (g *routeMap) ropeEdges(rope int16) {
-	nodes := g.ropeNodes[rope]
+func (g *routeMap) ropeEdges(nodes []int) {
 	found := make([][]moveEdge, len(nodes))
 	sturdy := make(map[int]bool)
 	for i, n := range nodes {
@@ -768,13 +790,11 @@ func (g *routeMap) ropeEdges(rope int16) {
 		}
 	}
 	for i, n := range nodes {
-		var links []moveEdge
 		for _, e := range found[i] {
 			if !e.fragile || !sturdy[g.nodes[e.to].chain] {
-				links = append(links, e)
+				g.links[n].edges = append(g.links[n].edges, e)
 			}
 		}
-		g.links[n] = links
 	}
 }
 
@@ -941,6 +961,9 @@ func (g *routeMap) try(n int, act moveAction) (moveEdge, bool) {
 			return moveEdge{}, false
 		}
 		dest := g.nodes[to]
+		if g.foot != nil && act.grabs() && dest.chain >= 0 {
+			return moveEdge{}, false
+		}
 		if dest.chain == node.chain && (dest.chain >= 0 || dest.rope.ID == node.rope.ID) {
 			return moveEdge{}, false
 		}
@@ -972,7 +995,8 @@ func (g *routeMap) flight(w *walker, dest routeNode) func() []flightPoint {
 			continue
 		}
 		for _, frag := range move.Fragments {
-			if f, ok := frag.(*dto.AbsoluteLifeMovement); ok && f.Foothold == 0 {
+			if path, ok := frag.(dto.PathMovement); ok && path.Path().Foothold == 0 {
+				f := path.Path()
 				points = append(points, flightPoint{at: types.Point[int16]{X: f.Position.X, Y: f.Position.Y}, time: float64(f.Duration)})
 			}
 		}
@@ -1055,7 +1079,7 @@ func (g *routeMap) estimate(n int, at, tx, ty float64) float64 {
 }
 
 func (g *routeMap) floorTime(d float64) float64 {
-	rate := WalkSpeed * g.speed
+	_, rate := g.walkPower()
 	reach, took := g.teleportRange, float64(teleportGap)
 	if g.teleport == 0 {
 		reach, took = g.flashReach, g.flashTime
@@ -1167,17 +1191,22 @@ func (g *routeMap) footholdAt(c int, x float64) (wz.Foothold, bool) {
 }
 
 func (g *routeMap) fall(p types.Point[int16]) knockSides {
-	if c, ok := g.falls[p]; ok {
-		return c
+	slot := int(uint16(p.X)) + int(uint16(p.Y))*67
+	sides, ok := g.falls.find(slot, p)
+	if !ok {
+		sides = g.throws(p)
+		g.falls.keep(slot, p, sides)
 	}
+	return sides
+}
+
+func (g *routeMap) throws(p types.Point[int16]) knockSides {
 	var sides knockSides
 	home, on := walkerAt(g, p).ground()
 	if !on {
 		fh, _, ok := g.below(float64(p.X), float64(p.Y), 0)
 		if !ok {
-			sides = knockSides{{lost: true}, {lost: true}}
-			g.falls[p] = sides
-			return sides
+			return knockSides{{lost: true}, {lost: true}}
 		}
 		home = ground{chain: g.chainOf[fh.ID]}
 	}
@@ -1198,7 +1227,6 @@ func (g *routeMap) fall(p types.Point[int16]) knockSides {
 		}
 		sides[i].loss = float64(back) / float64(time.Millisecond)
 	}
-	g.falls[p] = sides
 	return sides
 }
 
@@ -1287,64 +1315,75 @@ type pathFragment struct {
 }
 
 type walker struct {
-	g *routeMap
-	// flashed marks the tick the character took its Flash Jump in, which the path records as a move of its own.
-	flashed  bool
-	x, y     float64
-	vx, vy   float64
-	speed    float64
-	fh       int16
-	fallFrom int16
-	zmass    int16
-	rope     int16
-	left     bool
-	spent    int
-	limit    int
-	start    types.Point[int16]
-	path     []pathFragment
-	elapsed  int
-	keys     []uint8
-	packets  []Outbound
-	// touch is the touched portal the walk goes to, and touched whether the character came into its box.
-	touch   *wz.Portal
-	touched bool
-	// exited is the touched portal the client took the character out of the map through, where the walk ended.
-	exited *wz.Portal
-	strike Striker
-	fire   Fire
-	busy   int
-	// slide is what is left of the slide of the last attack, a tick at a time.
-	slide []Slip
-	// final makes the Final Attack of the last attack, finalIn ms from now; nil where none follows it.
-	final   Striker
-	finalIn int
-	// held is the foothold, or the rope's id negated, the last recorded fragment has the character on.
-	held int16
-	// ready is the time spent when the next teleport may go.
-	ready int
-	// misled are the actions of the move under way that did not take the bot where their trials did, from the node
-	// it took them on; the route search leaves them out.
-	misled map[routeAttempt]bool
+	g             *routeMap
+	flashed       bool
+	x, y          float64
+	vx, vy        float64
+	speed         float64
+	fh            int16
+	fallFrom      int16
+	zmass         int16
+	rope          int16
+	left          bool
+	spent         int
+	limit         int
+	start         types.Point[int16]
+	path          []pathFragment
+	elapsed       int
+	keys          []uint8
+	packets       []Outbound
+	touch         *wz.Portal
+	touched       bool
+	exited        *wz.Portal
+	strike        Striker
+	fire          Fire
+	busy          int
+	slide         []Slip
+	final         Striker
+	finalIn       int
+	held          int16
+	ready         int
+	mount         *routeMap
+	saddle        Saddle
+	boards        bool
+	turning, rest int
+	misled        map[routeAttempt]bool
 }
 
 type routeAttempt struct {
-	node int
-	act  moveAction
+	node   int
+	riding bool
+	act    moveAction
 }
 
-// Fire is the fire of the mobs at a point the character gets to after ms from now (Shots): a mob walks on meanwhile. A
-// strike throws the character off a rope, and off a floor where the push carries it past its end, and the route search
-// prices the way back (gauntlet). No mob starts an attack on a character that holds a rope, so a climb meets only the
-// strikes on their way where it takes hold.
+type Saddle struct {
+	Skill          uint32
+	Level          uint8
+	Vehicle        uint32
+	Answered, Free time.Duration
+}
+
 type Fire func(at types.Point[int16], after float64) Shots
 
 type Shots struct {
 	Rate, Aloft, HP, MP float64
 }
 
-// Striker decides at a tick of a planned walk whether the character attacks from where it stands then, facing the
-// way it faces, on a floor or in the air: flight is how long it flies on before it lands, 0 on a floor. fall is what a
-// hit there costs it, as Bot.Fall tells.
+type Bodies struct {
+	Touch       func(at types.Point[int16], after float64) (Touch, bool)
+	Safe, Every float64
+}
+
+type Touch struct {
+	HP, MP, Throws float64
+	Left           bool
+}
+
+type Toll struct {
+	HP, MP float64
+	Thrown time.Duration
+}
+
 type Striker func(at types.Point[int16], left bool, flight time.Duration, fall Fall) (Strike, bool)
 
 type Fall func(left bool) (back, flight time.Duration, ok bool)
@@ -1363,6 +1402,9 @@ type Slip struct {
 
 func newWalker(g *routeMap, from types.Point[int16], on, stood int16) *walker {
 	w := &walker{g: g, x: float64(from.X), y: float64(from.Y), limit: moveLimit, start: from}
+	if g.foot != nil {
+		w.mount = g
+	}
 	if fh, ok := g.footholds[on]; ok && on > 0 {
 		w.stand(fh)
 	}
@@ -1399,7 +1441,7 @@ func (w *walker) enter(p wz.Portal) bool {
 	if !w.moveTo(p.Position) {
 		return w.exited != nil && w.exited.ID == p.ID
 	}
-	w.packets = append(w.packets, &request.Warp{Target: 0xFFFFFFFF, PortalName: p.Name})
+	w.packets = append(w.packets, &request.Warp{Target: 0xFFFFFFFF, PortalName: p.Name, Position: p.Position})
 	return true
 }
 
@@ -1436,6 +1478,7 @@ func (w *walker) follow(goal int, tx, ty float64) bool {
 		}
 		switch here := w.g.nodes[w.node()]; {
 		case end.chain >= 0 && here.chain == end.chain && !w.leaves(end.chain, w.x, w.g.inside(end.chain, tx), nil):
+			w.boards = w.mount != nil && !w.riding()
 			if !w.walkTo(w.g.inside(end.chain, tx)) {
 				return false
 			}
@@ -1456,6 +1499,12 @@ func (w *walker) follow(goal int, tx, ty float64) bool {
 		}
 		next := route[0]
 		route = route[1:]
+		if next.act.leavesRope() {
+			w.boards = w.mount != nil && (len(route) == 0 || route[0].act.kind == moveBoard)
+			if w.boards && len(route) > 0 {
+				route = route[1:]
+			}
+		}
 		if !w.do(next.act) || !w.land() {
 			return false
 		}
@@ -1495,7 +1544,7 @@ func (w *walker) timeTo(pos types.Point[int16]) (time.Duration, bool) {
 	if !ok {
 		return 0, false
 	}
-	labels, ok := w.search(func(n int, at float64) float64 { return w.g.estimate(n, at, tx, ty) }, func(n int) bool { return n == goal })
+	labels, ok := w.search(func(n int, at float64) float64 { return w.fastest().estimate(n, at, tx, ty) }, func(n int) bool { return n == goal })
 	if !ok {
 		return 0, false
 	}
@@ -1503,12 +1552,12 @@ func (w *walker) timeTo(pos types.Point[int16]) (time.Duration, bool) {
 }
 
 func (w *walker) plan(goal int, tx, ty float64) []routeStep {
-	labels, ok := w.search(func(n int, at float64) float64 { return w.g.estimate(n, at, tx, ty) }, func(n int) bool { return n == goal })
+	labels, ok := w.search(func(n int, at float64) float64 { return w.fastest().estimate(n, at, tx, ty) }, func(n int) bool { return n == goal })
 	if !ok {
 		return nil
 	}
 	var route []routeStep
-	for l := labels[goal]; l != nil; l = l.prev {
+	for l := labels.at(goal); l != nil; l = l.prev {
 		if l.act != nil {
 			route = append(route, *l.act)
 		}
@@ -1524,6 +1573,7 @@ type routeStep struct {
 
 type routeLabel struct {
 	node     int
+	riding   bool
 	cost, at float64
 	hits     float64
 	exposed  bool
@@ -1538,17 +1588,43 @@ func (l *routeLabel) beats(o *routeLabel, lf, of float64) bool {
 	return lf < of
 }
 
-// search walks the route graph from where the bot is, cheapest first as estimate guides it, until stop takes a node
-// it reaches; false where it reaches none such. With no estimate and no stop it costs every node it can reach.
-func (w *walker) search(estimate func(n int, at float64) float64, stop func(n int) bool) (map[int]*routeLabel, bool) {
-	start := w.node()
-	labels := map[int]*routeLabel{start: {node: start, at: w.x}}
+type routeState struct {
+	node   int
+	riding bool
+}
+
+type routeLabels map[routeState]*routeLabel
+
+func (ls routeLabels) at(node int) *routeLabel {
+	foot, ride := ls[routeState{node: node}], ls[routeState{node: node, riding: true}]
+	if foot == nil || ride != nil && ride.beats(foot, ride.cost, foot.cost) {
+		return ride
+	}
+	return foot
+}
+
+func (w *walker) fastest() *routeMap {
+	if w.mount != nil {
+		return w.mount
+	}
+	return w.g
+}
+
+func (w *walker) search(estimate func(n int, at float64) float64, stop func(n int) bool) (routeLabels, bool) {
+	start := routeState{node: w.node(), riding: w.riding() != (w.turning > 0)}
+	labels := routeLabels{start: {node: start.node, riding: start.riding, at: w.x}}
+	afoot, aboard := *w, *w
+	if w.riding() {
+		afoot.g = w.g.foot
+	}
+	if w.mount != nil {
+		aboard.g = w.mount
+	}
 	if w.rope != 0 {
 		labels[start].at = w.y
 	}
-	open := []int{start}
-	done := make(map[int]bool)
-	// Where the walk has come to when it searches, a mob has walked on for the time spent so far as well.
+	open := []routeState{start}
+	done := make(map[routeState]bool)
 	spent := float64(w.spent)
 	for {
 		if len(open) == 0 {
@@ -1557,26 +1633,31 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 		at, best, bestF := 0, (*routeLabel)(nil), math.Inf(1)
 		for i, n := range open {
 			l := labels[n]
-			if f := l.cost + estimate(n, l.at); best == nil || l.beats(best, f, bestF) {
+			if f := l.cost + estimate(n.node, l.at); best == nil || l.beats(best, f, bestF) {
 				at, best, bestF = i, l, f
 			}
 		}
 		cur, l := open[at], best
-		if stop(cur) {
+		if stop(cur.node) {
 			return labels, true
 		}
 		open = slices.Delete(open, at, at+1)
 		done[cur] = true
 
-		rate := WalkSpeed * w.g.speed
-		if w.g.nodes[cur].chain < 0 {
+		on := &afoot
+		if cur.riding {
+			on = &aboard
+		}
+		g, here := on.g, on.g.nodes[cur.node]
+		rate := WalkSpeed * g.speed
+		if here.chain < 0 {
 			rate = climbRate
 		}
-		relax := func(to int, at, cost float64, act *moveAction, hit knockCost) {
-			if node := w.g.nodes[to]; node.chain < 0 && node.exit == nil && (w.g.nodes[cur].chain >= 0 || w.g.nodes[cur].rope.ID != node.rope.ID) {
-				hit = hit.and(w.grabExposure(node.rope.X, at, spent+l.cost+cost))
+		relax := func(to routeState, at, cost float64, act *moveAction, hit knockCost) {
+			if node := g.nodes[to.node]; node.chain < 0 && node.exit == nil && (here.chain >= 0 || here.rope.ID != node.rope.ID) {
+				hit = hit.and(on.grabExposure(node.rope.X, at, spent+l.cost+cost))
 			}
-			next := &routeLabel{node: to, cost: l.cost + cost + hit.loss, hits: l.hits + hit.loss, at: at, exposed: l.exposed || hit.lost, prev: l}
+			next := &routeLabel{node: to.node, riding: to.riding, cost: l.cost + cost + hit.loss, hits: l.hits + hit.loss, at: at, exposed: l.exposed || hit.lost, prev: l}
 			old, seen := labels[to]
 			if done[to] || seen && !next.beats(old, next.cost, old.cost) {
 				return
@@ -1585,48 +1666,55 @@ func (w *walker) search(estimate func(n int, at float64) float64, stop func(n in
 				open = append(open, to)
 			}
 			if act != nil {
-				next.act = &routeStep{routeAttempt: routeAttempt{node: cur, act: *act}, to: w.g.nodes[to].ground()}
+				next.act = &routeStep{routeAttempt: routeAttempt{node: cur.node, riding: cur.riding, act: *act}, to: g.nodes[to.node].ground()}
 			}
 			labels[to] = next
 		}
-		// A walk on a floor past a point where a mob would strike the character off it costs the time the hit loses,
-		// but the bot gets away from where it stands, however it stands there, at no cost: where the walk begins, not
-		// where an action of it got to.
-		chain := w.g.nodes[cur].chain
+		chain := here.chain
 		exposure := func(x float64) knockCost {
 			if chain < 0 || cur == start && spent == 0 {
 				return knockCost{}
 			}
-			return w.exposure(chain, l.at, x, spent+l.cost)
+			return on.exposure(chain, l.at, x, spent+l.cost)
 		}
-		for _, n := range w.g.siblings(cur) {
-			at := min(max(l.at, w.g.nodes[n].lo), w.g.nodes[n].hi)
+		if chain >= 0 && cur.riding {
+			relax(routeState{node: cur.node}, l.at, RideRest, &moveAction{kind: moveAlight, x: l.at}, knockCost{})
+		}
+		if chain >= 0 && !cur.riding && w.mount != nil {
+			relax(routeState{node: cur.node, riding: true}, l.at, 0, &moveAction{kind: moveBoard, x: l.at}, knockCost{})
+		}
+		for _, n := range g.siblings(cur.node) {
+			at := min(max(l.at, g.nodes[n].lo), g.nodes[n].hi)
 			if chain >= 0 && w.leaves(chain, l.at, at, nil) {
 				continue
 			}
 			walk := math.Abs(at-l.at) / rate * 1000
 			if chain >= 0 {
-				walk = w.g.floorTime(math.Abs(at - l.at))
+				walk = g.floorTime(math.Abs(at - l.at))
 			}
-			relax(n, at, walk, nil, exposure(at))
+			relax(routeState{node: n, riding: cur.riding}, at, walk, nil, exposure(at))
 		}
-		for _, e := range w.g.edges(cur) {
-			if w.misled[routeAttempt{node: cur, act: e.act}] {
+		for _, e := range g.edges(cur.node) {
+			if w.misled[routeAttempt{node: cur.node, riding: cur.riding, act: e.act}] {
 				continue
 			}
 			from := e.act.x
 			if chain < 0 {
 				from = e.act.y
 			}
-			if chain >= 0 && w.leaves(chain, l.at, from, w.g.nodes[e.to].exit) {
+			if chain >= 0 && w.leaves(chain, l.at, from, g.nodes[e.to].exit) {
 				continue
 			}
 			walk := math.Abs(from-l.at) / rate * 1000
 			if chain >= 0 {
-				walk = w.g.floorTime(math.Abs(from - l.at))
+				walk = g.floorTime(math.Abs(from - l.at))
 			}
 			hit := exposure(from).and(w.hitLoss(e.flight, spent+l.cost+walk))
-			relax(e.to, e.at, walk+e.cost, &e.act, hit)
+			cost, riding := walk+e.cost, cur.riding && g.nodes[e.to].chain >= 0
+			if cur.riding && !riding && g.nodes[e.to].exit == nil {
+				cost += RideRest
+			}
+			relax(routeState{node: e.to, riding: riding}, e.at, cost, &e.act, hit)
 		}
 	}
 }
@@ -1638,16 +1726,30 @@ func (w *walker) do(act moveAction) bool {
 			return false
 		}
 	default:
-		if !w.walkTo(act.x) {
+		if w.riding() && act.kind == moveGrab && !w.alightOnWay(act.x) {
 			return false
 		}
-		// Speed the bot landed with can carry it off the floor before it gets there, as it does a player; it lands
-		// and the route is searched again from there.
+		if !w.walkTo(act.x) || !w.changed(w.riding() && act.grabs()) {
+			return false
+		}
 		if w.fh == 0 {
 			return w.land()
 		}
 	}
 
+	switch act.kind {
+	case moveBoard:
+		w.boards = true
+		return true
+	case moveAlight:
+		if !w.changed(true) {
+			return false
+		}
+		if w.riding() {
+			w.alight()
+		}
+		return true
+	}
 	air, grab := 0, 0
 	if act.catch {
 		grab = -1
@@ -1732,6 +1834,9 @@ func (w *walker) do(act moveAction) bool {
 			return false
 		}
 	}
+	if w.riding() && act.grabs() && w.fh == 0 && w.turning == 0 {
+		w.alight()
+	}
 	for tick := 0; w.fh == 0 && w.rope == 0; tick++ {
 		if act.kind == moveJump || act.kind == moveRunJump {
 			air = act.steer(tick)
@@ -1743,7 +1848,88 @@ func (w *walker) do(act moveAction) bool {
 	return true
 }
 
-// steer is the side key a jump holds tick ticks into its flight.
+func (a moveAction) leavesRope() bool {
+	return a.kind == moveRopeTop || a.kind == moveRopeBottom || a.kind == moveRopeJump && !a.catch
+}
+
+func (a moveAction) grabs() bool {
+	return a.catch && a.kind != moveRopeJump || a.kind == moveGrab
+}
+
+const (
+	RideAnswer = 200
+	RideRest   = 540
+)
+
+func (w *walker) riding() bool {
+	return w.g.foot != nil
+}
+
+func (w *walker) turn() {
+	switch {
+	case w.riding():
+		w.g = w.g.foot
+	case w.mount != nil && w.rope == 0:
+		w.g = w.mount
+	default:
+		return
+	}
+	w.rest = RideRest
+}
+
+func (w *walker) change() {
+	w.rest = max(w.rest-MoveTick, 0)
+	if w.turning > 0 {
+		if w.turning -= MoveTick; w.turning <= 0 {
+			w.turning = 0
+			w.turn()
+		}
+	}
+	if !w.boards || w.rope != 0 || w.rest > 0 || w.turning > 0 {
+		return
+	}
+	w.boards = false
+	if w.riding() || w.mount == nil {
+		return
+	}
+	if len(w.path) > 0 {
+		w.flush()
+	}
+	w.packets = append(w.packets, &request.ActiveSkill{SkillID: w.saddle.Skill, SkillLevel: w.saddle.Level})
+	w.turning = RideAnswer
+}
+
+func (w *walker) changed(rested bool) bool {
+	for w.fh != 0 && (w.boards || w.turning > 0 || rested && w.rest > 0) {
+		if !w.step(0, 0, false) {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *walker) alight() {
+	if len(w.path) > 0 {
+		w.flush()
+	}
+	w.packets = append(w.packets, &request.CancelBuff{SourceID: int32(w.saddle.Skill)})
+	w.turning = RideAnswer
+}
+
+func (w *walker) alightOnWay(x float64) bool {
+	_, limit := w.g.walkPower()
+	for w.fh != 0 && math.Abs(x-w.x) > limit*RideAnswer/1000 {
+		if !w.stride(x) {
+			return false
+		}
+	}
+	if !w.changed(true) {
+		return false
+	}
+	w.alight()
+	return true
+}
+
 func (a moveAction) steer(tick int) int {
 	switch {
 	case a.turn == 0:
@@ -1953,7 +2139,7 @@ func (w *walker) brake() int {
 }
 
 func (w *walker) step(x, y int, jump bool) bool {
-	if w.busy <= 0 {
+	if w.busy <= 0 && w.turning == 0 && w.rest == 0 {
 		w.attack(w.strike)
 	}
 	for jump && w.busy > 0 {
@@ -2022,6 +2208,7 @@ func (w *walker) slip() {
 
 func (w *walker) tick(x, y int, jump bool) bool {
 	w.busy -= MoveTick
+	w.change()
 	if w.final != nil {
 		if w.finalIn -= MoveTick; w.finalIn <= 0 {
 			final := w.final
@@ -2085,7 +2272,7 @@ func (w *walker) tick(x, y int, jump bool) bool {
 			if len(w.path) > 0 {
 				w.flush()
 			}
-			w.packets = append(w.packets, &request.Warp{Target: 0xFFFFFFFF, PortalName: p.Name})
+			w.packets = append(w.packets, &request.Warp{Target: 0xFFFFFFFF, PortalName: p.Name, Position: p.Position})
 			w.exited = &p
 			break
 		}
@@ -2159,6 +2346,7 @@ func (w *walker) climb(x, y int, jump bool) {
 
 func (w *walker) grab(y int, px, py float64) {
 	switch {
+	case w.g.foot != nil:
 	case w.fh == 0 && y < 0 && w.vy > 0:
 		if rope, ok := w.g.findRope(px, py, w.x, w.y); ok {
 			w.hold(rope)
@@ -2177,6 +2365,9 @@ func (w *walker) grab(y int, px, py float64) {
 }
 
 func (w *walker) hold(rope wz.LadderRope) {
+	if w.riding() {
+		w.g = w.g.foot
+	}
 	w.rope, w.fh, w.fallFrom, w.zmass = rope.ID, 0, 0, 0
 	w.x, w.vx, w.vy, w.speed = float64(rope.X), 0, 0, 0
 }

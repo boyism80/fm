@@ -312,9 +312,11 @@ type BotMeasure struct {
 }
 
 type MeasureCharacter struct {
-	Class uint16 `yaml:"class"`
-	Level uint8  `yaml:"level"`
-	Tape  string `yaml:"tape"`
+	Class   uint16 `yaml:"class"`
+	Level   uint8  `yaml:"level"`
+	Tape    string `yaml:"tape"`
+	Former  string `yaml:"former"`
+	PlaySec int    `yaml:"play_sec"`
 }
 
 type MeasureOrder struct {

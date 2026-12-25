@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/boyism80/fm/bot"
+	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/dto"
 	"github.com/boyism80/fm/protocol/request"
@@ -13,18 +14,15 @@ import (
 )
 
 type moveExec struct {
-	route   func(start time.Time) ([]bot.Outbound, types.Point[int16], bool)
-	packets []bot.Outbound
-	next    int
-	at      time.Time
-	routed  bool
-	mapID   uint32
-	// strikes are the attacks planned into the walk.
-	strikes *striker
-	// end is where the planned route leaves the character.
-	end types.Point[int16]
-	// anchored is whether the route goes from where the character stood when it was planned, as a jump does: one that
-	// a hit or another move took elsewhere is over, as the same jump from there is another.
+	route    func(start time.Time) ([]bot.Outbound, types.Point[int16], bool)
+	packets  []bot.Outbound
+	next     int
+	at       time.Time
+	routed   bool
+	mapID    uint32
+	ride     uint32
+	strikes  *striker
+	end      types.Point[int16]
 	anchored bool
 }
 
@@ -111,7 +109,20 @@ func (e *moveExec) struck() bool {
 	return e.strikes != nil && len(e.strikes.hit) > 0
 }
 
-// follows reports whether the walk under way makes Final Attack f.
+func (e *moveExec) strikeAt() (at time.Duration, hits int, ok bool) {
+	if !e.struck() {
+		return 0, 0, false
+	}
+	for _, pkt := range e.packets {
+		move, moves := pkt.(*request.MovePlayer)
+		if !moves {
+			break
+		}
+		at += playTime(move)
+	}
+	return at, len(e.strikes.hit), true
+}
+
 func (e *moveExec) follows(a *BotActor, f *finalSwing) bool {
 	return e != nil && e.moving(a) && e.strikes != nil && e.strikes.finals[f]
 }
@@ -123,9 +134,18 @@ func (e *moveExec) tick(a *BotActor) status {
 	if !e.prepare(a) {
 		return failWith("NO_ROUTE")
 	}
+	a.walk = e
 	rerouted := false
 	for {
-		// A walk on a floor goes out once the character has played it, and what comes after it waits for it.
+		if e.ride != a.ship.bound() && e.moving(a) && !e.anchored && a.b.Foothold > 0 && !a.b.Aloft() {
+			if err := a.b.Cut(a.now); err != nil {
+				return failWith("SEND")
+			}
+			e.routed, e.packets, e.next = false, nil, 0
+			if !e.prepare(a) {
+				return failWith("NO_ROUTE")
+			}
+		}
 		done, err := a.play()
 		if err != nil {
 			return failWith("SEND")
@@ -143,8 +163,16 @@ func (e *moveExec) tick(a *BotActor) status {
 			break
 		}
 		exposed := moves && !rerouted && a.b.Foothold != 0 && a.b.Exposed(a.wz, move, a.mobs.fire())
-		unpaid := !moves && !rerouted && e.strikes != nil && !e.strikes.pays(pkt)
-		if moves && !e.holds(a) || exposed || unpaid {
+		use, skill := pkt.(*request.ActiveSkill)
+		on := skill && use.SkillID == uint32(constant.SkillBattleship)
+		_, off := pkt.(*request.CancelBuff)
+		lost := !moves && e.strikes != nil && !e.strikes.makes(pkt)
+		sunk := on && !a.ship.sails() || off && a.b.Ride() == 0
+		if lost && (e.anchored || rerouted) || sunk {
+			e.next++
+			continue
+		}
+		if moves && !e.holds(a) || exposed || lost {
 			rerouted = true
 			e.routed, e.packets, e.next = false, nil, 0
 			if !e.prepare(a) {
@@ -154,8 +182,29 @@ func (e *moveExec) tick(a *BotActor) status {
 		}
 		// A skill the walk takes, a Flash Jump or a Teleport, is a request the client sends one at a time
 		// (Skill_SendGenericPacket 0x7BFD9D): the walk waits for its turn.
-		if _, skill := pkt.(*request.ActiveSkill); skill && !a.lockExclusive(skillUseGap) {
+		// The walk counts on the server's answer after bot.RideAnswer; where that came later, the client lets the
+		// character change its ride later as well.
+		if (on || off) && a.b.Foothold > 0 && a.ship.changing() {
+			e.at = a.now
 			break
+		}
+		if skill && !a.lockExclusive(skillUseGap) {
+			if on && a.b.Foothold > 0 {
+				e.at = a.now
+			}
+			break
+		}
+		if on || off {
+			e.next++
+			change := a.ship.alight
+			if on {
+				change = a.ship.board
+			}
+			if err := change(); err != nil {
+				return failWith("SEND")
+			}
+			e.ride = a.ship.bound()
+			continue
 		}
 		e.next++
 		if moves && bot.Playable(move.Fragments) {
@@ -195,7 +244,7 @@ func (e *moveExec) prepare(a *BotActor) bool {
 	if !ok {
 		return false
 	}
-	e.packets, e.at, e.end = packets, start, end
+	e.packets, e.at, e.end, e.ride = packets, start, end, a.ship.bound()
 	for _, pkt := range packets {
 		if move, ok := pkt.(*request.MovePlayer); ok {
 			here, _ := a.b.Position(a.wz)
@@ -215,11 +264,9 @@ func moveLead(on int16, move *request.MovePlayer) time.Duration {
 const offFloorLead = 500 * time.Millisecond
 
 func (a *BotActor) play() (bool, error) {
-	if !a.b.Playing() {
-		return true, nil
-	}
+	playing := a.b.Playing()
 	done, err := a.b.Played(a.now)
-	if err != nil || !done {
+	if err != nil || !done || !playing {
 		return done, err
 	}
 	if a.played.Before(a.now) {
@@ -295,13 +342,49 @@ func (a *BotActor) place() (types.Point[int16], bool) {
 }
 
 func (e *moveExec) moving(a *BotActor) bool {
-	return e.routed && (e.next < len(e.packets) || a.now.Before(e.at))
+	return e != nil && e.routed && (e.next < len(e.packets) || a.now.Before(e.at))
 }
 
 func (e *moveExec) receive(a *BotActor, pkt any) {}
 
-// cut drops the packets not yet sent and breaks off the walk on a floor the character plays where it is, leaving it in
-// its stride for what comes next to go on from; one that comes to nothing rests (rest).
+func (e *moveExec) busy(a *BotActor) time.Duration {
+	if !e.moving(a) {
+		return 0
+	}
+	left := max(e.at.Sub(a.now), 0)
+	for _, pkt := range e.packets[e.next:] {
+		move, ok := pkt.(*request.MovePlayer)
+		if !ok {
+			break
+		}
+		left += playTime(move)
+	}
+	return left
+}
+
+func (e *moveExec) course(a *BotActor, within time.Duration) []stay {
+	var course []stay
+	for i, f := range a.b.Course(e.packets[e.next:], a.now, e.at, within) {
+		on := bot.OnFloor
+		switch {
+		case f.Foothold == 0:
+			on = bot.InAir
+		case f.Foothold < 0:
+			on = bot.OnRope
+		}
+		course = append(course, stay{at: types.Point[int16]{X: f.Position.X, Y: f.Position.Y}, on: on, from: i * bot.MoveTick, to: (i + 1) * bot.MoveTick})
+	}
+	return course
+}
+
+func (e *moveExec) whole(a *BotActor) ([]stay, int) {
+	within := e.span()
+	if e.at.After(a.now) {
+		within += e.at.Sub(a.now)
+	}
+	return e.course(a, within), int(within / time.Millisecond)
+}
+
 func (e *moveExec) cut(a *BotActor) {
 	if a.b.Aloft() {
 		return
@@ -361,6 +444,9 @@ func (e *moveExec) stop(a *BotActor) {
 	}
 	for ; e.next < len(e.packets) && a.b.Foothold == 0; e.next++ {
 		pkt := e.packets[e.next]
+		if _, off := pkt.(*request.CancelBuff); off && a.b.Ride() != 0 {
+			_ = a.ship.alight()
+		}
 		if _, ok := pkt.(*request.MovePlayer); !ok {
 			continue
 		}

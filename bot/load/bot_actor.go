@@ -69,46 +69,31 @@ type BotActor struct {
 	events    []string
 	skillRows map[uint32]lua.LValue
 
-	progress progress
-	ledger   ledger
-	crew     *crew
-	party    partyStep
-	mobs     *mobControl
-	body     *body
-	loot     *looter
-	pet      *pet
-	cash     *cashShop
-	// held is the keydown attack the bot holds (UserLocal +0x1C40), nil when none.
-	held *keyDown
-	// exclusive is when the last request the client sends one at a time went, and locked is whether the server has yet
-	// to answer it; claimed is whether one was refused since the last tick and waits for its turn (lockExclusive).
+	progress  progress
+	ledger    ledger
+	crew      *crew
+	party     partyStep
+	mobs      *mobControl
+	body      *body
+	ship      *ship
+	loot      *looter
+	pet       *pet
+	cash      *cashShop
+	held      *keyDown
 	exclusive time.Time
 	locked    bool
 	claimed   bool
-	// lines are the shares of HP and MP under which the hunt asks the brain again, as the brain last told them
-	// (brain.lua lines), 0 for none; with them the HP line where no blow lands (hpFloor) and the HP kept above the
-	// hardest blow (hpRoom).
-	lines struct{ hp, mp, hpFloor, hpRoom float64 }
-	// drank is when the bot last used an item.
-	drank   time.Time
-	inPlace inPlace
-	// acting is when the action of the last attack sent ends; the client starts no attack or jump before it, whatever
-	// order made the attack (Avatar_GetOneTimeAction 0x44364A).
-	acting time.Time
-	// slide is the slide the last attack sent gives the character from slid on (bot.Strike).
-	slid  time.Time
-	slide []bot.Slip
-	// shoves is when the swings that shove mobs may go again after a Rush that hit (UserLocal_TryNormalAttack
-	// 0x7A96FE, checked at 0x7A7A7D).
-	shoves time.Time
-	// final is the Final Attack the last attack rolled, until it goes out (following); nil for none.
-	final *finalSwing
-	// played is when the other clients finish playing the moves the bot sent. They queue a character's paths and
-	// play them in turn (MovePath_Decode 0x5C8396), so a move sent now plays from then on, and the character is where
-	// the last one ends only from then.
-	played time.Time
-	// trail is where the moves sent put the character and when, up to played (place).
-	trail []footstep
+	lines     struct{ hp, mp, hpFloor, hpRoom float64 }
+	drank     time.Time
+	inPlace   inPlace
+	acting    time.Time
+	slid      time.Time
+	slide     []bot.Slip
+	shoves    time.Time
+	final     *finalSwing
+	played    time.Time
+	trail     []footstep
+	walk      *moveExec
 
 	activity    activity
 	activityLog *runLog
@@ -154,6 +139,7 @@ func NewBotActor(b *bot.Bot, resources *wz.Resources, profile config.BotProfile,
 	a.progress = newProgress()
 	a.mobs = newMobControl(a)
 	a.body = newBody(a)
+	a.ship = &ship{a: a}
 	a.loot = newLooter(a)
 	a.pet = newPet(a)
 	a.cash = newCashShop(a)
@@ -329,6 +315,7 @@ func (a *BotActor) receive(msg *packetReceived) {
 	a.receiveSummon(pkt)
 	a.mobs.receive(pkt)
 	a.body.receive(pkt)
+	a.ship.receive(pkt)
 	if r := a.orders.running; r != nil {
 		r.exec.receive(a, pkt)
 	}
@@ -366,6 +353,8 @@ func (a *BotActor) tick() {
 	a.metrics.add(&a.metrics.Moves, int64(moves-a.moves))
 	a.moves = moves
 	a.mobs.tick()
+	a.ship.tick()
+	defer a.ship.embark()
 	a.body.tick()
 	defer a.body.fly()
 	a.tickSummons()

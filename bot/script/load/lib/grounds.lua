@@ -76,7 +76,7 @@ end
 
 local function forecast_ground(s, g, level)
     local there = travel.there(s, g)
-    g.exp, g.raw, g.picks, g.potions, g.ammo, g.targets, g.hp_use, g.mp_use = 0, 0, 0, 0, 0, 0, 0, 0
+    g.exp, g.raw, g.picks, g.potions, g.ammo, g.targets, g.hp_use, g.mp_use, g.blow_time = 0, 0, 0, 0, 0, 0, 0, 0, 0
     local way = travel.supply_way(s, g)
     g.death_time = travel.trip(s, g.town, g.map, g.town) or 0
     local firsts = {}
@@ -92,7 +92,7 @@ local function forecast_ground(s, g, level)
     end
     local function weigh(hp, mp)
         local f = { hp = hp, mp = mp }
-        f.rate, f.pace, f.targets, f.hp_use, f.mp_use, f.ammo, f.picks, f.safe =
+        f.rate, f.pace, f.targets, f.hp_use, f.mp_use, f.ammo, f.picks, f.safe, f.blow_time =
             forecast(g.map, hp.time, mp.time, g.death_time, hp.pot.gain, mp.pot.gain, 0, level)
         return f
     end
@@ -155,6 +155,7 @@ local function forecast_ground(s, g, level)
     g.potions = best.hp_use * hp.per + best.mp_use * mp.per
     g.hp_per, g.mp_per, g.pace, g.ammo = hp.per, mp.per, best.pace, best.ammo
     g.targets, g.picks, g.hp_use, g.mp_use = best.targets, best.picks, best.hp_use, best.mp_use
+    g.blow_time = best.blow_time
     g.raw = best.rate
     g.exp = 1 / (1 / best.rate - g.potions * memory.meso_time / best.pace)
 end
@@ -330,7 +331,7 @@ local function keep_boost(g)
             local attack, seconds = boost(id)
             if price > 0 and attack > 0 and seconds > 0 then
                 local f = {}
-                f.rate, f.pace, f.targets, f.hp_use, f.mp_use, f.ammo, f.picks =
+                f.rate, f.pace, f.targets, f.hp_use, f.mp_use, f.ammo, f.picks, _, f.blow_time =
                     forecast(g.map, g.hp_time, g.mp_time, g.death_time, g.hp_gain, g.mp_gain, attack)
                 local potions = f.hp_use * g.hp_per + f.mp_use * g.mp_per + price / seconds
                 local exp = f.rate > 0 and 1 / (1 / f.rate - potions * mt / f.pace) or 0
@@ -339,6 +340,7 @@ local function keep_boost(g)
                     g.boost = { id = id, attack = attack, seconds = seconds, price = price }
                     g.exp, g.raw, g.pace, g.picks, g.targets, g.hp_use, g.mp_use = exp, f.rate, f.pace, f.picks,
                         f.targets, f.hp_use, f.mp_use
+                    g.blow_time = f.blow_time
                     g.potions, g.ammo = potions, f.ammo
                 end
             end

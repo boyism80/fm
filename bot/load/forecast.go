@@ -310,7 +310,7 @@ func (a *BotActor) forecast(id uint32, cost prices, boost, level int) lapped {
 }
 
 type lapped struct {
-	rate, pace, targets, hpUse, mpUse, ammo, income, seconds, hpPrice, safe float64
+	rate, pace, targets, hpUse, mpUse, ammo, income, seconds, hpPrice, safe, blowTime float64
 }
 
 func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) lapped {
@@ -406,7 +406,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 		again                        float64
 		at                           types.Point[int16]
 		exp, lost, meso, took, stand float64
-		hpUse, mpUse, ammo           float64
+		hpUse, mpUse, ammo, blowTime float64
 		riskLost, riskTook           float64
 		killed                       map[*crowd]float64
 	}
@@ -440,7 +440,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 			chasing := func(k int) *approach {
 				if v.chase[k] == nil {
 					o := crowds[k]
-					p := harms(o.mob).approach(o.mob, o.pos, at, o.floor == c.floor, true)
+					p := harms(o.mob).approach(o.mob, upright, o.pos, at, o.floor == c.floor, true)
 					v.chase[k] = &p
 				}
 				return v.chase[k]
@@ -451,7 +451,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 					h := harms(o.mob)
 					v.stay[k] = make([]approach, len(o.spots))
 					for j, spot := range o.spots {
-						v.stay[k][j] = h.approach(o.mob, spot, at, o.floor == c.floor, false)
+						v.stay[k][j] = h.approach(o.mob, upright, spot, at, o.floor == c.floor, false)
 					}
 				}
 				return v.stay[k]
@@ -460,7 +460,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 				if v.roam == nil {
 					v.roam = make([]approach, len(roamers))
 					for k, r := range roamers {
-						v.roam[k] = harms(r.mob).approach(r.mob, r.pos, at, r.floor == c.floor, false)
+						v.roam[k] = harms(r.mob).approach(r.mob, upright, r.pos, at, r.floor == c.floor, false)
 					}
 				}
 				return v.roam
@@ -581,7 +581,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 					lost := x.deaths * deathExp
 					if best.took == 0 || (exp-lost)/took > (best.exp-best.lost)/best.took {
 						best = engagement{skill: atk.skill, again: again, at: at, exp: exp, lost: lost, meso: meso, took: took, stand: stand, hpUse: spent + x.blows*x.hp,
-							mpUse: spells + x.blows*x.mp, ammo: ammo, riskLost: (x.deaths - x.sure) * deathExp,
+							mpUse: spells + x.blows*x.mp, ammo: ammo, blowTime: x.points(cost), riskLost: (x.deaths - x.sure) * deathExp,
 							riskTook: (x.deaths - x.sure) * cost.death, killed: killed}
 					}
 				}
@@ -600,12 +600,12 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 				}
 				h := harms(o.mob)
 				for _, spot := range o.spots {
-					p := h.approach(o.mob, spot, at, o.floor == c.floor, false)
+					p := h.approach(o.mob, upright, spot, at, o.floor == c.floor, false)
 					x.meet(&p, o.alive*seconds/float64(2*len(o.spots)), 1)
 				}
 			}
 			for _, r := range roamers {
-				p := harms(r.mob).approach(r.mob, r.pos, at, r.floor == c.floor, false)
+				p := harms(r.mob).approach(r.mob, upright, r.pos, at, r.floor == c.floor, false)
 				x.meet(&p, r.share*seconds/2, 1)
 			}
 		}
@@ -630,15 +630,11 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 	}
 	slices.SortFunc(rich, func(p, q *crowd) int { return int(p.pos.X) - int(q.pos.X) })
 	first := rich[len(rich)/2]
-	// closed is a lap that comes round every so many seconds: what forecast gives, and the exp a second it earns with
-	// nothing priced, from the exp, the exp lost to deaths, meso, the seconds of its strikes priced and plain, the HP,
-	// MP and projectiles they spend, its walks, the round of its drops, made once while they lie, and the exp and
-	// seconds of the deaths its drinks could spare it. A lap that ends sooner waits.
-	closed := func(every, exp, lost, meso, took, stood, hpUsed, mpUsed, ammo, walked, round, targets, riskLost, riskTook float64) lapped {
+	closed := func(every, exp, lost, meso, took, stood, hpUsed, mpUsed, ammo, blowTime, walked, round, targets, riskLost, riskTook float64) lapped {
 		lie := constant.ItemExpireTime.Seconds()
 		seconds := math.Max((stood+walked)*(lie+round)/lie, every)
 		l := lapped{rate: (exp - lost) / (seconds + took - stood), pace: exp / seconds, targets: targets, hpUse: hpUsed / seconds,
-			mpUse: mpUsed / seconds, ammo: ammo / seconds, income: meso / seconds, seconds: seconds,
+			mpUse: mpUsed / seconds, ammo: ammo / seconds, income: meso / seconds, seconds: seconds, blowTime: blowTime / seconds,
 			safe: (exp - lost + riskLost) / (seconds + took - riskTook - stood)}
 		if exp > 0 {
 			l.hpPrice = hpUsed * cost.hp / exp
@@ -650,7 +646,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 			c.alive = back.held(c.full, every)
 		}
 		var best lapped
-		var exp, lost, meso, took, stood, walked, round, hpUsed, mpUsed, ammo, kills, riskLost, riskTook float64
+		var exp, lost, meso, took, stood, walked, round, hpUsed, mpUsed, ammo, blowTime, kills, riskLost, riskTook float64
 		struck := 0
 		ready := make(map[uint32]float64)
 		from, next, came := first, first, 0.0
@@ -665,7 +661,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 				start, picked = at, at
 			}
 			exp, lost, meso, took, stood = exp+e.exp, lost+e.lost, meso+e.meso, took+e.took, stood+e.stand
-			hpUsed, mpUsed, ammo = hpUsed+e.hpUse, mpUsed+e.mpUse, ammo+e.ammo
+			hpUsed, mpUsed, ammo, blowTime = hpUsed+e.hpUse, mpUsed+e.mpUse, ammo+e.ammo, blowTime+e.blowTime
 			riskLost, riskTook = riskLost+e.riskLost, riskTook+e.riskTook
 			if e.again > 0 {
 				ready[e.skill] = stood + walked - e.stand + e.again
@@ -683,7 +679,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 			if x := passing(from, next, came); x.blows > 0 {
 				lost += x.deaths * deathExp
 				took += x.over(cost)
-				hpUsed, mpUsed = hpUsed+x.blows*x.hp, mpUsed+x.blows*x.mp
+				hpUsed, mpUsed, blowTime = hpUsed+x.blows*x.hp, mpUsed+x.blows*x.mp, blowTime+x.points(cost)
 				riskLost += (x.deaths - x.sure) * deathExp
 				riskTook += (x.deaths - x.sure) * cost.death
 			}
@@ -711,7 +707,7 @@ func (a *BotActor) lap(id uint32, cost prices, boost int, z zone, hunters int) l
 				if t, ok := walk(at, start); ok {
 					home = t.Seconds()
 				}
-				if l := closed(every, exp, lost, meso, took, stood, hpUsed, mpUsed, ammo, walked+home, round, kills/float64(struck), riskLost, riskTook); l.rate > best.rate {
+				if l := closed(every, exp, lost, meso, took, stood, hpUsed, mpUsed, ammo, blowTime, walked+home, round, kills/float64(struck), riskLost, riskTook); l.rate > best.rate {
 					best = l
 				}
 			}

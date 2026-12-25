@@ -96,7 +96,10 @@ var requests = []outbound{
 	&request.TeleportStoneList{},
 	&request.UseTeleportStone{},
 	&request.UseReturnScroll{},
+	&request.GatherInventory{},
 	&request.SortInventory{},
+	&request.UseShopItem{},
+	&request.UseScriptItem{},
 	&request.DropMeso{},
 	&request.HealOverTime{},
 	&request.MoveItem{},
@@ -114,6 +117,9 @@ var requests = []outbound{
 	&request.ItemEffect{},
 	&request.CloseChalkboard{},
 	&request.SkillEffect{},
+	&request.ThrowBomb{},
+	&request.UseCatchItem{},
+	&request.WheelOfDestiny{},
 	&request.SkillMacro{},
 	&request.MonsterBomb{},
 	&request.HypnotizeDamage{},
@@ -913,6 +919,7 @@ func (a *SuiteActor) botFuncs() map[string]lua.LGFunction {
 				Slot:         uint16(L.CheckInt(3)),
 				Damages:      attack.Damages,
 				Position:     attack.Position,
+				Muzzle:       attack.Position,
 			}}
 			if err := a.Command(b, "/즉사 on"); err != nil {
 				L.Push(lua.LFalse)

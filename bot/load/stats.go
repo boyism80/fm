@@ -179,7 +179,7 @@ func (a *BotActor) cost(skill uint32) purse {
 }
 
 func (a *BotActor) swings(skill uint32, left purse, air bool) bool {
-	if skill != 0 && (!left.pays(a.cost(skill)) || a.refusal(skill, left.mp) != "") {
+	if !left.pays(a.cost(skill)) || a.bar(skill, left.mp) != "" {
 		return false
 	}
 	if air && !a.airStrike(skill) {
@@ -188,10 +188,22 @@ func (a *BotActor) swings(skill uint32, left purse, air bool) bool {
 	return a.loaded(skill)
 }
 
-// refusal is why the client would not use the skill now with mp left, "" when it would: the bot has the skill, the MP
-// and the HP (Skill_CheckUseCost 0x638F48), a morph lets it use the skill (Skill_Dispatch 0x7BACB9), it carries the
-// items the skill uses, and it is in the state the skill asks (Skill_DoMeleeAttack 0x7BC530).
+const rideChange = "RIDE_CHANGE"
+
 func (a *BotActor) refusal(skill uint32, mp int) string {
+	if why := a.bar(skill, mp); why != "" || !a.ship.changing() {
+		return why
+	}
+	return rideChange
+}
+
+func (a *BotActor) bar(skill uint32, mp int) string {
+	if skill == 0 {
+		if a.ship.vehicle() != 0 {
+			return "RIDING"
+		}
+		return ""
+	}
 	d := a.skill(skill)
 	if d == nil {
 		return "NOT_LEARNED"
@@ -216,7 +228,7 @@ func (a *BotActor) refusal(skill uint32, mp int) string {
 	if morph != 0 && !sk.Morphable() {
 		return "MORPHED"
 	}
-	vehicle, _ := a.b.Buff(constant.BuffFlagMonsterRiding)
+	vehicle := a.ship.vehicle()
 	if vehicle != 0 && !sk.Rideable() {
 		return "RIDING"
 	}

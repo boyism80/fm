@@ -47,18 +47,7 @@ func (e *huntExec) walkAttacks(a *BotActor) []uint32 {
 	return list
 }
 
-// jumpOn is the jump to either side that makes the strike o in the air and lands where the strikes that kill its
-// targets go on, where that beats making them standing, each with the walk to the next mobs after the kill counted:
-// the best walk along the floor and wait (onward) from where the character kills them, without them. A player strikes
-// a crowd jumping toward the next mobs, the flight taking the character on while the action plays, and strikes again
-// as it lands. A Dark Knight 125 at 240040210 struck 76% of its attacks within 1.5 s of the one before as the user
-// played it, 49% as the bot did, which stopped after the kill to walk 40 to 200 px along the floor to the next mob,
-// 12.6 s a minute against the user's 4.1. Weighing the jump by the rate from its landing alone, against the strikes
-// here with no walk after them, chose it hardly ever (docs/bot-history.ko.md 2026-12-13).
-func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption) (*moveExec, bool) {
-	// A keydown attack holds the character where it stands (walkAttacks), and one the client makes on a floor alone,
-	// as an Arrow Rain, goes out on no jump: the jump would strike with another. A Bowmaster weighed by its Arrow Rain
-	// jumped and struck with an Arrow Blow, earning 4% less.
+func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption, lock time.Duration) (*moveExec, bool) {
 	m := a.wz.Maps[a.b.Map]
 	floor := lanes.find(m, me)
 	s, herd, spare := a.stats(), a.mobs.herd(), a.spare()
@@ -78,6 +67,9 @@ func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption) (*
 		others[oid] = !dead[oid]
 	}
 	then := func(from types.Point[int16], on *lane, way func(types.Point[int16]) (bot.Way, bool), exp, secs float64) float64 {
+		if math.IsInf(secs, 1) {
+			return 0
+		}
 		rate := exp / secs
 		struck := func([]uint32) float64 { return exp }
 		for _, dir := range []int16{-1, 1} {
@@ -89,7 +81,7 @@ func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption) (*
 	if !ok {
 		return nil, false
 	}
-	rate := then(me, floor, travel, exp, secs)
+	rate := then(me, floor, travel, exp, secs+e.stands(a, me, o, lock))
 	var best *moveExec
 	for _, dir := range []int{-1, 1} {
 		leap := newLeap(a, dir, (dir < 0) != o.left, e.aim(a))
@@ -114,106 +106,13 @@ func (e *huntExec) jumpOn(a *BotActor, me types.Point[int16], o attackOption) (*
 		if !ok {
 			continue
 		}
-		if r := then(leap.end, on, way, exp, secs-rest.took+o.took-min(o.hold, flight.Seconds())); r > rate {
+		if r := then(leap.end, on, way, exp, e.toll(a, me, leap, o.left, o, lock)+secs-rest.took+o.took-min(o.hold, flight.Seconds())); r > rate {
 			best, rate = leap, r
 		}
 	}
 	return best, best != nil
 }
 
-// kite jumps off a spot next to a mob that came close and strikes it in the air: a bot that shoots jumps away from a
-// mob about to reach it with its attack or touch and strikes back at it, and a bot a hit from a mob next to it would
-// knock off its floor jumps over it, so a hit pushes it back onto the floor instead. It reports false where it does
-// neither.
-func (e *huntExec) kite(a *BotActor, me types.Point[int16]) bool {
-	skill := a.attacks()[0]
-	if a.b.Foothold <= 0 || !a.airStrike(skill) {
-		return false
-	}
-	// A bot that shoots backs off a mob a jump at a time, shooting back on each, as far as the mob's reach: a jump away
-	// is worth it only where it lands farther off the mob than the bot stands. One against a wall lands where the bot
-	// stood, under the mob, and the bot would jump on there instead of shooting.
-	if a.needsProjectile(skill) {
-		if mob, ok := e.closing(a, me); ok {
-			away := 1
-			if mob.X > me.X {
-				away = -1
-			}
-			leap := newLeap(a, away, true, e.aim(a))
-			if leap.prepare(a) && absDiff(leap.end.X, mob.X) > absDiff(me.X, mob.X) && e.jump(a, me, leap, true) {
-				return true
-			}
-		}
-	}
-	near, ok := e.near(a, me)
-	if !ok {
-		return false
-	}
-	away := 1
-	if near.X > me.X {
-		away = -1
-	}
-	if a.body.holds(me, away < 0) {
-		return false
-	}
-	// A jump over the mob is worth it only where it lands past the mob on the floor it keeps: one a wall stops lands
-	// where the bot stood, next to the mob again, and the bot would jump on there instead of striking; one past the end
-	// of the floor drops it to a floor below, which is what the jump was to keep it from.
-	leap := newLeap(a, -away, false, e.aim(a))
-	if !leap.prepare(a) || (int(leap.end.X)-int(near.X))*away >= 0 {
-		return false
-	}
-	m := a.wz.Maps[a.b.Map]
-	return lanes.find(m, leap.end) == lanes.find(m, me) && e.jump(a, me, leap, true)
-}
-
-// closing is the closest mob on the bot's floor that reaches it, with its attack or its touch, by the time the bot's
-// first attack ends: a mob the bot's shot outreaches, so the bot can stand off it and shoot on. A shot that reaches no
-// farther than the mob is no reason to back off it.
-func (e *huntExec) closing(a *BotActor, me types.Point[int16]) (types.Point[int16], bool) {
-	skill := a.attacks()[0]
-	s := a.stats()
-	area, ok := a.meanArea(skill, s, types.Point[int16]{}, false)
-	if !ok {
-		return types.Point[int16]{}, false
-	}
-	shot := float64(area.box.Right)
-	lock := strikeTime(skill, a.meanDelay(skill, s)).Seconds()
-	m := a.wz.Maps[a.b.Map]
-	floor := lanes.find(m, me)
-	var best types.Point[int16]
-	found := false
-	for oid, mob := range a.b.Mobs {
-		model := a.wz.Monsters[mob.MobId]
-		if model == nil || floor == nil || a.mobs.floor(oid, mob.Position) != floor {
-			continue
-		}
-		reach := 0.0
-		if model.BodyAttack != 0 {
-			reach = touchX
-		}
-		for i := range model.Attacks {
-			if r, ok := reachAcross(&model.Attacks[i], int32(me.Y)-int32(mob.Position.Y)); ok {
-				reach = math.Max(reach, r)
-			}
-		}
-		closes := 0.0
-		if model.Mobile {
-			closes = walkPace(model) * lock
-		}
-		across := float64(absDiff(mob.Position.X, me.X))
-		if reach == 0 || reach >= shot || across > reach+closes {
-			continue
-		}
-		if !found || absDiff(mob.Position.X, me.X) < absDiff(best.X, me.X) {
-			best, found = mob.Position, true
-		}
-	}
-	return best, found
-}
-
-// evade gets the bot to a secure point while it strikes, as a player does from a spot where a hit would throw it off
-// its floor: a jump either way that shoots ahead or back at what it finds, or a teleport.
 func (e *huntExec) evade(a *BotActor, me types.Point[int16]) bool {
 	if a.b.Foothold > 0 && a.airStrike(a.attacks()[0]) {
 		for _, dir := range []int{-1, 1} {
@@ -227,10 +126,222 @@ func (e *huntExec) evade(a *BotActor, me types.Point[int16]) bool {
 	return e.blink(a, me, 0)
 }
 
-// jump starts the leap planned where it lands well (lands), meets no hit on its way, and where strike is asked, strikes
-// on the way.
+func (e *huntExec) dodge(a *BotActor, me types.Point[int16], o attackOption, lock time.Duration) bool {
+	if a.b.Foothold <= 0 {
+		return false
+	}
+	least := e.stands(a, me, o, lock)
+	if least == 0 {
+		return false
+	}
+	here := 0.0
+	if len(o.targets) > 0 {
+		here = e.rate(a, a.stats(), me, arrival{}, o, 0)
+	}
+	best, _ := e.away(a, me, o, lock, least, func(_ types.Point[int16], plays float64) float64 { return plays - o.wait }, func(move *moveExec) float64 {
+		if here == 0 {
+			return 0
+		}
+		mobs := arrival{herd: a.mobs.herd(), after: move.span()}
+		there := 0.0
+		if next := e.strikeFrom(a, move.end, mobs, nil, a.spare()); len(next.targets) > 0 {
+			if exp, secs, ok := e.stay(a, a.stats(), move.end, mobs, next, 0); ok {
+				there = exp / (secs - mobs.after.Seconds())
+			}
+		}
+		return lock.Seconds() * (1 - min(there/here, 1))
+	})
+	if best == nil {
+		return false
+	}
+	a.metrics.add(&a.metrics.Dodges, 1)
+	e.takeOff(a, best)
+	return true
+}
+
+func (e *huntExec) stands(a *BotActor, me types.Point[int16], o attackOption, lock time.Duration) float64 {
+	held := lock + swerveAhead
+	stays := []stay{{at: me, on: bot.OnFloor, to: int(held / time.Millisecond)}}
+	return e.loss(a, me, o.leaves(a, a.body.coming(me, stays), nil, o.left, time.Duration(o.wait*float64(time.Second)), lock, held), stays)
+}
+
+func (e *huntExec) toll(a *BotActor, me types.Point[int16], move *moveExec, left bool, o attackOption, lock time.Duration) float64 {
+	stays, plays := move.whole(a)
+	at, hit := time.Duration(plays)*time.Millisecond, map[uint32]bool(nil)
+	if struck, _, ok := move.strikeAt(); ok {
+		at, hit = struck, move.strikes.hit
+	} else {
+		left = o.left
+	}
+	held := max(lock+swerveAhead, time.Duration(plays)*time.Millisecond+lock)
+	stays = append(stays, stay{at: move.end, on: bot.OnFloor, from: plays, to: int(held / time.Millisecond)})
+	return e.loss(a, move.end, o.leaves(a, a.body.coming(me, stays), hit, left, at, lock, held), stays)
+}
+
+const swerveAhead = time.Second
+
+func (e *huntExec) swerve(a *BotActor) (status, bool) {
+	if !e.walk.moving(a) || a.held != nil || a.b.Map != e.mapID || a.now.Before(a.acting) || a.now.Before(e.nextSwing) {
+		return status{}, false
+	}
+	if _, err := a.play(); err != nil {
+		return failWith("SEND"), true
+	}
+	course := e.walk.course(a, swerveAhead)
+	if len(course) == 0 || a.b.Foothold <= 0 || a.b.Aloft() {
+		return status{}, false
+	}
+	me, _ := a.b.Position(a.wz)
+	last := course[len(course)-1]
+	least := e.loss(a, last.at, a.body.coming(me, course), course)
+	if least == 0 {
+		return status{}, false
+	}
+	o := e.strikeFrom(a, me, arrival{}, nil, a.spare())
+	skill, here := a.attacks()[0], 0.0
+	if len(o.targets) > 0 {
+		skill, here = o.skill, e.rate(a, a.stats(), me, arrival{}, o, 0)
+	}
+	lock := strikeTime(skill, a.meanDelay(skill, a.stats()))
+	goal, _ := e.leads(a, here)
+	stand := false
+	if len(o.targets) > 0 && !o.jump && !a.ship.changing() {
+		cost := lock.Seconds()*(1-min(here/max(goal, here), 1)) + e.stands(a, me, o, lock)
+		if cost < least {
+			stand, least = true, cost
+		}
+	}
+	walked := float64(last.to) / 1000
+	best, _ := e.away(a, me, o, lock, least, func(end types.Point[int16], plays float64) float64 {
+		if way := float64(last.at.X) - float64(me.X); way != 0 {
+			return plays - (float64(end.X)-float64(me.X))/way*walked
+		}
+		return plays
+	}, func(*moveExec) float64 { return 0 })
+	switch {
+	case best != nil:
+		a.metrics.add(&a.metrics.Dodges, 1)
+		e.takeOff(a, best)
+	case stand:
+		if e.walk.cut(a); e.walk.moving(a) {
+			return status{kind: running}, true
+		}
+		e.aimFor(here, o)
+		return e.swing(a, me, o), true
+	default:
+		return status{}, false
+	}
+	return status{kind: running}, true
+}
+
+var retreats = []int16{60, 120, 200}
+
+func (e *huntExec) away(a *BotActor, me types.Point[int16], o attackOption, lock time.Duration, least float64, late func(end types.Point[int16], plays float64) float64, worse func(move *moveExec) float64) (*moveExec, float64) {
+	var best *moveExec
+	weigh := func(move *moveExec, left bool, cost float64) {
+		if cost >= least {
+			return
+		}
+		if cost += e.toll(a, me, move, left, o, lock); cost >= least {
+			return
+		}
+		if cost += worse(move); cost < least {
+			best, least = move, cost
+		}
+	}
+	for _, dir := range []int{-1, 0, 1} {
+		for _, turn := range []bool{false, true} {
+			leap := newLeap(a, dir, turn, e.aim(a))
+			if !leap.prepare(a) || !e.inZone(a, leap.end) || leap.end.Y > me.Y+sameFloor {
+				continue
+			}
+			cost := max(late(leap.end, leap.span().Seconds()), 0)
+			if at, hits, ok := leap.strikeAt(); ok {
+				cost = max(cost, (at+lock).Seconds()) - lock.Seconds()*min(float64(hits)/float64(max(len(o.targets), 1)), 1)
+			}
+			left := dir < 0 || dir == 0 && a.b.Stance%2 != 0
+			weigh(leap, left != turn, cost)
+		}
+	}
+	floor := lanes.find(a.wz.Maps[a.b.Map], me)
+	if floor == nil {
+		return best, least
+	}
+	for _, far := range retreats {
+		for _, step := range []int16{-far, far} {
+			x := float64(me.X + step)
+			if x < floor.left || x > floor.right {
+				continue
+			}
+			_, y := floor.at(x)
+			walk := newMoveExec(a, types.Point[int16]{X: int16(x), Y: int16(y)}, nil)
+			if !walk.prepare(a) || !e.inZone(a, walk.end) {
+				continue
+			}
+			weigh(walk, o.left, max(late(walk.end, walk.span().Seconds()), 0))
+		}
+	}
+	return best, least
+}
+
+func (o attackOption) leaves(a *BotActor, threats []threat, hit map[uint32]bool, left bool, at, lock, held time.Duration) []threat {
+	lines := 1
+	if d := a.skill(o.skill); d != nil {
+		lines = max(1, d.BulletCount, d.AttackCount)
+	}
+	list := slices.Clone(threats)
+	for i := range list {
+		th := &list[i]
+		w, ok := o.wounds[th.oid]
+		if !ok || w.cast <= 0 {
+			continue
+		}
+		dealt := 0.0
+		for lands := at; lands < held && th.dies == 0; lands += lock {
+			if lands == at && hit != nil && !hit[th.oid] {
+				continue
+			}
+			ms := int(lands / time.Millisecond)
+			if dealt += w.cast; dealt >= w.hp {
+				th.dies = max(ms, 1)
+			} else if th.blow == nil && int(w.cast)/lines >= th.model.Pushed {
+				th.mob = th.mob.flinched(th.model, ms, lines, left)
+			}
+		}
+	}
+	return list
+}
+
+func (e *huntExec) loss(a *BotActor, end types.Point[int16], threats []threat, stays []stay) float64 {
+	for f := range a.body.finding(threats, stays) {
+		p := a.prices(e.act)
+		h := f.th.hurt
+		cost := h.hp*p.hp + h.mp*p.mp
+		if h.hp >= h.lands*float64(a.b.HP) {
+			cost += h.lands * p.death
+		}
+		if f.vx == 0 && f.vy == 0 {
+			return cost
+		}
+		at := f.at
+		if f.on == bot.InAir {
+			at = end
+		}
+		back, flight, ok := a.b.Fall(a.wz, at, f.vx < 0)
+		if !ok {
+			return math.Inf(1)
+		}
+		pushed := 1.0
+		if stance, ok := a.b.Buff(constant.BuffFlagStance); ok {
+			pushed -= float64(min(stance, 100)) / 100
+		}
+		return cost + h.lands*pushed*(flight+back).Seconds()
+	}
+	return 0
+}
+
 func (e *huntExec) jump(a *BotActor, me types.Point[int16], leap *moveExec, strike bool) bool {
-	if !e.lands(a, me, leap) || strike && !leap.struck() || !a.body.clears(leap.packets) {
+	if !e.lands(a, me, leap) || strike && !leap.struck() || !a.body.clears(leap) {
 		return false
 	}
 	a.metrics.add(&a.metrics.Leaps, 1)
@@ -262,7 +373,7 @@ func (e *huntExec) secure(a *BotActor, at types.Point[int16]) bool {
 			continue
 		}
 		strikes := slices.ContainsFunc(model.Attacks, func(attack wz.MobAttack) bool {
-			return covers(&attack, mob.Position, at, true) || covers(&attack, mob.Position, at, false)
+			return attack.Reaches(mob.Position, true, a.figure().at(at)) || attack.Reaches(mob.Position, false, a.figure().at(at))
 		})
 		if threatens := a.mobs.floor(oid, mob.Position) == floor && (model.BodyAttack != 0 || len(model.Attacks) > 0) || strikes; !threatens {
 			continue
@@ -279,17 +390,6 @@ func (e *huntExec) secure(a *BotActor, at types.Point[int16]) bool {
 	return true
 }
 
-// A mob touches the character standing at at while its position lies this far across and up or down from at
-// (body.finds).
-const (
-	touchX     = 30
-	touchAbove = 60
-	touchBelow = 20
-)
-
-// prices are what the bot's losses cost it in seconds of hunting: a point of HP and of MP, a death, and a Dispel that
-// takes its buffs off (BotActor.rebuff); with what a drink of the potions it pays HP and MP with gives back, which
-// tells how fast it pays them.
 type prices struct{ hp, mp, death, dispel, hpDrink, mpDrink float64 }
 
 type exposure struct {
@@ -356,7 +456,7 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 	harms := s.harms(a)
 	for oid, mob := range a.b.Mobs {
 		if model := a.wz.Monsters[mob.MobId]; model != nil {
-			p := harms(model).approach(model, mobs.finds(oid, mob, at), at, a.mobs.floor(oid, mob.Position) == floor, a.mobs.chases(oid))
+			p := harms(model).approach(model, a.figure(), mobs.finds(oid, mob, at), at, a.mobs.floor(oid, mob.Position) == floor, a.mobs.chases(oid))
 			x.meet(&p, 1, stand)
 		}
 	}
@@ -366,15 +466,7 @@ func (e *huntExec) exposure(a *BotActor, s charStats, at types.Point[int16], mob
 
 const mobSkillDispel = 127
 
-// approach is how a mob of the harm h, model at pos, comes at the character standing at at, the mob on its floor where
-// onFloor. A chasing mob comes at it, a walking one along at's floor and a flying one across and up or down at its speed:
-// once its attack reaches at it attacks and again each time the attack's motion ends (mobControl.act), and once it
-// touches the character it touches it again each time the character's invincibility ends. A mob that chases the
-// character, whose controller it is, casts its Dispel on it each cooldown while it stands in the skill's area: the
-// server grants the skill whenever the controller asks and it is off cooldown (MobSkills.Choice), a chasing mob asks on
-// its moves (mobControl.asks), and the skill reaches the controller alone (the game's skill_characters). It is the same
-// however long the character stands, so a forecast weighs it once for all the attacks it tries there.
-func (h harm) approach(model *wz.Mob, pos, at types.Point[int16], onFloor, chasing bool) approach {
+func (h harm) approach(model *wz.Mob, me figure, pos, at types.Point[int16], onFloor, chasing bool) approach {
 	p := approach{harm: h}
 	if d := h.dispel; d != nil && chasing && d.CooltimeMs > 0 {
 		if area, ok := d.Area(int32(pos.X), int32(pos.Y), at.X < pos.X); !ok || area.ContainsPoint(types.Point[int32]{X: int32(at.X), Y: int32(at.Y)}) {
@@ -388,6 +480,9 @@ func (h harm) approach(model *wz.Mob, pos, at types.Point[int16], onFloor, chasi
 		p.left = 0.5
 	}
 	window := invincibleAfterHit.Seconds()
+	body := me.at(at)
+	near := me.at(types.Point[int16]{Y: at.Y - pos.Y})
+	wide := float64(near.Right)
 	across := math.Abs(float64(at.X) - float64(pos.X))
 	arrive := func(reach, height float64) float64 {
 		gap := math.Max(across-reach, 0)
@@ -406,24 +501,24 @@ func (h harm) approach(model *wz.Mob, pos, at types.Point[int16], onFloor, chasi
 	for i := range model.Attacks {
 		attack := &model.Attacks[i]
 		every := math.Max(float64(attack.Duration)/1000, window)
-		if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
+		if attack.Reaches(pos, true, body) || attack.Reaches(pos, false, body) {
 			p.ways = append(p.ways, strikeWay{every: every, by: h.attacks[i]})
 			continue
 		}
-		// A flying mob closes in up or down as well, to the height its attack reaches across from.
-		dy, height := int32(at.Y)-int32(pos.Y), 0.0
+		level, height := near, 0.0
 		if model.Fly {
-			dy, height = 0, math.Abs(float64(at.Y)-float64(pos.Y))
+			level, height = me.at(types.Point[int16]{}), math.Abs(float64(at.Y)-float64(pos.Y))
 		}
-		if reach, ok := reachAcross(attack, dy); ok {
-			if from := arrive(reach, height); !math.IsInf(from, 1) {
+		if reach, ok := attack.Reach(level.Top, level.Bottom); ok {
+			if from := arrive(reach+wide, height); !math.IsInf(from, 1) {
 				p.ways = append(p.ways, strikeWay{every: every, from: from, by: h.attacks[i]})
 			}
 		}
 	}
 	if model.BodyAttack != 0 {
-		height := math.Max(math.Max(float64(pos.Y)-float64(at.Y)-touchBelow, float64(at.Y)-float64(pos.Y)-touchAbove), 0)
-		if from := arrive(touchX, height); !math.IsInf(from, 1) {
+		touch := model.TouchAt(types.Point[int16]{}, true)
+		height := float64(max(touch.Top-near.Bottom, near.Top-touch.Bottom, 0))
+		if from := arrive(wide-float64(touch.Left), height); !math.IsInf(from, 1) {
 			p.ways = append(p.ways, strikeWay{every: window, from: from, by: h.touch})
 		}
 	}
@@ -498,11 +593,11 @@ func (x *exposure) end(stand float64, fall bot.Fall, r recovery) {
 }
 
 func (x exposure) over(p prices) float64 {
-	return x.blows*(x.hp*p.hp+x.mp*p.mp+x.lands*(x.flight.Seconds()+x.back.Seconds())) + x.deaths*p.death + x.dispels*p.dispel
+	return x.points(p) + x.blows*x.lands*(x.flight.Seconds()+x.back.Seconds()) + x.deaths*p.death + x.dispels*p.dispel
 }
 
-// rebuff is what a Dispel costs the bot at mpPrice seconds a point of MP: the cast of each buff it takes off, its
-// seconds and its MP, as the bot casts them again (skills.keep_up). It leaves a morph and a ride (the game's 127.lua).
+func (x exposure) points(p prices) float64 { return x.blows * (x.hp*p.hp + x.mp*p.mp) }
+
 func (a *BotActor) rebuff(mpPrice float64) float64 {
 	cost := 0.0
 	for id, b := range a.buffs {
@@ -608,6 +703,10 @@ func (e *huntExec) await(a *BotActor, me, prey types.Point[int16], beat float64,
 		e.walkTo(a, p.to)
 	case walking:
 		e.walk.cut(a)
+	default:
+		o := p.lap
+		o.wait = max(o.wait, p.after.Seconds())
+		e.dodge(a, me, o, p.after+strikeTime(o.skill, a.meanDelay(o.skill, a.stats())))
 	}
 	return status{kind: running}, true
 }
@@ -727,9 +826,10 @@ func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], flo
 	best := plan{to: from}
 	last := from
 	attacks, faces := a.attacks(), []bool{false, true}
+	p, bodies := a.prices(e.act), a.mobs.bodies()
 	waits := gathers[:1]
-	for _, p := range herd {
-		if p.lane != nil {
+	for _, mob := range herd {
+		if mob.lane != nil {
 			waits = gathers
 			break
 		}
@@ -737,6 +837,7 @@ func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], flo
 	for _, step := range steps {
 		to := from
 		var walk time.Duration
+		var toll bot.Toll
 		if step > 0 {
 			x := min(max(float64(from.X+dir*step), floor.left), floor.right)
 			_, y := floor.at(x)
@@ -749,10 +850,11 @@ func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], flo
 				continue
 			}
 			walk = w.Time
+			toll = w.Toll(bodies)
 		}
 		last = to
 		for _, wait := range waits {
-			mobs := arrival{herd: herd, after: walk + wait}
+			mobs := arrival{herd: herd, after: walk + wait, toll: toll}
 			next := e.pick(a, to, mobs, attacks, faces, false, dead, left)
 			if len(next.targets) == 0 {
 				continue
@@ -761,6 +863,11 @@ func (e *huntExec) onward(a *BotActor, s charStats, from types.Point[int16], flo
 			if !ok {
 				continue
 			}
+			idle := e.exposure(a, s, to, arrival{herd: herd, after: walk}, wait.Seconds(), func(left bool) (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, to, left) }, a.recovery(p, 0))
+			if idle.lost {
+				continue
+			}
+			secs += idle.over(p)
 			if struck != nil {
 				exp += struck(next.targets)
 			}

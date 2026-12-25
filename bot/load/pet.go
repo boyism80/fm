@@ -1,7 +1,6 @@
 package load
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"time"
@@ -22,14 +21,8 @@ const (
 
 var kitPetSkills = []constant.PetSkill{constant.PetSkillPickupItem, constant.PetSkillDropSweep, constant.PetSkillLongRange, constant.PetSkillPickupAll}
 
-// The pet follows an owner more than 80 px away and warps to the floor below one more than 300 px across or 200 px
-// up or down away (VecCtrlPet_DecideInput 0x80373C). It sweeps for drops once the owner's x stayed 100 ms.
-const (
-	petFollow = 80
-	petWarpX  = 300
-	petWarpY  = 200
-	petStill  = 100 * time.Millisecond
-)
+// The pet sweeps for drops once the owner's x stayed 100 ms (VecCtrlPet_DecideInput 0x80373C).
+const petStill = 100 * time.Millisecond
 
 // The pet looks for drops within 125 px of the owner, 275 px with long range, at its own height
 // (DropPool_FindPetSweepDir 0x4D2013).
@@ -38,38 +31,17 @@ const (
 	petSweepLong = 275
 )
 
-// The client sends a moving path once it began 500 ms ago (MovePath_ShouldFlush 0x5C7864); the pet's path too
-// (VecCtrlPet_FlushPath 0x80407C).
-const petFlush = 500 * time.Millisecond
-
-// The pet walks at the character's walk speed without buffs: the client gives its move control no speed of its own
-// that this analysis found.
-const petSpeed = bot.WalkSpeed
-
-// pet walks the bot's pet as the client does and picks up the drops its box touches (DropPool_TryPetPickUp 0x4D240B),
-// on the looter's beat: the client moves the pet and tries its box every 30 ms (Pet_Update 0x5F7E9F), which the loot
-// key's 60 ms beat halves without losing a drop the box passes at walk speed.
 type pet struct {
-	a *BotActor
-	// shown is the spawn of the pet the server showed last; a new one puts the pet where it shows it.
-	shown *dto.ActivePet
-	pos   types.Point[int16]
-	fh    int16
-	dir   int
-	face  int
-	moved time.Time
-	// ownerX is the owner's x when it last changed, at stillFrom.
-	ownerX    int16
-	stillFrom time.Time
-	path      *request.MovePet
-	pathFrom  time.Time
-	tries     map[uint32]time.Time
-	// summoning is whether the bot asked for its pet and the server has yet to show it.
-	summoning bool
-	// menu is what the pet menuOf eats and where it is sold.
-	menu   petMenu
-	menuOf uint32
-	// feeding is whether the bot fed the pet at fullness fedAtLevel and the server has yet to show another.
+	a          *BotActor
+	shown      *dto.ActivePet
+	body       *bot.Pet
+	moved      time.Time
+	ownerX     int16
+	stillFrom  time.Time
+	tries      map[uint32]time.Time
+	summoning  bool
+	menu       petMenu
+	menuOf     uint32
 	feeding    bool
 	fedAtLevel uint8
 	teaching   bool
@@ -82,7 +54,7 @@ type petMenu struct {
 }
 
 func newPet(a *BotActor) *pet {
-	return &pet{a: a, face: 1, tries: make(map[uint32]time.Time)}
+	return &pet{a: a, tries: make(map[uint32]time.Time)}
 }
 
 func (p *pet) item() (bot.ItemSlot, bool) {
@@ -155,7 +127,7 @@ func (p *pet) summon() {
 		return
 	}
 	slot, _, ok := p.carried()
-	if p.summoning || !ok {
+	if p.summoning || !ok || a.b.OnRope() {
 		return
 	}
 	p.summoning = a.b.Send(&request.SummonPet{Tick: a.tick32(), Slot: slot}) == nil
@@ -191,7 +163,8 @@ func (p *pet) tick() {
 	}
 	if a.b.Pet != p.shown {
 		p.shown = a.b.Pet
-		p.pos, p.fh, p.dir, p.moved, p.path = types.Point[int16]{X: a.b.Pet.Position.X, Y: a.b.Pet.Position.Y}, a.b.Pet.Foothold, 0, a.now, nil
+		at := types.Point[int16]{X: a.b.Pet.Position.X, Y: a.b.Pet.Position.Y}
+		p.body, p.moved = a.b.PetAt(a.wz, at, a.b.Pet.Stance), a.now
 		clear(p.tries)
 	}
 	me, ok := a.place()
@@ -199,78 +172,43 @@ func (p *pet) tick() {
 		return
 	}
 	p.walk(me, it.PetSkills)
-	if p.path != nil && a.now.Sub(p.pathFrom) >= petFlush {
-		_ = a.b.Send(p.path)
-		p.path = nil
+	for _, move := range p.body.Moves() {
+		_ = a.b.Send(move)
 	}
 	p.feed(it)
 	p.teach(it)
-	p.loot(it.PetSkills)
+	if p.body.Grounded() {
+		p.loot(it.PetSkills)
+	}
 }
 
 func (p *pet) walk(me types.Point[int16], skills constant.PetSkill) {
 	a := p.a
-	dt := a.now.Sub(p.moved).Seconds()
-	p.moved = a.now
-	m := a.wz.Maps[a.b.Map]
-	if a.b.OnRope() {
-		p.place(me, 0, 0)
-		return
-	}
-	if abs16(me.X-p.pos.X) > petWarpX || abs16(me.Y-p.pos.Y) > petWarpY {
-		if fh, y, ok := m.FootholdBelow(types.Point[int16]{X: me.X, Y: me.Y - 10}); ok {
-			p.place(types.Point[int16]{X: me.X, Y: y}, fh.ID, 0)
-		}
-		return
-	}
-	floor := lanes.find(m, p.pos)
-	if floor == nil {
-		if fh, y, ok := m.FootholdBelow(types.Point[int16]{X: p.pos.X, Y: p.pos.Y - 10}); ok {
-			p.place(types.Point[int16]{X: p.pos.X, Y: y}, fh.ID, 0)
-		}
-		return
-	}
-
 	if me.X != p.ownerX {
 		p.ownerX, p.stillFrom = me.X, a.now
 	}
-	dir := 0
-	if dx := me.X - p.pos.X; abs16(dx) > petFollow {
-		dir = sign16(dx)
-	}
+	sweep := 0
 	if skills&constant.PetSkillDropSweep != 0 && a.now.Sub(p.stillFrom) > petStill {
-		if sweep := p.sweepDir(me, skills); sweep != 0 {
-			dir = sweep
-		}
+		sweep = p.sweepDir(me, skills)
 	}
-	if dir == 0 {
-		p.place(p.pos, p.fh, 0)
-		return
+	const tick = bot.MoveTick * time.Millisecond
+	for ; a.now.Sub(p.moved) >= tick; p.moved = p.moved.Add(tick) {
+		p.body.Tick(a.b, me, sweep, func() bool { return a.rng.IntN(2) == 0 })
 	}
-	x := float64(p.pos.X) + float64(dir)*petSpeed*dt
-	if x < floor.left || x > floor.right {
-		if fh, y, ok := m.FootholdBelow(types.Point[int16]{X: int16(x), Y: p.pos.Y}); ok && me.Y > p.pos.Y {
-			p.place(types.Point[int16]{X: int16(x), Y: y}, fh.ID, dir)
-			return
-		}
-		x = min(max(x, floor.left), floor.right)
-	}
-	fh, y := floor.at(x)
-	p.place(types.Point[int16]{X: int16(x), Y: int16(y)}, fh, dir)
 }
 
 func (p *pet) sweepDir(me types.Point[int16], skills constant.PetSkill) int {
 	a := p.a
-	reach := p.reach(skills)
+	reach, at := p.reach(skills), p.body.At()
 	for _, oid := range slices.Sorted(maps.Keys(a.b.Drops)) {
 		d := a.b.Drops[oid]
 		if !p.takes(d, skills) || a.now.Sub(p.tries[oid]) < lootRetry {
 			continue
 		}
-		if d.Position.Y <= p.pos.Y-50 || d.Position.Y >= p.pos.Y+10 || abs16(d.Position.X-me.X) >= reach {
+		if d.Position.Y <= at.Y-50 || d.Position.Y >= at.Y+10 || abs16(d.Position.X-me.X) >= reach {
 			continue
 		}
-		if d.Position.X <= p.pos.X {
+		if d.Position.X <= at.X {
 			return -1
 		}
 		return 1
@@ -290,34 +228,8 @@ func (p *pet) takes(d bot.Drop, skills constant.PetSkill) bool {
 		(model == nil || model.GetTraits()&constant.ItemTraitPickUpBlock == 0)
 }
 
-// place puts the pet at pos on foothold fh walking dir, and records the move on the path the client sends.
-func (p *pet) place(pos types.Point[int16], fh int16, dir int) {
-	a := p.a
-	if pos == p.pos && dir == p.dir {
-		return
-	}
-	p.pos, p.fh, p.dir = pos, fh, dir
-	if dir != 0 {
-		p.face = dir
-	}
-	stance := uint8(constant.StanceStandingRight)
-	if dir != 0 {
-		stance = constant.StanceWalkRight
-	}
-	if p.face < 0 {
-		stance++
-	}
-	frag := &dto.AbsoluteLifeMovement{BasicMovement: &dto.BasicMovement{Stance: stance}, Position: types.Vector2[int16]{X: pos.X, Y: pos.Y},
-		Velocity: types.Vector2[int16]{X: int16(float64(dir) * petSpeed)}, Foothold: fh, Duration: int16(lootInterval / time.Millisecond)}
-	if p.path == nil {
-		p.path, p.pathFrom = &request.MovePet{Position: types.Vector2[int16]{X: pos.X, Y: pos.Y}}, a.now
-	}
-	p.path.Fragments = append(p.path.Fragments, frag)
-}
-
-// loot tries the first drop in the pet's box that is due, again 3 s after it last tried it.
 func (p *pet) loot(skills constant.PetSkill) {
-	a := p.a
+	a, at := p.a, p.body.At()
 	for oid := range p.tries {
 		if _, ok := a.b.Drops[oid]; !ok {
 			delete(p.tries, oid)
@@ -325,10 +237,10 @@ func (p *pet) loot(skills constant.PetSkill) {
 	}
 	for _, oid := range slices.Sorted(maps.Keys(a.b.Drops)) {
 		d := a.b.Drops[oid]
-		if !p.takes(d, skills) || !lootBox.AtOrigin(p.pos).ContainsPoint(d.Position) || a.now.Sub(p.tries[oid]) < lootRetry {
+		if !p.takes(d, skills) || !lootBox.AtOrigin(at).ContainsPoint(d.Position) || a.now.Sub(p.tries[oid]) < lootRetry {
 			continue
 		}
-		if a.b.Send(&request.PetLoot{FieldKey: a.b.FieldKey, Tick: a.tick32(), Position: types.Vector2[int16]{X: p.pos.X, Y: p.pos.Y}, OID: oid}) != nil {
+		if a.b.Send(&request.PetLoot{FieldKey: a.b.FieldKey, Tick: a.tick32(), Position: types.Vector2[int16]{X: at.X, Y: at.Y}, OID: oid}) != nil {
 			return
 		}
 		p.tries[oid] = a.now
@@ -383,8 +295,4 @@ func (p *pet) feed(it bot.ItemSlot) {
 		}
 		return
 	}
-}
-
-func sign16(v int16) int {
-	return cmp.Compare(v, 0)
 }

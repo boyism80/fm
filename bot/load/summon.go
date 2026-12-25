@@ -22,7 +22,19 @@ type summon struct {
 	healAt, buffAt time.Time
 }
 
-// summonGap is how far a following summon lags behind before the client moves it after its owner.
+var summonReach = map[constant.SkillID]int{
+	constant.SkillBeholder:     0,
+	constant.SkillElquines:     0,
+	constant.SkillIfrit:        0,
+	constant.SkillSummonDragon: 0,
+	constant.SkillBahamut:      0,
+	constant.SkillSilverHawk:   0,
+	constant.SkillPhoenix:      0,
+	constant.SkillGoldenEagle:  0,
+	constant.SkillFreezer:      0,
+	constant.SkillOctopus:      45,
+}
+
 const summonGap = 60
 
 func summonInterval(skill uint32) time.Duration {

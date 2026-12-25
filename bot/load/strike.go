@@ -37,7 +37,7 @@ func (a *BotActor) airStrike(skill uint32) bool {
 	case a.magicSkill(skill):
 		return traitOf(skill).airborne
 	case a.needsProjectile(skill):
-		return !a.stats().weapon.floored
+		return !a.stats().weapon.floored && !traitOf(skill).grounded
 	}
 	return !traitOf(skill).grounded
 }
@@ -103,19 +103,10 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 			st.most += s.worth(a, mob, skill, i, limit, math.Inf(1))
 		}
 	}
-	// The client sends the action with the facing in its top bit, then the attack kind of the weapon it holds (its WZ
-	// info attack, as the user's tapes show), then the attack speed (UserLocal_TryNormalAttack 0x7A9040); the server
-	// passes them on and the other clients play that action.
-	code := action
-	if left {
-		code |= 0x80
-	}
 	if shadow > 0 {
 		hits *= 2
 	}
-	header := dto.AttackHeader{Targets: uint8(len(st.pairs)), Hits: uint8(hits), Skill: skill, Charge: charge, Action: code &^ 0x80, Left: code&0x80 != 0, WeaponAttack: uint8(s.weaponAttack), Display: uint8(s.degree(skill)), LastTick: a.tick32()}
-	// A melee hit pushes hard on the weapon's knockback roll, which Power Knock-Back raises by its prop
-	// (UserLocal_TryNormalAttack 0x7A8A62); a shot or a spell never does.
+	header := dto.AttackHeader{Targets: uint8(len(st.pairs)), Hits: uint8(hits), Skill: skill, Charge: charge, Action: action, Left: left, WeaponAttack: uint8(s.weaponAttack), Display: uint8(s.degree(skill)), LastTick: a.tick32()}
 	if !magic && !a.needsProjectile(skill) {
 		if w, ok := a.wz.Items[s.weaponID].(*wz.Weapon); ok {
 			st.odds.chance = w.Knockback
@@ -137,13 +128,34 @@ func (a *BotActor) attack(skill uint32, action uint8, me types.Point[int16], lef
 		return &request.MagicAttack{MagicAttackInfo: dto.MagicAttackInfo{AttackHeader: header, Damages: st.pairs, Position: me}}, st
 	case a.needsProjectile(skill):
 		// The client names the slot of the ammo it finds under Soul Arrow too; the server then takes none.
-		info := dto.RangedAttackInfo{AttackHeader: header, Slot: uint16(a.projectileSlot(skill)), Damages: st.pairs, Position: me}
+		info := dto.RangedAttackInfo{AttackHeader: header, Slot: uint16(a.projectileSlot(skill)), Damages: st.pairs, Position: me, Muzzle: a.muzzle(skill, me, left)}
+		if skill == 0 {
+			info.Near = uint8(a.swingReach())
+		}
 		_, arrow := a.b.Buff(constant.BuffFlagSoulArrow)
 		_, partner := a.b.Buff(constant.BuffFlagShadowPartner)
 		info.MarkStates(arrow, partner)
 		return &request.RangedAttack{RangedAttackInfo: info}, st
 	}
 	return &request.Attack{CloseAttackInfo: dto.CloseAttackInfo{AttackHeader: header, Damages: st.pairs, Position: me}}, st
+}
+
+func (a *BotActor) muzzle(skill uint32, me types.Point[int16], left bool) types.Point[int16] {
+	ahead := int16(0)
+	switch constant.SkillID(skill) {
+	case 0:
+		ahead = int16(a.swingReach())
+	case constant.SkillBattleshipCannon, constant.SkillBattleshipTorpedo:
+		ahead = 30
+	case constant.SkillSoulBlade:
+		ahead = 70
+	case constant.SkillSharkWave:
+		ahead = 150
+	}
+	if left {
+		ahead = -ahead
+	}
+	return types.Point[int16]{X: me.X + ahead, Y: me.Y - 28}
 }
 
 // rushRest is how long after a Rush that hit the client makes no swing that shoves mobs (UserLocal_TryNormalAttack
@@ -250,6 +262,7 @@ func (a *BotActor) strikeSent(st *strike) {
 		a.metrics.add(&a.metrics.AirStrikes, 1)
 	}
 	a.struck(st.targets)
+	a.ship.struck(st.targets)
 	a.mobs.strike(st.pairs, !st.left, st.odds, st.shove)
 	if st.unhides {
 		a.unhide()
@@ -358,11 +371,9 @@ func (s *striker) plan(pkt bot.Outbound, st *strike, air bool) bot.Strike {
 	return out
 }
 
-// pays reports whether the bot can still spend a planned attack's HP and MP (BotActor.spare): the walk planned its
-// attacks on what it had then, and a hit since may have taken that. Another packet it pays.
-func (s *striker) pays(pkt bot.Outbound) bool {
+func (s *striker) makes(pkt bot.Outbound) bool {
 	st := s.planned[pkt]
-	return st == nil || s.a.spare().pays(st.cost)
+	return st == nil || s.a.spare().pays(st.cost) && s.a.refusal(st.skill, int(s.a.b.MP)) == ""
 }
 
 func (s *striker) now(pkt bot.Outbound) bot.Outbound {

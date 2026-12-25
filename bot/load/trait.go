@@ -208,8 +208,8 @@ var traits = map[constant.SkillID]*trait{
 	constant.SkillAdvancedHoming:    {ownRange: true},
 	constant.SkillAerialStrike:      {grounded: true, shot: true},
 	constant.SkillRapidFire:         {ownRange: true, hold: 2 * time.Second, stream: true},
-	constant.SkillBattleshipCannon:  {ownRange: true, shot: true},
-	constant.SkillBattleshipTorpedo: {shot: true},
+	constant.SkillBattleshipCannon:  {ownRange: true, shot: true, grounded: true},
+	constant.SkillBattleshipTorpedo: {shot: true, grounded: true},
 	constant.SkillHypnotize:         {ownRange: true},
 
 	constant.SkillElquines:          {sweep: true},

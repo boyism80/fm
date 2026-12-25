@@ -165,10 +165,10 @@ func (br *Brain) state(a *BotActor) (*lua.LState, error) {
 		cost := prices{hp: float64(L.CheckNumber(2)), mp: float64(L.CheckNumber(3)), death: float64(L.CheckNumber(4)),
 			hpDrink: float64(L.CheckNumber(5)), mpDrink: float64(L.CheckNumber(6))}
 		l := a.forecast(uint32(L.CheckInt(1)), cost, L.OptInt(7, 0), L.OptInt(8, 0))
-		for _, v := range []float64{l.rate, l.pace, l.targets, l.hpUse, l.mpUse, l.ammo, l.income, l.safe} {
+		for _, v := range []float64{l.rate, l.pace, l.targets, l.hpUse, l.mpUse, l.ammo, l.income, l.safe, l.blowTime} {
 			L.Push(lua.LNumber(v))
 		}
-		return 8
+		return 9
 	}))
 	L.SetGlobal("exp_until", L.NewFunction(func(L *lua.LState) int {
 		L.Push(lua.LNumber(a.expUntil(L.CheckInt(1))))
@@ -700,7 +700,7 @@ func parseAction(t *lua.LTable, now time.Time) *Action {
 		HPGain:    num("hp_gain"),
 		MPGain:    num("mp_gain"),
 		MesoTime:  num("meso_time"),
-		HPUse:     num("hp_use"),
+		BlowTime:  num("blow_time"),
 		DeathTime: num("death_time"),
 		Boost:     int(num("boost")),
 	}
@@ -758,6 +758,7 @@ func (a *BotActor) snapshot(L *lua.LState, events []string) *lua.LTable {
 	set(s, "free_use", float64(a.freeSlots(constant.InventoryTypeConsume)))
 	set(s, "free_etc", float64(a.freeSlots(constant.InventoryTypeETC)))
 	set(s, "free_equip", float64(a.freeSlots(constant.InventoryTypeEquipment)))
+	s.RawSetString("full", lua.LBool(a.full()))
 	set(s, "mobs", float64(len(b.Mobs)))
 	s.RawSetString("town", lua.LBool(a.wz.Maps[b.Map] != nil && a.wz.Maps[b.Map].IsTown))
 	if k := st.weapon; k.shoots() {

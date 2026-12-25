@@ -37,6 +37,7 @@ type measured struct {
 	huntWay
 	MesoTime float64        `json:"meso_time"`
 	Seed     uint64         `json:"seed"`
+	Play     int            `json:"play,omitempty"`
 	Seconds  int            `json:"seconds"`
 	Away     int            `json:"away"`
 	Exp      int64          `json:"exp"`
@@ -72,19 +73,15 @@ func (m *measured) rates() (exp, income, spent float64) {
 	return (float64(m.Exp) - m.Windfall - m.Toll) / seconds, income / seconds, float64(m.UsedUp) / seconds
 }
 
-// tried is what the runs of a way came to: how many, how many are under way, the seed picked last, and the exp and meso a
-// second they earned and the meso they spent on average, with the sum of squares of the exp around it.
-type tried struct {
-	n, running               int
-	seed                     uint64
+type outcome struct {
+	n                        int
 	exp, from, income, spent float64
 	died                     int
 }
 
-func (t *tried) add(m *measured) {
+func (t *outcome) add(m *measured) {
 	exp, income, spent := m.rates()
 	t.n++
-	t.seed = max(t.seed, m.Seed)
 	d := exp - t.exp
 	t.exp += d / float64(t.n)
 	t.from += d * (exp - t.exp)
@@ -95,14 +92,34 @@ func (t *tried) add(m *measured) {
 	}
 }
 
-// meso is the meso a second the way is left with.
-func (t *tried) meso() float64 { return t.income - t.spent }
+type tried struct {
+	outcome
+	former  outcome
+	running int
+	seed    uint64
+}
 
-// evenLoss is the share of what it spends a way may lose and still be taken to break even (the user's call, 2026-12-23).
+func (t *tried) ran() bool { return t != nil && t.n+t.former.n > 0 }
+
+func (t *tried) weight(s spread) float64 { return float64(t.n) + s.formerly(t.former.n) }
+
+func (t *tried) known() (exp, income, spent float64) {
+	share := func(s spread) float64 { return s.formerly(t.former.n) / t.weight(s) }
+	e, g := share(expSpread), share(gainSpread)
+	return t.exp + e*(t.former.exp-t.exp), t.income + g*(t.former.income-t.income), t.spent + g*(t.former.spent-t.spent)
+}
+
+func (t *tried) meso() float64 {
+	_, income, spent := t.known()
+	return income - spent
+}
+
 const evenLoss = 0.05
 
-// pays reports whether the way earns the meso it spends, or breaks even.
-func (t *tried) pays() bool { return t.income >= t.spent*(1-evenLoss) }
+func (t *tried) pays() bool {
+	_, income, spent := t.known()
+	return income >= spent*(1-evenLoss)
+}
 
 type subject struct {
 	config.MeasureCharacter
@@ -125,9 +142,8 @@ func (g guess) over(least float64) float64 {
 	return 0.5 * math.Erfc((least-g.at)/g.off/math.Sqrt2)
 }
 
-// again is the guess once the runs under way are in, of a way that ran n times.
-func (g guess) again(running, n int) guess {
-	return guess{at: g.at, off: g.off / math.Sqrt(1+float64(running)/float64(n))}
+func (g guess) again(running int, weight float64) guess {
+	return guess{at: g.at, off: g.off / math.Sqrt(1+float64(running)/weight)}
 }
 
 type outlook struct {
@@ -146,13 +162,19 @@ func (o outlook) pays() float64 {
 type spread struct {
 	skills, refill, skillsRefill                           float64
 	ground, groundSkills, groundRefill, groundSkillsRefill float64
-	run                                                    float64
+	run, change                                            float64
 }
 
-// The spreads the ways of 77 characters came to (docs/bot-history.ko.md 2026-12-23).
+func (s spread) formerly(n int) float64 {
+	if n == 0 {
+		return 0
+	}
+	return s.run / (s.run/float64(n) + s.change)
+}
+
 var (
-	expSpread  = spread{0.011, 0.091, 0.0014, 0.489, 0.0055, 0.055, 0.0037, 0.0244}
-	gainSpread = spread{0.03, 0.034, 0.0055, 0.489, 0.012, 0.02, 0.003, 0.02}
+	expSpread  = spread{0.011, 0.091, 0.0014, 0.489, 0.0055, 0.055, 0.0037, 0.0244, 0.01}
+	gainSpread = spread{0.03, 0.034, 0.0055, 0.489, 0.012, 0.02, 0.003, 0.02, 0.02}
 )
 
 const ceilingPull = 0.5
@@ -245,7 +267,7 @@ func (s *subject) forecast(spread spread, found func(c huntWay, t *tried) float6
 		if _, ok := f.refills[c.Refill]; !ok {
 			f.refills[c.Refill] = len(f.refills)
 		}
-		if t := s.tried[c]; t != nil && t.n > 0 {
+		if t := s.tried[c]; t.ran() {
 			g := f.grounds[c.Ground]
 			if g == nil {
 				g = &groundRuns{}
@@ -276,7 +298,7 @@ func (s *subject) forecast(spread spread, found func(c huntWay, t *tried) float6
 			for j, y := range g.ways {
 				vary[i][j] = spread.shared(x, y)
 			}
-			vary[i][i] += spread.run / float64(s.tried[x].n)
+			vary[i][i] += spread.run / s.tried[x].weight(spread)
 		}
 		g.held = vary.inverse()
 		for i, x := range g.ways {
@@ -334,15 +356,22 @@ func (f *forecast) of(c huntWay) guess {
 func (s *subject) outlooks() map[huntWay]outlook {
 	least := s.bar * leastMeso
 	ceiling := func(c huntWay) float64 { return math.Log(max(s.most[c.Ground], 1)) }
-	exp := s.forecast(expSpread, func(c huntWay, t *tried) float64 { return math.Log(max(t.exp, 1)) - ceilingPull*ceiling(c) })
-	gain := s.forecast(gainSpread, func(_ huntWay, t *tried) float64 { return math.Log((t.income + least) / (t.spent + least)) })
+	exp := s.forecast(expSpread, func(c huntWay, t *tried) float64 {
+		exp, _, _ := t.known()
+		return math.Log(max(exp, 1)) - ceilingPull*ceiling(c)
+	})
+	gain := s.forecast(gainSpread, func(_ huntWay, t *tried) float64 {
+		_, income, spent := t.known()
+		return math.Log((income + least) / (spent + least))
+	})
 
 	out := make(map[huntWay]outlook, len(s.ways))
 	for _, c := range s.ways {
 		o := outlook{exp: exp.of(c), gain: gain.of(c)}
 		o.exp.at += ceilingPull * ceiling(c)
-		if t := s.tried[c]; t != nil && t.n > 0 {
-			o.ran, o.even = true, math.Log((t.spent*(1-evenLoss)+least)/(t.spent+least))
+		if t := s.tried[c]; t.ran() {
+			_, _, spent := t.known()
+			o.ran, o.even = true, math.Log((spent*(1-evenLoss)+least)/(spent+least))
 		} else {
 			o.exp.at = min(o.exp.at, ceiling(c))
 		}
@@ -355,7 +384,7 @@ func (s *subject) best(looks map[huntWay]outlook, paying bool) (huntWay, bool) {
 	var best huntWay
 	found := false
 	for _, c := range s.ways {
-		if t := s.tried[c]; t == nil || t.n == 0 || paying && !t.pays() {
+		if t := s.tried[c]; !t.ran() || paying && !t.pays() {
 			continue
 		}
 		if !found || looks[c].exp.at > looks[best].exp.at {
@@ -403,10 +432,10 @@ func (s *subject) next(rng *rand.Rand) (huntWay, bool) {
 	for _, c := range s.ways {
 		o := looks[c]
 		if t := s.tried[c]; t != nil && t.running > 0 {
-			if t.n == 0 {
+			if !t.ran() {
 				continue
 			}
-			o.exp, o.gain = o.exp.again(t.running, t.n), o.gain.again(t.running, t.n)
+			o.exp, o.gain = o.exp.again(t.running, t.weight(expSpread)), o.gain.again(t.running, t.weight(gainSpread))
 		}
 		if paying && o.ran && o.gain.draw(rng) < o.even {
 			continue
@@ -519,13 +548,18 @@ func (m *measurement) open() error {
 				log.Printf("measure: a broken line of %s left out: %v", settings.Store, err)
 				continue
 			}
-			if row.Version != settings.Version {
-				continue
-			}
 			for _, s := range m.subjects {
-				if s.Class == row.Class && s.Level == row.Level && s.Tape == row.Tape {
-					s.of(row.huntWay).add(row)
+				if s.Class != row.Class || s.Level != row.Level || s.Tape != row.Tape {
+					continue
+				}
+				switch row.Version {
+				case settings.Version:
+					t := s.of(row.huntWay)
+					t.add(row)
+					t.seed = max(t.seed, row.Seed)
 					s.runs++
+				case s.Former:
+					s.of(row.huntWay).former.add(row)
 				}
 			}
 		}
@@ -621,7 +655,7 @@ func (m *measurement) take(ctx context.Context) (*subject, *measured, error) {
 				m.running++
 				return s, &measured{
 					Version: m.cfg.Measure.Version, Class: s.Class, Level: s.Level, Tape: s.Tape, Order: s.orders[c.Skills], huntWay: c,
-					MesoTime: c.Refill / s.bar, Seed: t.seed,
+					MesoTime: c.Refill / s.bar, Seed: t.seed, Play: cmp.Or(s.PlaySec, m.cfg.Measure.PlaySec),
 				}, nil
 			}
 		}
@@ -668,6 +702,7 @@ type MeasuredCharacter struct {
 	Level   uint8         `json:"level"`
 	Version string        `json:"version"`
 	Runs    int           `json:"runs"`
+	Former  int           `json:"former"`
 	Tried   int           `json:"tried"`
 	Ways    int           `json:"ways"`
 	Settled bool          `json:"settled"`
@@ -685,6 +720,7 @@ type MeasuredWay struct {
 	Off        float64 `json:"off"`
 	Meso       float64 `json:"meso"`
 	Runs       int     `json:"runs"`
+	Former     int     `json:"former"`
 	Died       int     `json:"died"`
 }
 
@@ -693,16 +729,16 @@ const waysShown = 5
 func (s *subject) standing(resources *wz.Resources) MeasuredCharacter {
 	c := MeasuredCharacter{Class: s.Class, Level: s.Level, Ways: len(s.ways), Settled: s.settled, Bar: s.bar}
 	for _, t := range s.tried {
-		if t.n > 0 {
+		if t.ran() {
 			c.Tried++
-			c.Runs += t.n
+			c.Runs, c.Former = c.Runs+t.n, c.Former+t.former.n
 		}
 	}
 	looks := s.outlooks()
 	best := func(paying bool) []MeasuredWay {
 		var ways []huntWay
 		for _, w := range s.ways {
-			if t := s.tried[w]; t != nil && t.n > 0 && (!paying || t.pays()) {
+			if t := s.tried[w]; t.ran() && (!paying || t.pays()) {
 				ways = append(ways, w)
 			}
 		}
@@ -710,7 +746,8 @@ func (s *subject) standing(resources *wz.Resources) MeasuredCharacter {
 		rows := make([]MeasuredWay, 0, waysShown)
 		for _, w := range ways[:min(len(ways), waysShown)] {
 			t := s.tried[w]
-			row := MeasuredWay{Ground: w.Ground, Refill: w.Refill, Order: s.orders[w.Skills], Exp: t.exp, Meso: t.meso(), Runs: t.n, Died: t.died}
+			row := MeasuredWay{Ground: w.Ground, Refill: w.Refill, Order: s.orders[w.Skills], Meso: t.meso(), Runs: t.n, Former: t.former.n, Died: t.died}
+			row.Exp, _, _ = t.known()
 			row.GroundName, _ = resources.GetMapName(w.Ground)
 			if t.n > 1 {
 				row.Off = math.Sqrt(t.from / float64(t.n-1) / float64(t.n))

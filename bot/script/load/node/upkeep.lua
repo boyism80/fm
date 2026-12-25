@@ -27,38 +27,34 @@ local function set_among(s, items)
     return best
 end
 
--- Whether a shop of town sells the bot more of what it fires: else it takes out only what its slots recharge to.
-local function sells_ammo(s, town)
-    if s.ammo == nil then
-        return false
-    elseif not s.ammo.recharges then
-        return true
-    end
-    for _, sh in ipairs(shops(town)) do
-        if set_among(s, sh.items) ~= nil then
-            return true
+local function slots_of(s, goods)
+    local slots = 0
+    for _, w in ipairs(goods) do
+        local capacity = math.max(item(w.item).capacity, 1)
+        if s.ammo ~= nil and s.ammo.recharges and bag.fires(s, w.item) then
+            slots = slots + w.count
+        else
+            local held = bag.count(s, w.item)
+            slots = slots + math.ceil((held + w.count) / capacity) - math.ceil(held / capacity)
         end
     end
-    return false
+    return slots
 end
 
--- The seconds of hunting at `needs` whose potions and projectiles the use tab holds together, one slot kept for what
--- the bot picks up: the slots they take now and the free ones, over the slots a second of each takes. Projectiles the
--- town sells no more of (sells_ammo) take the slots they have, however long the trip. A Night Lord that
--- took out the stars of a trip as long as its money lasted filled the tab with 22 stacks, could buy no MP potion and
--- went back and forth to town (docs/bot-history.ko.md 2026-12-16).
-local function fits(s, needs, map, town)
-    local free, per = s.free_use - 1, 0
-    for _, n in pairs(needs) do
-        local capacity = math.max(item(n.pot.id).capacity, 1)
-        free = free + math.ceil(bag.count(s, n.pot.id) / capacity)
-        per = per + n.rate / n.pot.gain / capacity
+local function fits(s, goods_for, free, most)
+    if slots_of(s, goods_for(most)) <= free then
+        return most
     end
-    if s.ammo ~= nil and s.ammo.stack > 0 and sells_ammo(s, town) then
-        free = free + math.ceil(s.projectiles / s.ammo.stack)
-        per = per + (memory.use_rate(map, "projectiles") or 0) / s.ammo.stack
+    local low, high = 0, most
+    while high - low > 1 do
+        local mid = (low + high) / 2
+        if slots_of(s, goods_for(mid)) <= free then
+            low = mid
+        else
+            high = mid
+        end
     end
-    return per > 0 and math.max(free, 0) / per or math.huge
+    return low
 end
 
 local function shopping(s, town)
@@ -110,10 +106,6 @@ local function shopping(s, town)
     end
     local g = hunt.ground
     local there, needs = travel.there(s, g), travel.needs(s, g, town)
-    local seconds = math.min(bag.lasts(there, needs), bag.FULL, fits(s, needs, g.map, town))
-    short = short or seconds < bag.STOCK
-    -- What a shop sells only so many of a day goes first (bag.rations), here or in the town the bot goes to for it next
-    -- (travel.ration), and the potion makes up the rest: bought first, the potion took the meso the trip was for.
     local rationed = {}
     local _, ahead = travel.ration(s, g)
     for _, r in ipairs(ahead or {}) do
@@ -126,38 +118,51 @@ local function shopping(s, town)
         want(r.id, r.count, r.price)
         rationed[r.stat] = (rationed[r.stat] or 0) + r.count * r.gain
     end
-    for _, stat in ipairs({ "hp", "mp" }) do
-        local n = needs[stat]
-        if n ~= nil then
-            local lacks = n.rate * seconds - bag.stock(there, n, stat).spare - (rationed[stat] or 0)
-            if lacks > 0 then
-                local count = math.ceil(lacks / n.pot.gain)
-                log(string.format("%s potion %d fills %d for %d meso, %.1f a second for %ds: buys %d", stat, n.pot.id,
-                    n.pot.gain, n.pot.price, n.rate, seconds, count))
-                want(n.pot.id, count, n.pot.price)
+    local prices = {}
+    for id, entry in pairs(sold) do
+        prices[id] = entry.price
+    end
+    local ammo = s.ammo ~= nil and set_among(s, prices) or nil
+    local spare = {}
+    for stat, n in pairs(needs) do
+        spare[stat] = bag.stock(there, n, stat).spare + (rationed[stat] or 0)
+    end
+    local function goods_for(seconds)
+        local goods = {}
+        local function lacks(id, n)
+            if n > 0 then
+                goods[#goods + 1] = { item = id, count = math.ceil(n) }
             end
         end
+        for _, stat in ipairs({ "hp", "mp" }) do
+            local n = needs[stat]
+            if n ~= nil then
+                lacks(n.pot.id, (n.rate * seconds - spare[stat]) / n.pot.gain)
+            end
+        end
+        if ammo ~= nil then
+            local short_of = memory.shots(g.map, seconds) - s.projectiles
+            if s.ammo.recharges then
+                for id, room in pairs(s.recharges) do
+                    short_of = short_of - (sold[id] ~= nil and room or 0)
+                end
+                short_of = short_of / math.max(item(ammo).capacity, s.ammo.stack, 1)
+            end
+            lacks(ammo, short_of)
+        end
+        if g.boost ~= nil and sold[g.boost.id] ~= nil then
+            lacks(g.boost.id, math.ceil(seconds / g.boost.seconds) - bag.count(s, g.boost.id))
+        end
+        return goods
+    end
+    local seconds = fits(s, goods_for, s.free_use - 1 - slots_of(s, wants), math.min(bag.lasts(there, needs), bag.FULL))
+    short = short or seconds < bag.STOCK
+    for _, w in ipairs(goods_for(seconds)) do
+        log(string.format("buys %d of %d at %d meso for %ds", w.count, w.item, prices[w.item] or 0, seconds))
+        want(w.item, w.count, prices[w.item] or 0)
     end
     local surplus = bag.surplus(there, needs, seconds)
     local shots = memory.shots(g.map, seconds)
-    if s.ammo ~= nil and not s.ammo.recharges and s.projectiles < shots then
-        local prices = {}
-        for id, entry in pairs(sold) do
-            prices[id] = entry.price
-        end
-        local id = set_among(s, prices)
-        if id ~= nil then
-            want(id, shots - s.projectiles, prices[id])
-        end
-    end
-    -- The attack potion the ground is hunted with (grounds.lua keep_boost): one for each span of its buff in the trip.
-    local b = g.boost
-    if b ~= nil and sold[b.id] ~= nil then
-        local count = math.ceil(seconds / b.seconds) - bag.count(s, b.id)
-        log(string.format("boost potion %d adds %d attack for %ds at %d meso: buys %d", b.id, b.attack, b.seconds,
-            sold[b.id].price, count))
-        want(b.id, count, sold[b.id].price)
-    end
     return wants, sold, short, surplus, shots
 end
 
@@ -179,31 +184,35 @@ local function plan_errands(s, errand)
             break
         end
     end
-    for _, w in ipairs(wants) do
-        local entry = sold[w.item]
-        trade(entry.map, { kind = "buy", npc = entry.npc, item = w.item, count = w.count }, "buy")
-    end
-    if s.ammo ~= nil and s.ammo.recharges and s.projectiles < shots then
-        -- A shop recharges the stars or bullets it lists, and only slots short of full; with no slot to recharge, a
-        -- shop sells a new set as good as the bot's best (set_among). The nearest shop that does what it needs is used.
-        local near, near_steps, near_act = nil, nil, nil
-        for _, sh in ipairs(shops(town)) do
-            local act = { kind = "buy", npc = sh.npc }
-            local can = false
-            for id in pairs(s.recharges) do
-                can = can or sh.items[id] ~= nil
-            end
-            if next(s.recharges) == nil then
-                act.item, act.count = set_among(s, sh.items), 1
-                can = act.item ~= nil
-            end
-            local _, steps = route(s.map, sh.map)
-            if can and steps ~= nil and not tried[trade_key(act)] and not blocked(act) and (near_steps == nil or steps < near_steps) then
-                near, near_steps, near_act = sh, steps, act
+    if #trades == 0 then
+        local can_fill = {}
+        for id in pairs(s.recharges) do
+            can_fill[id] = true
+        end
+        for _, w in ipairs(wants) do
+            local entry = sold[w.item]
+            trade(entry.map, { kind = "buy", npc = entry.npc, item = w.item, count = w.count }, "buy")
+            if bag.fires(s, w.item) and s.ammo.recharges and item(w.item).capacity < s.ammo.stack then
+                can_fill[w.item] = true
             end
         end
-        if near ~= nil then
-            trade(near.map, near_act, "recharge")
+        if s.ammo ~= nil and s.ammo.recharges and s.projectiles < shots then
+            local near, near_steps, near_act = nil, nil, nil
+            for _, sh in ipairs(shops(town)) do
+                local act = { kind = "buy", npc = sh.npc }
+                local can = false
+                for id in pairs(can_fill) do
+                    can = can or sh.items[id] ~= nil
+                end
+                local _, steps = route(s.map, sh.map)
+                if can and steps ~= nil and not tried[trade_key(act)] and not blocked(act)
+                    and (near_steps == nil or steps < near_steps) then
+                    near, near_steps, near_act = sh, steps, act
+                end
+            end
+            if near ~= nil then
+                trade(near.map, near_act, "recharge")
+            end
         end
     end
 
@@ -257,10 +266,9 @@ function upkeep.observe(s)
     end
     for _, o in ipairs(s.plan) do
         local key = errand.trades[o.order]
-        if key ~= nil and (o.state == "failed" or o.state == "skipped") then
+        if key ~= nil and (o.state == "done" or o.state == "failed" or o.state == "skipped") then
             errand.tried[key] = true
-        elseif key ~= nil and o.state == "done" and key:find("^sell:") then
-            errand.sold = true
+            errand.sold = errand.sold or o.state == "done" and key:find("^sell:") ~= nil
         end
     end
 end

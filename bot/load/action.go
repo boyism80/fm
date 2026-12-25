@@ -29,28 +29,20 @@ type executor interface {
 }
 
 type Action struct {
-	Kind   string
-	Map    uint32
-	Pos    types.Point[int16]
-	Portal string
-	NPC    uint32
-	Item   uint32
-	Count  int
-	Skill  uint32
-	// MPTime and HPTime are the seconds of hunting one MP and one HP cost the bot, the prices the brain puts on the
-	// potions a ground takes. The hunt picks its attacks at them.
-	MPTime float64
-	HPTime float64
-	// HPGain and MPGain are what a drink of the potions the brain priced HP and MP by gives back.
-	HPGain float64
-	MPGain float64
-	// MesoTime is the seconds of hunting one meso is worth to the bot (memory.meso_time): what a kill's drops bring
-	// is worth as much hunting as the MP spent on it costs.
-	MesoTime float64
-	// HPUse is the HP a second the blows of the ground take while the bot hunts there (forecast): a second an attack
-	// takes costs that HP too.
-	HPUse float64
-	// DeathTime is the seconds from a death on the ground back to it.
+	Kind      string
+	Map       uint32
+	Pos       types.Point[int16]
+	Portal    string
+	NPC       uint32
+	Item      uint32
+	Count     int
+	Skill     uint32
+	MPTime    float64
+	HPTime    float64
+	HPGain    float64
+	MPGain    float64
+	MesoTime  float64
+	BlowTime  float64
 	DeathTime float64
 	Boost     int
 	Until     map[string]float64

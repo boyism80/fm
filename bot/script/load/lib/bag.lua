@@ -15,9 +15,7 @@ bag.FOOD = 86400
 
 bag.RESERVE = 2
 
--- The least the bot hunts on with of what its weapon fires, and of free etc and equipment slots: below either it goes
--- back to town (needs_town), and its hunt stops (limits).
-local SHOTS, SLOTS = 50, 2
+local SHOTS = 50
 
 function bag.band(s, stat, danger)
     local band = { low = 0.5, high = 1 }
@@ -283,7 +281,6 @@ end
 function bag.limits(s)
     return {
         projectiles = bag.needs_projectiles(s) and SHOTS or nil,
-        free_slots = SLOTS,
     }
 end
 
@@ -300,7 +297,7 @@ function bag.needs_town(s, affords)
     if bag.needs_projectiles(s) and s.projectiles < SHOTS then
         return "projectiles"
     end
-    if s.free_etc < SLOTS or s.free_equip < SLOTS or s.free_use < 1 then
+    if s.full then
         return "full"
     end
     return nil

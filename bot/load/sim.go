@@ -128,6 +128,9 @@ func simulate(cfg *config.Bot, resources *wz.Resources, brain *Brain, lessons *s
 	if err != nil {
 		return simRun{}, err
 	}
+	if len(cfg.Load.Profiles[p].Skills) > 0 {
+		s.respec()
+	}
 	s.play(time.Duration(cfg.Sim.DurationSec)*time.Second, func() bool { return true })
 	unanswered, uncast := s.world.Unanswered()
 	log.Printf("sim %s: %s of play in %s, died %v: %s", runID, s.world.Now().Sub(simStart), time.Since(started).Round(time.Millisecond), s.world.Died(), s.bot.metrics)

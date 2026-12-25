@@ -52,7 +52,7 @@ func (m *Player) play(row *measured) error {
 	settle := time.Duration(m.cfg.Measure.SettleSec) * time.Second
 	since, away := 0, 0
 	began := p.world.Now()
-	p.play(reachWait+settle+time.Duration(m.cfg.Measure.PlaySec)*time.Second, func() bool {
+	p.play(reachWait+settle+time.Duration(row.Play)*time.Second, func() bool {
 		here, now := a.b.Map == row.Ground, p.world.Now()
 		switch {
 		case came == nil && here:
@@ -68,7 +68,7 @@ func (m *Player) play(row *measured) error {
 		} else {
 			away++
 		}
-		return since+away < m.cfg.Measure.PlaySec || start == nil
+		return since+away < row.Play || start == nil
 	})
 	row.Died = p.world.Died()
 	if row.Died || start == nil {

@@ -80,6 +80,9 @@ func (e *huntExec) tick(a *BotActor) status {
 		return failWith("TRANSFERRED")
 	}
 	if e.walk != nil {
+		if st, ok := e.swerve(a); ok {
+			return st
+		}
 		e.walk.tick(a)
 	}
 	if f := a.following(); f != nil && !a.now.Before(f.at) && !e.walk.follows(a, f) && !a.body.fall.follows(a, f) {
@@ -105,30 +108,30 @@ func (e *huntExec) tick(a *BotActor) status {
 	}
 	walking := e.walk != nil && e.walk.moving(a)
 	if walking && (a.b.Aloft() || a.b.OnRope()) {
+		if a.wz.Maps[a.b.Map].Swim && a.b.Aloft() {
+			if dropID, drop, ok := e.drop(a, me, 0, false); ok {
+				return e.pickUp(a, dropID, drop)
+			}
+		}
 		return status{kind: running}
 	}
 
-	if !walking && e.kite(a, me) {
-		return status{kind: running}
-	}
-	// A player goes for a pile before the next strike when its first drop is about to vanish, and for the rest once
-	// nothing is left to hit. Weighing drops only once nothing was in reach left two thirds of the meso on a ground
-	// that always held a mob to strike (docs/bot-history.ko.md 2026-12-10).
 	facing := a.b.Stance%2 != 0
 	o := e.strikeFrom(a, me, arrival{}, nil, a.spare())
-	prey := me
+	idle := !walking && (len(o.targets) == 0 || o.jump)
+	if idle && e.dodge(a, me, o, strikeTime(a.attacks()[0], a.meanDelay(a.attacks()[0], a.stats()))) {
+		return status{kind: running}
+	}
+	prey, strike := me, time.Duration(0)
 	if len(o.targets) > 0 {
 		prey = a.b.Mobs[o.targets[0]].Position
+		strike = a.ship.rest() + strikeTime(o.skill, a.meanDelay(o.skill, a.stats()))
 	}
-	if dropID, drop, ok := e.drop(a, me, len(o.targets) > 0, false); ok {
+	if dropID, drop, ok := e.drop(a, me, strike, false); ok {
 		return e.pickUp(a, dropID, drop)
 	}
 	if len(o.targets) > 0 && !o.jump {
-		// The character holds still while it swings. Where a hit that lands meanwhile throws it off its floor, it gets
-		// to a secure point striking on the way, a jump that shoots or a teleport, where it has one; else the swing
-		// here is worth what it is with the climb back counted, against a better spot.
-		lock := strikeTime(o.skill, a.meanDelay(o.skill, a.stats()))
-		if !walking && !a.body.endures(me, lock) && e.evade(a, me) {
+		if !walking && (e.dodge(a, me, o, strike) || !a.body.endures(me, strike) && e.evade(a, me)) {
 			return status{kind: running}
 		}
 		here := e.rate(a, a.stats(), me, arrival{}, o, 0)
@@ -144,23 +147,24 @@ func (e *huntExec) tick(a *BotActor) status {
 			e.bound(a, me, e.walkGoal, goal)
 			return status{kind: running}
 		}
-		// A walk under way was the spot worth most with its walk counted; once the strike here beats where it goes, the
-		// bot strikes here, as a player shoots what comes into reach on the way. Picking a new spot from each point of
-		// the walk chased the mobs as they moved: half the walks of a Bowmaster changed goal before a strike, and the
-		// strike at the end hit fewer mobs than planned (docs/bot-history.ko.md 2026-12-18).
-		if !walking {
-			if c, ok := e.spot(a, me, prey, here); ok {
-				e.head(a, me, here, c)
-				return status{kind: running}
-			}
+		if c, ok := e.spot(a, me, prey, here); ok {
+			e.head(a, me, here, c)
+			return status{kind: running}
 		}
 		if walking {
 			if e.walk.cut(a); e.walk.moving(a) {
 				return status{kind: running}
 			}
+			if e.dodge(a, me, o, strike) {
+				return status{kind: running}
+			}
 		}
+		if a.ship.changing() {
+			return status{kind: running}
+		}
+		a.ship.poise()
 		e.aimFor(here, o)
-		if leap, ok := e.jumpOn(a, me, o); ok {
+		if leap, ok := e.jumpOn(a, me, o, strike); ok {
 			a.metrics.add(&a.metrics.Leaps, 1)
 			e.takeOff(a, leap)
 			return status{kind: running}
@@ -206,7 +210,7 @@ func (e *huntExec) tick(a *BotActor) status {
 		return status{kind: running}
 	}
 
-	if dropID, drop, ok := e.drop(a, me, false, true); ok {
+	if dropID, drop, ok := e.drop(a, me, 0, true); ok {
 		return e.pickUp(a, dropID, drop)
 	}
 
@@ -231,10 +235,7 @@ func (e *huntExec) limits(a *BotActor) (status, bool) {
 	if v, ok := e.act.Until["projectiles"]; ok && float64(a.projectiles()) < v {
 		return status{kind: done}, true
 	}
-	if v, ok := e.act.Until["free_slots"]; ok && float64(min(a.freeSlots(constant.InventoryTypeEquipment), a.freeSlots(constant.InventoryTypeETC))) < v {
-		return status{kind: done}, true
-	}
-	return status{}, false
+	return status{kind: done}, a.full()
 }
 
 func (e *huntExec) goTo(a *BotActor, p types.Point[int16]) bool {
@@ -283,8 +284,7 @@ func (e *huntExec) ambush(a *BotActor, skill uint32, action uint8, targets []uin
 		return status{kind: running}
 	}
 	delay := a.actionDelay(skill, action, a.stats())
-	tick := a.tick32()
-	pkt := &request.ActiveSkill{Tick: uint32(tick), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill]), Mobs: targets, Delay: uint16(delay.Milliseconds())}
+	pkt := &request.ActiveSkill{Tick: a.tick32(), SkillID: skill, SkillLevel: uint8(a.b.Skills[skill]), Mobs: targets, Delay: uint16(delay.Milliseconds())}
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}
@@ -523,19 +523,15 @@ type attackOption struct {
 	jump    bool
 	targets []uint32
 	worth   float64
-	// once is what the strike adds the first time only, as more casts of it do not: Showdown's mark.
-	once float64
-	took float64
-	hold float64
-	// casts is how many of it kill what it hits, cycle the exp of all their HP, and again the seconds before the client
-	// lets the skill go once more (BotActor.again).
-	casts int
-	cycle float64
-	again float64
-	// then is the seconds the attack that finishes what a sparing one left takes (after).
-	then float64
-	// wounds are what the strike does to each mob it hits.
-	wounds map[uint32]wound
+	once    float64
+	took    float64
+	hold    float64
+	wait    float64
+	casts   int
+	cycle   float64
+	again   float64
+	then    float64
+	wounds  map[uint32]wound
 }
 
 type wound struct {
@@ -543,7 +539,7 @@ type wound struct {
 }
 
 func (o attackOption) span() float64 {
-	return o.took + float64(o.casts-1)*max(o.took, o.again) + o.then
+	return o.wait + o.took + float64(o.casts-1)*max(o.took, o.again) + o.then
 }
 
 func (o attackOption) after(lap attackOption) attackOption {
@@ -598,6 +594,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 		}
 		return exp
 	}
+	wait := max(a.ship.rest()-mobs.after, 0).Seconds()
 	var main, finisher attackOption
 	var sparing []attackOption
 	for _, skill := range skills {
@@ -618,7 +615,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 			if len(targets) == 0 {
 				continue
 			}
-			took := a.attackTime(skill, delay, len(targets)).Seconds()*(1+e.act.HPUse*e.act.HPTime) + price
+			took := a.attackTime(skill, delay, len(targets)).Seconds()*(1+e.act.BlowTime) + price
 			w, once, cycle, casts := 0.0, 0.0, 0.0, 1
 			wounds := make(map[uint32]wound)
 			for _, f := range finds {
@@ -645,7 +642,7 @@ func (e *huntExec) pick(a *BotActor, me types.Point[int16], mobs arrival, skills
 					}
 				}
 			}
-			o := attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold, casts: casts, cycle: cycle, again: a.again(skill).Seconds(), wounds: wounds}
+			o := attackOption{skill: skill, left: left, targets: targets, worth: w, once: once, took: took, hold: hold, wait: wait, casts: casts, cycle: cycle, again: a.again(skill).Seconds(), wounds: wounds}
 			if traitOf(skill).sparing && cycle == 0 {
 				sparing = append(sparing, o)
 				continue
@@ -1132,6 +1129,38 @@ func (a *BotActor) rechargeTo(itemID uint32) int {
 	return max(int(model.GetCapacity()), a.fullest[itemID])
 }
 
+const bagRoom = 2
+
+func (a *BotActor) full() bool {
+	for _, tab := range []constant.InventoryType{constant.InventoryTypeEquipment, constant.InventoryTypeETC} {
+		if a.freeSlots(tab) >= bagRoom {
+			continue
+		}
+		for slot, item := range a.b.Items[tab] {
+			if slot > 0 && a.sells(tab, item.ItemID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *BotActor) takes(tab constant.InventoryType, itemID uint32) bool {
+	if a.freeSlots(tab) > 0 {
+		return true
+	}
+	model := a.wz.Items[itemID]
+	if model == nil || tab == constant.InventoryTypeEquipment || model.GetTraits()&constant.ItemTraitRechargeable != 0 {
+		return false
+	}
+	for slot, item := range a.b.Items[tab] {
+		if slot > 0 && item.ItemID == itemID && int(item.Count) < int(model.GetCapacity()) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *BotActor) freeSlots(typ constant.InventoryType) int {
 	limit := int(a.b.SlotLimits[typ])
 	if limit == 0 {
@@ -1195,7 +1224,7 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64) 
 	walks := e.walkAttacks(a)
 	height, _ := a.b.JumpTop(a.wz)
 	herd := a.mobs.herd()
-	leaving := e.leaving(a, prey)
+	leaving, bodies := e.leaving(a, prey), a.mobs.bodies()
 	var best spotChoice
 	found := false
 	seen := make(map[types.Point[int16]]bool)
@@ -1249,7 +1278,7 @@ func (e *huntExec) spot(a *BotActor, me, prey types.Point[int16], rate float64) 
 						if e.rate(a, s, at, mobs, o, leaving(at, o.targets)) <= rate {
 							continue
 						}
-						mobs.hp, mobs.mp = way.Toll()
+						mobs.toll = way.Toll(bodies)
 						if r := e.rate(a, s, at, mobs, o, leaving(at, o.targets)); r > rate {
 							rate, found = r, true
 							best = spotChoice{at: at, rate: r, skill: o.skill, targets: len(o.targets), walk: walk, lap: o}
@@ -1341,6 +1370,7 @@ func (e *huntExec) leads(a *BotActor, rate float64) (float64, bool) {
 		return 0, false
 	}
 	mobs := arrival{herd: a.mobs.herd(), after: way.Time}
+	mobs.toll = way.Toll(a.mobs.bodies())
 	o := e.strikeFrom(a, e.walkGoal, mobs, nil, a.spare())
 	if len(o.targets) == 0 {
 		return 0, false
@@ -1388,12 +1418,12 @@ func (e *huntExec) rate(a *BotActor, s charStats, at types.Point[int16], mobs ar
 
 func (e *huntExec) stay(a *BotActor, s charStats, at types.Point[int16], mobs arrival, o attackOption, left time.Duration) (exp, secs float64, ok bool) {
 	p := a.prices(e.act)
-	x := e.exposure(a, s, at, mobs, float64(o.casts)*o.hold, func(left bool) (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at, left) },
+	x := e.exposure(a, s, at, mobs, o.wait+float64(o.casts)*o.hold, func(left bool) (time.Duration, time.Duration, bool) { return a.b.Fall(a.wz, at, left) },
 		a.recovery(p, float64(a.mpWant(o.skill))/o.hold))
 	if x.lost {
 		return 0, 0, false
 	}
-	return o.cycle + o.once, o.span() + mobs.after.Seconds() + mobs.hp*p.hp + mobs.mp*p.mp + left.Seconds() + x.over(p), true
+	return o.cycle + o.once, o.span() + mobs.after.Seconds() + mobs.toll.HP*p.hp + mobs.toll.MP*p.mp + mobs.toll.Thrown.Seconds() + left.Seconds() + x.over(p), true
 }
 
 func (a *BotActor) prices(act *Action) prices {
@@ -1440,15 +1470,7 @@ func (e *huntExec) reach(a *BotActor) int16 {
 	return int16(float64(area.box.Right) * 0.6)
 }
 
-// drop is the bot's own drop in the zone that the hunt walks to now. Drops pile up where they fell while the bot hunts:
-// it goes for a pile only when its first drop would vanish (constant.ItemExpireTime after the bot saw it fall) were the
-// bot to wait a beat longer than the walk there takes, and walks to that drop, so the pile is as large as it gets and
-// the walk takes all of it: what the looter picks up on the way and what the pet sweeps up where it ends (gathering).
-// It goes only when the pile brings more meso a second of the way there and back than hunting picks up here (ledger),
-// and leaves a smaller one to vanish. What the bot stands at or is about to pass needs no walk. One that mobs strike on
-// the way to waits while the bot has a mob to strike where it is (striking). With nothing to hit (idle) the walk costs
-// no hunting: it goes by the nearest drop to the last one that way.
-func (e *huntExec) drop(a *BotActor, me types.Point[int16], striking, idle bool) (uint32, types.Point[int16], bool) {
+func (e *huntExec) drop(a *BotActor, me types.Point[int16], strike time.Duration, idle bool) (uint32, types.Point[int16], bool) {
 	travel, ok := a.b.Travel(a.wz, a.mobs.fire())
 	if !ok {
 		return 0, types.Point[int16]{}, false
@@ -1467,7 +1489,7 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], striking, idle bool)
 			continue
 		}
 		way, ok := travel(d.Position)
-		if !ok || way.Exposed || striking && way.Hits > 0 {
+		if !ok || way.Exposed || strike > 0 && way.Hits > 0 {
 			continue
 		}
 		list = append(list, loot{oid: oid, d: d, way: way})
@@ -1487,12 +1509,11 @@ func (e *huntExec) drop(a *BotActor, me types.Point[int16], striking, idle bool)
 		return best.oid, best.d.Position, true
 	}
 
-	// The hunt decides once a tick, and the looter takes the drop a beat after the bot reaches it.
-	late := constant.ItemExpireTime - tickInterval - lootInterval
+	late := constant.ItemExpireTime - strike - tickInterval - lootInterval
 	_, _, income, _ := a.ledger.yielded(a.b.Map)
 	slices.SortFunc(list, func(p, q loot) int { return p.d.Seen.Compare(q.d.Seen) })
 	for _, l := range list {
-		if a.now.Before(l.d.Seen.Add(late - l.way.Time)) {
+		if a.now.Before(l.d.Seen.Add(late - l.way.Arrival())) {
 			break
 		}
 		takes := a.gathering(me, l.d.Position)

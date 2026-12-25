@@ -40,7 +40,9 @@ const (
 // (Mob_CanUseSkill 0x5AEA31, Mob_UseGrantedSkill 0x5B1992).
 const mobAttackAction = 12
 
-// mobMotion is the ms a mob's action holds it at least.
+// mobAreaRest is how long after an attack on spots of the ground a mob starts no other (Mob_CanUseSkill 0x5AE125).
+const mobAreaRest = 2500 * time.Millisecond
+
 const mobMotion = 100
 
 // A hit of the bot pushes a mob it controls: plainly when the damage reaches the mob's pushed, or hard on the
@@ -142,16 +144,16 @@ type controlled struct {
 	held    time.Duration
 	hits    []mobHit
 	still   time.Time
+	spots   time.Time
 }
 
 type mobControl struct {
 	a        *BotActor
 	mobs     map[uint32]*controlled
 	provoked map[uint32]bool
-	// floors are the lanes under the mobs of the map where each last stood (floor).
-	floors map[uint32]mobFloor
-	// ticked is when the mobs last moved: a tick comes sooner where the bot's action ends (nextTick).
-	ticked time.Time
+	floors   map[uint32]mobFloor
+	appears  map[uint32]time.Time
+	ticked   time.Time
 }
 
 type mobFloor struct {
@@ -160,12 +162,13 @@ type mobFloor struct {
 }
 
 func newMobControl(a *BotActor) *mobControl {
-	return &mobControl{a: a, mobs: make(map[uint32]*controlled), provoked: make(map[uint32]bool), floors: make(map[uint32]mobFloor)}
+	return &mobControl{a: a, mobs: make(map[uint32]*controlled), provoked: make(map[uint32]bool), appears: make(map[uint32]time.Time), floors: make(map[uint32]mobFloor)}
 }
 
 func (mc *mobControl) clear() {
 	clear(mc.mobs)
 	clear(mc.provoked)
+	clear(mc.appears)
 	clear(mc.floors)
 }
 
@@ -180,6 +183,10 @@ func (mc *mobControl) floor(oid uint32, pos types.Point[int16]) *lane {
 
 func (mc *mobControl) receive(pkt any) {
 	switch p := pkt.(type) {
+	case *response.SpawnMob:
+		if p.SpawnType == constant.MobSpawnTypeAnimate {
+			mc.appears[p.Mob.OID] = mc.a.now.Add(mobAppearing)
+		}
 	case *response.StartControlMob:
 		if p.Mob == nil {
 			return
@@ -212,6 +219,7 @@ func (mc *mobControl) receive(pkt any) {
 	case *response.DieMob:
 		delete(mc.mobs, p.OID)
 		delete(mc.provoked, p.OID)
+		delete(mc.appears, p.OID)
 	case *response.MoveMob:
 		if mob, ok := mc.a.b.Mobs[p.OID]; ok && p.CenterSplit >= 0 {
 			if model := mc.a.wz.Monsters[mob.MobId]; model != nil && model.Attack(int(p.CenterSplit>>1)-mobAttackAction) != nil {
@@ -336,7 +344,7 @@ func (mc *mobControl) push(c *controlled, h mobHit) {
 			})
 		}
 	}
-	mc.perform(c, action, 0, 0, duration)
+	mc.perform(c, action, 0, duration)
 	c.still = c.busy
 }
 
@@ -405,39 +413,58 @@ func (mc *mobControl) act(c *controlled, me types.Point[int16]) bool {
 			if slot.SkillID != uint32(skill) || slot.Level != level || slot.Action < 0 {
 				continue
 			}
-			mc.perform(c, constant.MobSkillCastActionMin+slot.Action, skill, level, slot.Duration)
+			mc.perform(c, constant.MobSkillCastActionMin+slot.Action, uint32(skill)|uint32(level)<<8|uint32(uint16(slot.Duration))<<16, slot.Duration)
 			return true
 		}
 		return false
 	}
-	if a.b.OnRope() {
-		return false
+	type pick struct {
+		at   *wz.MobAttack
+		left bool
 	}
-	var picks []*wz.MobAttack
+	var picks []pick
+	pos, body := c.position(), a.figure().at(me)
+	facing := c.left || c.wz.NoFlip
 	for i := range c.wz.Attacks {
 		at := &c.wz.Attacks[i]
-		if at.MpCon <= int(c.mp) && covers(at, c.position(), me, c.left) {
-			picks = append(picks, at)
+		switch {
+		case at.MpCon > int(c.mp) || at.Area() && a.now.Sub(c.spots) < mobAreaRest:
+		case at.Reaches(pos, facing, body):
+			picks = append(picks, pick{at, facing})
+		case !c.wz.NoFlip && !at.Area() && at.Reaches(pos, !facing, body):
+			picks = append(picks, pick{at, !facing})
 		}
 	}
 	if len(picks) == 0 {
 		return false
 	}
-	at := picks[a.rng.IntN(len(picks))]
-	mc.perform(c, mobAttackAction+at.Index-1, 0, 0, at.Duration)
-	a.body.struckBy(c.oid, at, a.now.Add(time.Duration(at.AttackAfter)*time.Millisecond))
+	p := picks[a.rng.IntN(len(picks))]
+	c.left = p.left
+	aim := uint32(0)
+	switch {
+	case p.at.Form == wz.MobAttackTargeted:
+		aim = a.body.target()
+	case p.at.Form == wz.MobAttackBall:
+		to := p.at.Aim(pos, p.left, body)
+		aim = uint32(uint16(to.X)) | uint32(uint16(to.Y))<<16
+	case p.at.Area():
+		c.spots = a.now
+		for _, spot := range a.rng.Perm(p.at.AreaCount)[:min(p.at.AreaPicks, p.at.AreaCount)] {
+			aim |= 1 << spot
+		}
+	}
+	mc.perform(c, mobAttackAction+p.at.Index-1, aim, p.at.Duration)
+	a.body.struckBy(c.oid, p.at, p.left, aim)
 	return true
 }
 
-// perform sends the mob's action with the path it walked so far, and keeps it from acting again until the motion
-// ends.
-func (mc *mobControl) perform(c *controlled, action int, skill, level uint8, duration int) {
+func (mc *mobControl) perform(c *controlled, action int, aim uint32, duration int) {
 	a := mc.a
 	split := int8(action * 2)
 	if c.left {
 		split |= 1
 	}
-	mc.post(c, split, skill, level)
+	mc.post(c, split, aim)
 	a.metrics.add(&a.metrics.MobActions, 1)
 	c.busy = a.now.Add(time.Duration(max(duration, mobMotion)) * time.Millisecond)
 }
@@ -459,8 +486,8 @@ func (c *controlled) position() types.Point[int16] {
 // before it plays, and it plays up to a flush (MovePath_ShouldFlush 0x5C7864).
 const fireAhead = offFloorLead + 500*time.Millisecond
 
-// pursuer is a mob chasing a character: where it stands, the floor it walks along after it (nil for one that keeps its
-// place or flies), and how fast.
+const chaseStop = 20
+
 type pursuer struct {
 	pos  types.Point[int16]
 	lane *lane
@@ -479,7 +506,90 @@ func (mc *mobControl) pursuer(oid uint32, mob dto.Mob) pursuer {
 	return p
 }
 
-// herd is the mobs of the map that chase the bot. One another client controls chases that client's character.
+type sighting struct {
+	pursuer
+	chases, left bool
+	vx, vy       float64
+	appears      time.Time
+	rests        int
+	flinches     []flinch
+}
+
+type flinch struct {
+	at, lasts int
+	by        float64
+}
+
+// mobAppearing is how long a new mob takes to fade in (0x5A6CF9).
+const mobAppearing = 800 * time.Millisecond
+
+func (mc *mobControl) sees(oid uint32, mob dto.Mob) sighting {
+	s := sighting{pursuer: mc.pursuer(oid, mob), left: mob.Stance%2 == 1, appears: mc.appears[oid]}
+	if c, ok := mc.mobs[oid]; ok {
+		s.chases, s.left = c.aggro, c.left
+		s.rests = max(0, int(c.still.Sub(mc.a.now)/time.Millisecond))
+		if last, ok := lastAbsolute(c.frags); ok {
+			s.vx, s.vy = float64(last.Velocity.X), float64(last.Velocity.Y)
+		}
+		return s
+	}
+	if s.lane != nil && mob.Stance>>1 == constant.StanceWalkRight>>1 {
+		s.vx = s.pace
+		if s.left {
+			s.vx = -s.pace
+		}
+	}
+	return s
+}
+
+func (s sighting) flinched(model *wz.Mob, at, hits int, left bool) sighting {
+	if len(model.Hits) == 0 || !model.Mobile || model.Speed <= -100 || s.lane == nil {
+		return s
+	}
+	action := 0
+	for _, ms := range model.Hits {
+		action += ms
+	}
+	action /= len(model.Hits)
+	f := flinch{at: at, lasts: action + (hits-1)*int(mobHitGap/time.Millisecond)}
+	if action >= pushLeast {
+		push := mobPushes[pushPlain]
+		f.by = push.speed * push.speed / (2 * push.force / mobMass)
+	}
+	if left {
+		f.by = -f.by
+	}
+	s.flinches = append(slices.Clone(s.flinches), f)
+	return s
+}
+
+func (s sighting) after(at types.Point[int16], ms int) types.Point[int16] {
+	gone := 0
+	hits := s.flinches
+	s.flinches = nil
+	for _, f := range hits {
+		if ms <= f.at {
+			break
+		}
+		x := min(max(float64(s.after(at, f.at-gone).X)+f.by, s.lane.left), s.lane.right)
+		_, y := s.lane.at(x)
+		s.pos = types.Point[int16]{X: int16(x), Y: int16(y)}
+		s.chases, s.rests, gone = true, f.lasts, f.at
+	}
+	ms -= gone
+	ms = max(0, ms-s.rests)
+	span := time.Duration(ms) * time.Millisecond
+	switch {
+	case s.lane == nil:
+		return types.Point[int16]{X: int16(float64(s.pos.X) + s.vx*span.Seconds()), Y: int16(float64(s.pos.Y) + s.vy*span.Seconds())}
+	case s.chases:
+		return s.closing(at, span)
+	}
+	x := min(max(float64(s.pos.X)+s.vx*span.Seconds(), s.lane.left), s.lane.right)
+	_, y := s.lane.at(x)
+	return types.Point[int16]{X: int16(x), Y: int16(y)}
+}
+
 type herd map[uint32]pursuer
 
 func (mc *mobControl) herd() herd {
@@ -495,8 +605,7 @@ func (mc *mobControl) herd() herd {
 type arrival struct {
 	herd  herd
 	after time.Duration
-	// hp and mp are what the blows on the way there take (bot.Way.Toll).
-	hp, mp float64
+	toll  bot.Toll
 }
 
 func (r arrival) finds(oid uint32, mob dto.Mob, at types.Point[int16]) types.Point[int16] {
@@ -546,13 +655,14 @@ func (mc *mobControl) fire() bot.Fire {
 	}
 	return func(at types.Point[int16], after float64) bot.Shots {
 		walk := fireAhead + time.Duration(after*float64(time.Millisecond))
+		body := mc.a.figure().at(at)
 		var shots bot.Shots
 		for _, t := range assailants {
 			pos := t.closing(at, walk)
 			picks, motion, lead := 0, 0, 0
 			hp, mp := 0.0, 0.0
 			for i, attack := range t.attacks {
-				if covers(attack, pos, at, true) || covers(attack, pos, at, false) {
+				if attack.Reaches(pos, true, body) || attack.Reaches(pos, false, body) {
 					picks, motion, lead = picks+1, motion+max(attack.Duration, mobMotion), lead+attack.AttackAfter
 					hp, mp = hp+t.hurts[i].hp, mp+t.hurts[i].mp
 				}
@@ -568,57 +678,52 @@ func (mc *mobControl) fire() bot.Fire {
 	}
 }
 
-// closing is where the mob gets on walking its floor toward at for the time given.
+func (mc *mobControl) bodies() bot.Bodies {
+	type body struct {
+		pursuer
+		model *wz.Mob
+		touch hurt
+	}
+	var list []body
+	a := mc.a
+	harms, herd := a.stats().harms(a), mc.herd()
+	for oid, mob := range a.b.Mobs {
+		model := a.wz.Monsters[mob.MobId]
+		if model == nil || model.BodyAttack == 0 {
+			continue
+		}
+		p, ok := herd[oid]
+		if !ok {
+			p = pursuer{pos: mob.Position}
+		}
+		list = append(list, body{pursuer: p, model: model, touch: harms(model).touch})
+	}
+	return bot.Bodies{
+		Safe:  float64(a.body.invincible.Sub(a.now).Milliseconds()),
+		Every: float64(invincibleAfterHit.Milliseconds()),
+		Touch: func(at types.Point[int16], after float64) (bot.Touch, bool) {
+			for _, b := range list {
+				pos := b.closing(at, time.Duration(after*float64(time.Millisecond)))
+				if b.model.TouchAt(pos, at.X < pos.X).Overlaps(a.figure().at(at)) {
+					return bot.Touch{HP: b.touch.hp, MP: b.touch.mp, Throws: b.touch.lands, Left: at.X < pos.X}, true
+				}
+			}
+			return bot.Touch{}, false
+		},
+	}
+}
+
 func (t pursuer) closing(at types.Point[int16], walk time.Duration) types.Point[int16] {
 	if t.lane == nil {
 		return t.pos
 	}
-	x, step := float64(t.pos.X), t.pace*walk.Seconds()
-	if dx := float64(at.X) - x; math.Abs(dx) > step {
-		x += math.Copysign(step, dx)
-	} else {
-		x += dx
+	x := float64(t.pos.X)
+	if dx := float64(at.X) - x; math.Abs(dx) > chaseStop {
+		x += math.Copysign(min(t.pace*walk.Seconds(), math.Abs(dx)-chaseStop), dx)
 	}
 	x = min(max(x, t.lane.left), t.lane.right)
 	_, y := t.lane.at(x)
 	return types.Point[int16]{X: int16(x), Y: int16(y)}
-}
-
-// covers reports whether an attack of a mob at pos facing one way reaches a character standing at me: its range
-// box mirrored to the side the mob faces, or its radius.
-func covers(at *wz.MobAttack, pos, me types.Point[int16], left bool) bool {
-	if !at.HasRange {
-		return false
-	}
-	dx, dy := int32(me.X)-int32(pos.X), int32(me.Y)-int32(pos.Y)
-	if at.RangeR > 0 {
-		return dx*dx+dy*dy <= int32(at.RangeR*at.RangeR)
-	}
-	r := at.RangeBounds
-	if !left {
-		r.Left, r.Right = -r.Right, -r.Left
-	}
-	return dx >= r.Left-20 && dx <= r.Right+20 && dy >= r.Top && dy <= r.Bottom+60
-}
-
-// reachAcross is how far across a mob facing the character its attack reaches it standing dy below the mob (covers),
-// false where the attack reaches nothing that far up or down.
-func reachAcross(at *wz.MobAttack, dy int32) (float64, bool) {
-	if !at.HasRange {
-		return 0, false
-	}
-	if at.RangeR > 0 {
-		r := int32(at.RangeR)
-		if dy*dy > r*r {
-			return 0, false
-		}
-		return math.Sqrt(float64(r*r - dy*dy)), true
-	}
-	r := at.RangeBounds
-	if dy < r.Top || dy > r.Bottom+60 {
-		return 0, false
-	}
-	return float64(20 - r.Left), true
 }
 
 func (mc *mobControl) provoke(c *controlled) {
@@ -718,7 +823,7 @@ func (mc *mobControl) step(c *controlled, me types.Point[int16], dt time.Duratio
 	}
 	if c.aggro {
 		c.walking = true
-		if dx := float64(me.X) - c.x; math.Abs(dx) > 20 {
+		if dx := float64(me.X) - c.x; math.Abs(dx) > chaseStop {
 			c.left = dx < 0
 		} else {
 			c.walking = false
@@ -772,15 +877,11 @@ func (mc *mobControl) step(c *controlled, me types.Point[int16], dt time.Duratio
 }
 
 func (mc *mobControl) send(c *controlled) {
-	mc.post(c, -1, 0, 0)
+	mc.post(c, -1, 0)
 	mc.a.metrics.add(&mc.a.metrics.MobMoves, 1)
 }
 
-// post sends the path the mob took since its last move, with the action it starts. The path ends where the mob
-// stands now: the client records its mob's state every update before it encodes the path, and the encoder and
-// another client's decoder both copy the last fragment (MovePath_Encode 0x5C78C9, MovePath_Decode 0x5C8396), so an
-// empty path crashes the clients that see it.
-func (mc *mobControl) post(c *controlled, split int8, skill, level uint8) {
+func (mc *mobControl) post(c *controlled, split int8, aim uint32) {
 	if len(c.frags) == 0 {
 		stance := uint8(constant.StanceStandingRight)
 		if c.left {
@@ -793,7 +894,9 @@ func (mc *mobControl) post(c *controlled, split int8, skill, level uint8) {
 		})
 	}
 	c.moveID++
-	_ = mc.a.b.Send(&request.MoveMob{OID: c.oid, MovementId: c.moveID, ActiveSkill: mc.asks(c), CenterSplit: split, SkillId: skill, SkillLevel: level, Movements: c.frags})
+	move := &request.MoveMob{OID: c.oid, MovementId: c.moveID, ActiveSkill: mc.asks(c), CenterSplit: split, Movements: c.frags}
+	move.SetAim(aim)
+	_ = mc.a.b.Send(move)
 	mc.land(c)
 	c.frags, c.held = nil, 0
 }

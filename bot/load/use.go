@@ -91,14 +91,27 @@ func (e *castExec) tick(a *BotActor) status {
 	if why := a.refusal(e.skill, int(a.b.MP)); why != "" {
 		return failWith(why)
 	}
-	// The character holds still while it casts, as it does while it swings: where a hit that can land meanwhile throws
-	// it off its floor, it casts later, from where it keeps it.
+	var spot *request.SummonSpot
+	if reach, ok := summonReach[constant.SkillID(e.skill)]; ok {
+		// The client puts out a summon only as the character stands on a floor (Skill_SendRushPacket 0x7BDFA4). One cast
+		// in a jump waits for the end of it.
+		if a.b.Foothold <= 0 {
+			if a.b.Foothold == 0 && a.walk.moving(a) {
+				return status{kind: running}
+			}
+			return failWith("NO_FLOOR")
+		}
+		at, ok := a.b.SummonSpot(a.wz, reach)
+		if !ok {
+			return failWith("NO_SPOT")
+		}
+		spot = &request.SummonSpot{Position: at, FacingLeft: a.b.Stance%2 != 0}
+	}
 	lock := a.castTime(e.skill, a.b.OnRope())
 	if me, ok := a.b.Position(a.wz); ok && !a.body.endures(me, lock) {
 		return failWith("EXPOSED")
 	}
-	tick := a.tick32()
-	pkt := &request.ActiveSkill{Tick: uint32(tick), SkillID: e.skill, SkillLevel: uint8(a.b.Skills[e.skill])}
+	pkt := &request.ActiveSkill{Tick: a.tick32(), SkillID: e.skill, SkillLevel: uint8(a.b.Skills[e.skill]), Spot: spot}
 	if err := a.b.Send(pkt); err != nil {
 		return failWith("SEND")
 	}

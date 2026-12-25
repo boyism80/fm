@@ -128,6 +128,9 @@ func (a *BotActor) keeps(d bot.Drop) bool {
 		return d.Meso > 0
 	}
 	tab := constant.InventoryType(d.ItemID / 1000000)
+	if !a.takes(tab, d.ItemID) {
+		return false
+	}
 	if a.sells(tab, d.ItemID) {
 		return true
 	}

@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -34,64 +35,53 @@ type Link interface {
 }
 
 type Bot struct {
-	Index    int
-	ID       string
-	Name     string
-	Gender   uint8
-	CharID   uint32
-	Gen      int
-	Map      uint32
-	FieldKey uint8
-	Ship     uint16 // the ship state the field last showed (response.ShipState*), 0 before it shows one
-	Spawn    uint8
-	Moved    *types.Point[int16]
-	Stance   uint8
-	Foothold int16
-	// Stood is the floor the character's moves last stood on, 0 once one holds a rope and before the first in a map:
-	// the client keeps the walls and ceilings of its group in the way of a character in the air.
-	Stood int16
-	// Pace is how fast along X the character's last move left it going: a walk that goes on from there keeps it.
-	Pace int16
-	// Sink is how fast along Y, down positive, the character's last move left it going: one left in the air flies on
-	// from there at Pace and Sink.
-	Sink int16
-	// Rising is whether the character's last move left it climbing up a rope.
-	Rising bool
-	// routes is the route graph the bot walks its map by; holding it keeps it in routeMaps for the bot's next
-	// route and for every bot of the same key.
-	routes        *routeMap
-	HP            uint16
-	MP            uint16
-	MaxHP         uint16
-	MaxMP         uint16
-	Str           uint16
-	Dex           uint16
-	Int           uint16
-	Luk           uint16
-	AP            uint16
-	SP            uint16
-	Level         uint8
-	Class         uint16
-	EXP           int32
-	Meso          int32
-	Population    int32
-	CP            uint16
-	BuddyCapacity uint8
-	NPCs          map[uint32]dto.Npc
-	Mobs          map[uint32]dto.Mob
-	// MobHP is the share of its HP in percent, rounded down, the server last showed for a mob the bot hit; a mob not in
-	// it is whole.
-	MobHP map[uint32]uint8
-	// MobBuffs are the buffs the server put on each mob since the bot saw it, with their x.
-	MobBuffs   map[uint32]map[constant.MobBuffFlag]int16
-	Controlled map[uint32]bool
-	Others     map[uint32]types.Point[int16]
-	Skills     map[uint32]int32
-	// Masters are the master levels of the fourth-job skills the character has: the most SP each can take.
-	Masters map[uint32]int32
-	Drops   map[uint32]Drop
-	// Pet is the character's own pet out, nil while none is: the server shows it where the character stands as it is
-	// summoned and again as the character comes into a map.
+	Index          int
+	ID             string
+	Name           string
+	Gender         uint8
+	CharID         uint32
+	Gen            int
+	Map            uint32
+	FieldKey       uint8
+	Ship           uint16
+	Spawn          uint8
+	Moved          *types.Point[int16]
+	Stance         uint8
+	Foothold       int16
+	Stood          int16
+	Pace           int16
+	Sink           int16
+	Rising         bool
+	routes         *routeMap
+	ride           uint32
+	rideRoutes     *routeMap
+	Saddle         Saddle
+	HP             uint16
+	MP             uint16
+	MaxHP          uint16
+	MaxMP          uint16
+	Str            uint16
+	Dex            uint16
+	Int            uint16
+	Luk            uint16
+	AP             uint16
+	SP             uint16
+	Level          uint8
+	Class          uint16
+	EXP            int32
+	Meso           int32
+	Population     int32
+	CP             uint16
+	BuddyCapacity  uint8
+	NPCs           map[uint32]dto.Npc
+	Mobs           map[uint32]dto.Mob
+	MobHP          map[uint32]uint8
+	MobBuffs       map[uint32]map[constant.MobBuffFlag]int16
+	Controlled     map[uint32]bool
+	Others         map[uint32]types.Point[int16]
+	Skills         map[uint32]int32
+	Masters        map[uint32]int32
+	Drops          map[uint32]Drop
 	Pet            *dto.ActivePet
 	Reactors       map[uint32]dto.Reactor
 	Quests         map[uint16]uint8
@@ -246,7 +236,7 @@ func (b *Bot) Moves() int {
 
 func Playable(fragments []dto.MoveFragment) bool {
 	for _, frag := range fragments {
-		if _, ok := frag.(*dto.AbsoluteLifeMovement); !ok {
+		if _, ok := frag.(dto.PathMovement); !ok {
 			return false
 		}
 	}
@@ -270,13 +260,68 @@ func (b *Bot) Aloft() bool {
 		return b.Foothold == 0
 	}
 	return slices.ContainsFunc(b.playing.Fragments, func(f dto.MoveFragment) bool {
-		l, ok := f.(*dto.AbsoluteLifeMovement)
-		return ok && l.Foothold == 0
+		path, ok := f.(dto.PathMovement)
+		return ok && path.Path().Foothold == 0
 	})
 }
 
-// Played puts the character where the move it plays has it at now, and sends the move once it has played it whole:
-// true then, or when it plays none.
+func (b *Bot) Grabs(now time.Time) bool {
+	if b.playing == nil {
+		return false
+	}
+	part, _ := playedPart(b.playing, now.Sub(b.playFrom))
+	return slices.ContainsFunc(b.playing.Fragments[max(len(part.Fragments)-1, 0):], func(frag dto.MoveFragment) bool {
+		f, ok := frag.(*dto.AbsoluteLifeMovement)
+		return ok && f.Foothold < 0
+	})
+}
+
+func (b *Bot) Course(next []Outbound, now, from time.Time, within time.Duration) []dto.AbsoluteLifeMovement {
+	var course []dto.AbsoluteLifeMovement
+	goes := func() bool {
+		n := len(course)
+		return time.Duration(n*MoveTick)*time.Millisecond < within || course[n-1].Foothold == 0
+	}
+	along := func(move *request.MovePlayer, from time.Time) {
+		for goes() {
+			at := now.Add(time.Duration(len(course)*MoveTick) * time.Millisecond)
+			part, whole := playedPart(move, at.Sub(from))
+			if whole {
+				return
+			}
+			if n := len(part.Fragments); n > 0 {
+				course = append(course, part.Fragments[n-1].(dto.PathMovement).Path())
+				continue
+			}
+			course = append(course, dto.AbsoluteLifeMovement{Position: move.Position, Foothold: b.Foothold})
+		}
+	}
+	if b.playing != nil {
+		along(b.playing, b.playFrom)
+	}
+	for _, pkt := range next {
+		move, ok := pkt.(*request.MovePlayer)
+		if !ok {
+			continue
+		}
+		blank := slices.IndexFunc(move.Fragments, func(frag dto.MoveFragment) bool {
+			_, ok := frag.(dto.PathMovement)
+			return !ok
+		})
+		if blank >= 0 {
+			part := *move
+			part.Fragments = move.Fragments[:blank]
+			along(&part, from)
+			return course
+		}
+		along(move, from)
+		for _, frag := range move.Fragments {
+			from = from.Add(time.Duration(frag.(dto.PathMovement).Path().Duration) * time.Millisecond)
+		}
+	}
+	return course
+}
+
 func (b *Bot) Played(now time.Time) (bool, error) {
 	move := b.playing
 	if move == nil {
@@ -359,7 +404,7 @@ func (b *Bot) Finish() (time.Time, error) {
 	b.playing = nil
 	end := b.playFrom
 	for _, frag := range move.Fragments {
-		end = end.Add(time.Duration(frag.(*dto.AbsoluteLifeMovement).Duration) * time.Millisecond)
+		end = end.Add(time.Duration(frag.(dto.PathMovement).Path().Duration) * time.Millisecond)
 	}
 	return end, b.Send(move)
 }
@@ -369,25 +414,24 @@ func playedPart(move *request.MovePlayer, played time.Duration) (*request.MovePl
 	part := &request.MovePlayer{FieldKey: move.FieldKey, Position: move.Position, Bounds: types.Rect[int16]{Left: move.Position.X, Top: move.Position.Y, Right: move.Position.X, Bottom: move.Position.Y}}
 	from, spent := move.Position, 0
 	for _, frag := range move.Fragments {
-		f := frag.(*dto.AbsoluteLifeMovement)
+		path := frag.(dto.PathMovement)
+		f := path.Path()
 		if spent+int(f.Duration) <= ms {
-			part.Fragments, spent, from = append(part.Fragments, f), spent+int(f.Duration), f.Position
+			part.Fragments, spent, from = append(part.Fragments, frag), spent+int(f.Duration), f.Position
 			continue
 		}
 		if left := ms - spent; left > 0 {
-			walked := *f
 			share := float64(left) / float64(f.Duration)
-			walked.Position = types.Vector2[int16]{X: from.X + int16(share*float64(f.Position.X-from.X)), Y: from.Y + int16(share*float64(f.Position.Y-from.Y))}
+			at, going := types.Vector2[int16]{X: from.X + int16(share*float64(f.Position.X-from.X)), Y: from.Y + int16(share*float64(f.Position.Y-from.Y))}, f.Velocity
 			if f.Foothold == 0 {
 				x, vx := flown(float64(from.X), float64(f.Position.X), float64(f.Velocity.X), float64(f.Duration)/1000, float64(left)/1000)
 				y, vy := flown(float64(from.Y), float64(f.Position.Y), float64(f.Velocity.Y), float64(f.Duration)/1000, float64(left)/1000)
-				walked.Position, walked.Velocity = types.Vector2[int16]{X: int16(x), Y: int16(y)}, types.Vector2[int16]{X: int16(vx), Y: int16(vy)}
+				at, going = types.Vector2[int16]{X: int16(x), Y: int16(y)}, types.Vector2[int16]{X: int16(vx), Y: int16(vy)}
 			}
-			walked.Duration = int16(left)
-			part.Fragments = append(part.Fragments, &walked)
+			part.Fragments = append(part.Fragments, path.Upto(int16(left), at, going))
 		}
 		for _, frag := range part.Fragments {
-			p := frag.(*dto.AbsoluteLifeMovement).Position
+			p := frag.(dto.PathMovement).Path().Position
 			part.Bounds.Left, part.Bounds.Right = min(part.Bounds.Left, p.X), max(part.Bounds.Right, p.X)
 			part.Bounds.Top, part.Bounds.Bottom = min(part.Bounds.Top, p.Y), max(part.Bounds.Bottom, p.Y)
 		}
@@ -540,9 +584,13 @@ func (b *Bot) Update(pkt any) {
 		for _, buff := range p.Buffs {
 			b.buffs[buff.Buff] = buff.Value
 		}
+		b.ride = uint32(p.BuffID)
 	case *response.CancelSelfBuff:
 		for _, flag := range p.Buffs {
 			delete(b.buffs, flag)
+		}
+		if _, ok := b.buffs[constant.BuffFlagMonsterRiding]; !ok {
+			b.ride = 0
 		}
 	case *response.SkillCooldown:
 		if p.RemainingSec == 0 {
@@ -814,8 +862,8 @@ func stoodOn(stood int16, fragments []dto.MoveFragment) int16 {
 
 func paceOf(fragments []dto.MoveFragment) int16 {
 	if len(fragments) > 0 {
-		if last, ok := fragments[len(fragments)-1].(*dto.AbsoluteLifeMovement); ok {
-			return last.Velocity.X
+		if last, ok := fragments[len(fragments)-1].(dto.PathMovement); ok {
+			return last.Path().Velocity.X
 		}
 	}
 	return 0
@@ -823,8 +871,8 @@ func paceOf(fragments []dto.MoveFragment) int16 {
 
 func sinkOf(fragments []dto.MoveFragment) int16 {
 	if len(fragments) > 0 {
-		if last, ok := fragments[len(fragments)-1].(*dto.AbsoluteLifeMovement); ok {
-			return last.Velocity.Y
+		if last, ok := fragments[len(fragments)-1].(dto.PathMovement); ok {
+			return last.Path().Velocity.Y
 		}
 	}
 	return 0
@@ -915,8 +963,24 @@ func moveLimits(speed, jump int) (int, int) {
 	return min(max(speed, 80), 140), min(max(jump, 80), 123)
 }
 
-// route is the key of the graph the bot walks its map by: its speed and jump, the Flash Jump it learned, and the
-// Teleport it learned while its MP pays for one.
+func (b *Bot) Ride() uint32 {
+	return b.ride
+}
+
+func (b *Bot) aboard(resources *wz.Resources, vehicle uint32) *routeMap {
+	item, ok := resources.Items[vehicle].(wz.Equipment)
+	if !ok {
+		return nil
+	}
+	mob := resources.TamingMobs[item.GetTamingMob()]
+	if mob == nil {
+		return nil
+	}
+	key := b.route(resources)
+	key.rideSpeed, key.rideJump = mob.Speed, mob.Jump
+	return b.hold(resources, &b.rideRoutes, key)
+}
+
 func (b *Bot) route(resources *wz.Resources) routeKey {
 	speed, jump := b.MoveStats()
 	return b.routeOn(resources, b.Map, speed, jump, int(b.MP))
@@ -944,14 +1008,21 @@ func (b *Bot) routeOn(resources *wz.Resources, id uint32, speed, jump, mp int) r
 }
 
 func (b *Bot) graph(resources *wz.Resources) *routeMap {
-	key := b.route(resources)
-	if b.routes == nil || b.routes.key != key {
-		b.routes = routeMaps.find(key, resources.Maps[b.Map])
+	if b.ride != 0 {
+		if g := b.aboard(resources, uint32(b.buffs[constant.BuffFlagMonsterRiding])); g != nil {
+			return g
+		}
 	}
-	return b.routes
+	return b.hold(resources, &b.routes, b.route(resources))
 }
 
-// Buff is the value of a buff the server says the bot has.
+func (b *Bot) hold(resources *wz.Resources, routes **routeMap, key routeKey) *routeMap {
+	if *routes == nil || (*routes).key != key {
+		*routes = routeMaps.find(key, resources.Maps[b.Map])
+	}
+	return *routes
+}
+
 func (b *Bot) Buff(flag constant.BuffFlag) (int32, bool) {
 	v, ok := b.buffs[flag]
 	return v, ok
@@ -1015,23 +1086,46 @@ type Way struct {
 	Exposed    bool
 	g          *routeMap
 	label      *routeLabel
+	water      *waterSearch
+	cell       int
+	swimmer    *walker
 	end        types.Point[int16]
 	fire       Fire
 	spent      float64
 }
 
-// Toll is the HP and MP the blows of the mobs on the way take, wherever they land, as its fire tells: along each walk
-// on a floor and at each rope it takes hold of. The search prices only the blows that throw the character off its way;
-// reckoning what all of them take at every point it reaches made the spot search over a crowd slow enough that blows
-// landed before the bot drank (docs/bot-history.ko.md 2026-12-16), so it is asked of a way being weighed.
-func (w Way) Toll() (hp, mp float64) {
-	if w.fire == nil || w.label == nil {
-		return 0, 0
+func (w Way) Arrival() time.Duration {
+	if w.water == nil {
+		return w.Time
+	}
+	swim := *w.swimmer
+	if !swim.moveTo(w.end) {
+		return w.Time
+	}
+	return time.Duration(swim.spent) * time.Millisecond
+}
+
+func (w Way) Toll(bodies Bodies) Toll {
+	var toll Toll
+	if w.fire == nil || w.label == nil && w.water == nil {
+		return toll
 	}
 	g := w.g
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	ms := exposeStep / (WalkSpeed * g.speed) * 1000
+	_, speed := g.walkPower()
+	ms := exposeStep / speed * 1000
+	type touch struct {
+		Touch
+		at    types.Point[int16]
+		after float64
+	}
+	var touches []touch
+	pass := func(at types.Point[int16], there, ms float64) {
+		shots := w.fire(at, there)
+		toll.HP, toll.MP = toll.HP+shots.HP*ms, toll.MP+shots.MP*ms
+		if t, ok := bodies.Touch(at, there); ok {
+			touches = append(touches, touch{Touch: t, at: at, after: there})
+		}
+	}
 	walk := func(n int, x1, x2, after float64) {
 		chain := g.nodes[n].chain
 		if chain < 0 {
@@ -1043,12 +1137,18 @@ func (w Way) Toll() (hp, mp float64) {
 			if !ok || x < lo {
 				continue
 			}
-			shots := w.fire(types.Point[int16]{X: int16(x), Y: int16(y)}, after)
-			hp, mp = hp+shots.HP*ms, mp+shots.MP*ms
+			pass(types.Point[int16]{X: int16(x), Y: int16(y)}, after+math.Abs(x-x1)/exposeStep*ms, ms)
 		}
 	}
-	walk(w.label.node, w.label.at, float64(w.end.X), w.spent+w.label.cost)
-	for l := w.label; l.prev != nil; l = l.prev {
+	if w.water != nil {
+		for at := w.cell; at != w.water.start; at = w.water.prev[at] {
+			x, y := w.water.center(at)
+			pass(types.Point[int16]{X: int16(x), Y: int16(y)}, w.spent+w.water.time[at], w.water.time[at]-w.water.time[w.water.prev[at]])
+		}
+	} else {
+		walk(w.label.node, w.label.at, float64(w.end.X), w.spent+w.label.cost)
+	}
+	for l := w.label; l != nil && l.prev != nil; l = l.prev {
 		from, p := l.at, l.prev
 		if l.act != nil {
 			from = l.act.act.x
@@ -1057,11 +1157,20 @@ func (w Way) Toll() (hp, mp float64) {
 		if node := g.nodes[l.node]; node.chain < 0 && (g.nodes[p.node].chain >= 0 || g.nodes[p.node].rope.ID != node.rope.ID) {
 			shots := w.fire(types.Point[int16]{X: node.rope.X, Y: int16(l.at)}, w.spent+l.cost)
 			if shots.Rate > 0 {
-				hp, mp = hp+shots.Aloft*shots.HP/shots.Rate, mp+shots.Aloft*shots.MP/shots.Rate
+				toll.HP, toll.MP = toll.HP+shots.Aloft*shots.HP/shots.Rate, toll.MP+shots.Aloft*shots.MP/shots.Rate
 			}
 		}
 	}
-	return hp, mp
+	slices.SortFunc(touches, func(p, q touch) int { return cmp.Compare(p.after, q.after) })
+	safe := bodies.Safe
+	for _, t := range touches {
+		if t.after >= safe {
+			thrown := g.fall(t.at).side(t.Left)
+			toll.HP, toll.MP, safe = toll.HP+t.HP, toll.MP+t.MP, t.after+bodies.Every
+			toll.Thrown += time.Duration(t.Throws * (thrown.flight + thrown.loss) * float64(time.Millisecond))
+		}
+	}
+	return toll
 }
 
 func (b *Bot) Travel(resources *wz.Resources, fire Fire) (func(pos types.Point[int16]) (Way, bool), bool) {
@@ -1069,30 +1178,19 @@ func (b *Bot) Travel(resources *wz.Resources, fire Fire) (func(pos types.Point[i
 	if !known {
 		return nil, false
 	}
-	graph := b.graph(resources)
-	graph.mu.Lock()
-	defer graph.mu.Unlock()
-	w := b.walker(graph, from)
-	w.fire = fire
-	return graph.travel(w)
+	return b.travels(resources, b.walker(b.graph(resources), from), fire)
 }
 
-// TravelFrom reckons as Travel does the walk from a point of a floor of the bot's map to each other; false where from
-// is on no floor or rope.
+func (b *Bot) travels(resources *wz.Resources, w *walker, fire Fire) (func(pos types.Point[int16]) (Way, bool), bool) {
+	b.saddle(resources, w)
+	w.fire = fire
+	return w.g.travel(w)
+}
+
 func (b *Bot) TravelFrom(resources *wz.Resources, from types.Point[int16], fire Fire) (func(pos types.Point[int16]) (Way, bool), bool) {
-	graph := b.graph(resources)
-	graph.mu.Lock()
-	defer graph.mu.Unlock()
-	w := walkerAt(graph, from)
-	w.fire = fire
-	return graph.travel(w)
+	return b.travels(resources, walkerAt(b.graph(resources), from), fire)
 }
 
-// Walks reckons how long the walks take between every two of points of map id, on the forecast's graph
-// (forecastRoute): from the floor under one to the floor under the other, the floor a character stands on to strike a
-// mob at the point, one flying over it as well. False for a walk no route makes, and from a point no floor lies under.
-// The walks from a point are found together, by one search of the graph the first time a walk from there is asked,
-// and kept (travels): a later choice of ground finds them without the graph.
 func (b *Bot) Walks(resources *wz.Resources, id uint32, points []types.Point[int16]) func(from, to types.Point[int16]) (time.Duration, bool) {
 	key := b.forecastRoute(resources, id)
 	rows := make(map[types.Point[int16]]map[types.Point[int16]]travelTime)
@@ -1105,7 +1203,6 @@ func (b *Bot) Walks(resources *wz.Resources, id uint32, points []types.Point[int
 		}
 		walks = make(map[types.Point[int16]]travelTime, len(points))
 		graph := routeMaps.find(key, resources.Maps[id])
-		graph.mu.Lock()
 		walk := graph.walks(from)
 		for _, to := range points {
 			var t travelTime
@@ -1114,7 +1211,6 @@ func (b *Bot) Walks(resources *wz.Resources, id uint32, points []types.Point[int
 			}
 			walks[to] = t
 		}
-		graph.mu.Unlock()
 		travels.mu.Lock()
 		travels.rows[rowKey{route: key, from: from}] = walks
 		travels.mu.Unlock()
@@ -1136,14 +1232,14 @@ func (g *routeMap) walks(from types.Point[int16]) func(to types.Point[int16]) (t
 	if !ok {
 		return func(types.Point[int16]) (time.Duration, bool) { return 0, false }
 	}
-	if g.swim {
+	if g.swim && g.tree != nil {
+		way := walkerAt(g, start).swims()
 		return func(to types.Point[int16]) (time.Duration, bool) {
-			w := walkerAt(g, start)
-			ok := w.moveTo(to)
-			return time.Duration(w.spent) * time.Millisecond, ok
+			w, ok := way(to)
+			return w.Time, ok && !w.Exposed
 		}
 	}
-	var labels map[int]*routeLabel
+	var labels routeLabels
 	if w := walkerAt(g, start); w.node() >= 0 {
 		labels = w.reach()
 	}
@@ -1159,38 +1255,41 @@ func (g *routeMap) under(p types.Point[int16]) (types.Point[int16], bool) {
 }
 
 func (g *routeMap) travel(w *walker) (func(pos types.Point[int16]) (Way, bool), bool) {
-	if w.node() < 0 {
+	var reckon func(pos types.Point[int16]) (Way, bool)
+	switch {
+	case g.swim && g.tree != nil:
+		reckon = w.swims()
+	case w.node() < 0:
 		return nil, false
+	default:
+		labels := w.reach()
+		reckon = func(pos types.Point[int16]) (Way, bool) { return g.way(labels, pos) }
 	}
-	labels := w.reach()
 	return func(pos types.Point[int16]) (Way, bool) {
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		way, ok := g.way(labels, pos)
+		way, ok := reckon(pos)
 		way.fire, way.spent = w.fire, float64(w.spent)
 		return way, ok
 	}, true
 }
 
-// reach searches the route graph from where the walker is to every node it gets to.
-func (w *walker) reach() map[int]*routeLabel {
+func (w *walker) reach() routeLabels {
 	labels, _ := w.search(func(int, float64) float64 { return 0 }, func(int) bool { return false })
 	return labels
 }
 
-// walkTime is how long the walk takes to pos by the routes reach found: false where none gets there, but one a hit
-// throws below every floor on (Way.Exposed) as well. The caller holds g.mu.
-func (g *routeMap) walkTime(labels map[int]*routeLabel, pos types.Point[int16]) (time.Duration, bool) {
+func (g *routeMap) walkTime(labels routeLabels, pos types.Point[int16]) (time.Duration, bool) {
 	way, ok := g.way(labels, pos)
 	return way.Time, ok && !way.Exposed
 }
 
-// way is the best walk reach found to pos; false where none gets there. The caller holds g.mu.
-func (g *routeMap) way(labels map[int]*routeLabel, pos types.Point[int16]) (Way, bool) {
+func (g *routeMap) way(labels routeLabels, pos types.Point[int16]) (Way, bool) {
 	n, y, ok := g.goal(float64(pos.X), float64(pos.Y), portalReachY)
-	l, reached := labels[n]
-	if !ok || !reached {
+	l := labels.at(n)
+	if !ok || l == nil {
 		return Way{}, false
+	}
+	if !l.riding && g.foot != nil {
+		g = g.foot
 	}
 	rest := g.floorTime(math.Abs(float64(pos.X) - l.at))
 	if g.nodes[n].chain < 0 {
@@ -1399,8 +1498,6 @@ func (b *Bot) KeepsAt(resources *wz.Resources, from types.Point[int16], vx, vy f
 
 func (b *Bot) Fall(resources *wz.Resources, at types.Point[int16], left bool) (back, flight time.Duration, ok bool) {
 	graph := b.graph(resources)
-	graph.mu.Lock()
-	defer graph.mu.Unlock()
 	return graph.fall(at).side(left).durations()
 }
 
@@ -1416,9 +1513,7 @@ func (b *Bot) Falls(resources *wz.Resources, id uint32, stands []types.Point[int
 		}
 		if !ok {
 			graph := routeMaps.find(key, resources.Maps[id])
-			graph.mu.Lock()
 			c = graph.fall(at)
-			graph.mu.Unlock()
 			travels.mu.Lock()
 			travels.falls[fallKey{route: key, at: at}] = c
 			travels.mu.Unlock()
@@ -1430,8 +1525,6 @@ func (b *Bot) Falls(resources *wz.Resources, id uint32, stands []types.Point[int
 
 func (b *Bot) Exposed(resources *wz.Resources, move *request.MovePlayer, fire Fire) bool {
 	graph := b.graph(resources)
-	graph.mu.Lock()
-	defer graph.mu.Unlock()
 	w := &walker{g: graph, fire: fire}
 	from, on := move.Position, b.Foothold
 	for _, frag := range move.Fragments {
@@ -1488,11 +1581,18 @@ func (b *Bot) walker(g *routeMap, from types.Point[int16]) *walker {
 	return w
 }
 
+func (b *Bot) saddle(resources *wz.Resources, w *walker) {
+	w.saddle, w.mount = b.Saddle, nil
+	w.turning, w.rest = int(b.Saddle.Answered/time.Millisecond), int(b.Saddle.Free/time.Millisecond)
+	if b.Saddle.Vehicle != 0 {
+		w.mount = b.aboard(resources, b.Saddle.Vehicle)
+	}
+}
+
 func (b *Bot) walkFrom(resources *wz.Resources, place func(g *routeMap) *walker, to func(w *walker) bool) ([]Outbound, types.Point[int16], bool) {
 	graph := b.graph(resources)
-	graph.mu.Lock()
-	defer graph.mu.Unlock()
 	w := place(graph)
+	b.saddle(resources, w)
 	if !to(w) {
 		return nil, w.start, false
 	}
@@ -1513,8 +1613,6 @@ func walkTime(resources *wz.Resources, mapID uint32, from types.Point[int16], re
 		return 0, false
 	}
 	graph := routeMaps.find(routeKey{mapID: mapID, speed: 100, jump: 100}, m)
-	graph.mu.Lock()
-	defer graph.mu.Unlock()
 	w := walkerAt(graph, from)
 	if !reach(w) {
 		return 0, false

@@ -531,8 +531,8 @@ func (s *tapeStudy) attacked(at time.Time, kind string, info dto.AttackInfo) {
 		targets = append(targets, t)
 	}
 	delay := 600
-	if action := info.Action; int(action) < len(actionNames) {
-		if d := s.wz.Actions[actionNames[action]].Delay; d > 0 {
+	if int(info.Action) < len(actionNames) {
+		if d := s.wz.Actions[actionNames[info.Action]].Delay; d > 0 {
 			delay = d
 		}
 	}
