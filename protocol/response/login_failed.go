@@ -22,7 +22,8 @@ const (
 	LoginFailedReasonWrongGatewayOrInfo17        = 17
 	LoginFailedReasonNoPopup                     = 20
 	LoginFailedReasonEmailVerificationRequired21 = 21
-	LoginFailedReasonLicenseAgreement            = 23
+	LoginFailedReasonAskNumber                   = 23
+	LoginFailedReasonWrongNumber                 = 24
 	LoginFailedReasonMapleEuropeNotice           = 25
 	LoginFailedReasonFullClientNotice            = 27
 	LoginFailedReasonIPBlocked                   = 32

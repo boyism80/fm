@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/boyism80/fm/common/config"
 	"github.com/boyism80/fm/core"
 	"github.com/boyism80/fm/core/async"
 	"github.com/boyism80/fm/core/rpc"
@@ -33,6 +34,14 @@ func (h *Login) Handle(ctx *core.ClientContext, req *request.Login) error {
 
 	remoteAddr := ctx.Client.GetConnection().RemoteAddr().String()
 	loginClient := ctx.Client.(*login.LoginClient)
+	switch h.ls.config.LoginScreen {
+	case config.LoginScreenNumber:
+		return ctx.Client.Send(&response.LoginFailed{Reason: response.LoginFailedReasonAskNumber}, types.SEND_POLICY_ENCRYPT)
+	case config.LoginScreenRestart:
+		return ctx.Client.Send(&response.AskRestart{}, types.SEND_POLICY_ENCRYPT)
+	case config.LoginScreenWeb:
+		return ctx.Client.Send(&response.WebLoginResult{Result: response.WebLoginResultMismatch}, types.SEND_POLICY_ENCRYPT)
+	}
 	if loginClient.GetAccountId() != 0 {
 		log.Printf("Login: packet on authenticated connection remote=%s id=%s account=%d", remoteAddr, req.ID, loginClient.GetAccountId())
 	}

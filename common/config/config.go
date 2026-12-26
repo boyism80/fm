@@ -110,11 +110,23 @@ func (e RabbitMQEndpoint) AMQPURL() string {
 	return "amqp://" + e.UID + ":" + e.PWD + "@" + e.IP + ":" + strconv.Itoa(e.Port) + "/" + e.VHost
 }
 
+// LoginScreen is a screen every login ends in, to look at it. No one can enter the game while it is set.
+type LoginScreen string
+
+const (
+	LoginScreenNone    LoginScreen = ""
+	LoginScreenNumber  LoginScreen = "number"
+	LoginScreenRestart LoginScreen = "restart"
+	LoginScreenWeb     LoginScreen = "web"
+)
+
 type Login struct {
 	Host                        string           `yaml:"host"`
 	Port                        int              `yaml:"port"`
 	InitialRole                 int              `yaml:"initial_role"`
 	DeleteNumberPrompt          bool             `yaml:"delete_number_prompt"`
+	CreateNumberPrompt          bool             `yaml:"create_number_prompt"`
+	LoginScreen                 LoginScreen      `yaml:"login_screen"`
 	LoginInstanceID             string           `yaml:"login_instance_id"`
 	Internal                    InternalEndpoint `yaml:"internal"`
 	RabbitMQ                    RabbitMQEndpoint `yaml:"rabbitmq"`

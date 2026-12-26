@@ -7,6 +7,7 @@ import (
 
 type CharacterList struct {
 	HasSecondPassword bool
+	ChecksCreation    bool
 	Characters        []dto.Character
 	SlotCount         uint32
 }
@@ -29,7 +30,7 @@ func (e *CharacterList) Serialize(writer *stream.StreamWriter) error {
 	} else {
 		writer.WriteU8(2)
 	}
-	writer.WriteU8(0)
+	writer.WriteBoolean(e.ChecksCreation)
 	writer.WriteU32(e.SlotCount)
 
 	return nil
@@ -47,6 +48,6 @@ func (e *CharacterList) Deserialize(reader *stream.StreamReader) {
 	}
 	// 1 means a second password is set. The text itself is not in the packet.
 	e.HasSecondPassword = reader.ReadU8() == 1
-	reader.ReadU8()
+	e.ChecksCreation = reader.ReadBool()
 	e.SlotCount = reader.ReadU32()
 }

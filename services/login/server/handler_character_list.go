@@ -91,6 +91,7 @@ func (h *CharacterList) sendCharacterList(ctx *core.ClientContext, reply *intern
 		Characters:        characters,
 		SlotCount:         reply.SlotCount,
 		HasSecondPassword: reply.HasSecondPassword,
+		ChecksCreation:    h.ls.config.CreateNumberPrompt,
 	}
 	return ctx.Client.Send(charListResp, types.SEND_POLICY_ENCRYPT)
 }

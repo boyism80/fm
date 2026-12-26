@@ -53,6 +53,8 @@ type LoginConfig struct {
 	Port                             int
 	InitialRole                      uint32
 	DeleteNumberPrompt               bool
+	CreateNumberPrompt               bool
+	LoginScreen                      config.LoginScreen
 	LoginInstanceID                  string
 	InternalHeartbeatIntervalSeconds int
 	InternalHost                     string
