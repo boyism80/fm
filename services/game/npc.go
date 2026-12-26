@@ -1,8 +1,11 @@
 package game
 
 import (
+	"fmt"
+	"log"
 	"time"
 
+	"github.com/boyism80/fm/core/luax"
 	"github.com/boyism80/fm/maple/constant"
 	"github.com/boyism80/fm/maple/wz"
 	"github.com/boyism80/fm/protocol/response"
@@ -75,6 +78,30 @@ func (n *Npc) Show(visible bool) {
 	}
 	n.hidden = !visible
 	n.Broadcast(&response.ShowNpc{OID: n.oid, Visible: visible}, nil)
+}
+
+// Hear answers what a character said next to the NPC. Every client that shows the words reports them on its own.
+func (n *Npc) Hear(ch *Character, action string) {
+	mapInstance := n.GetMap()
+	if mapInstance == nil || n.player != nil {
+		return
+	}
+	root := mapInstance.GetLuaRoot()
+	if root == nil {
+		return
+	}
+	thread, err := luax.NewThread(root, fmt.Sprintf("script/npc/%d.lua", n.wz.ID))
+	if err != nil {
+		return
+	}
+	if !luax.HasFunc(thread, "on_say") {
+		luax.Close(thread)
+		return
+	}
+	luax.SetConfiguration(thread, luax.Configuration{ActorPID: mapInstance.LogicActorPID()})
+	luax.CallAsync(nil, root, thread, "on_say", ch, n, action).OnError(func(err error) {
+		log.Printf("npc script on_say npc=%d: %v", n.wz.ID, err)
+	})
 }
 
 func (n *Npc) ShowEffect(action string) {

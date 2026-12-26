@@ -314,6 +314,7 @@ var decoders = func() []decoder {
 		newDecoder[response.CoconutHit](nil),
 		newDecoder[response.CoconutScore](nil),
 		newDecoder[response.FieldCostume](nil),
+		newDecoder[response.ShowNpcEffect](nil),
 		newDecoder[response.SnowballState](nil),
 		newDecoder[response.SnowballHit](nil),
 		newDecoder[response.SnowballMessage](nil),

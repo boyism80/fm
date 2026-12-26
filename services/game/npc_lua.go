@@ -41,6 +41,11 @@ func (n *Npc) LuaBuiltinFuncs() map[string]lua.LGFunction {
 		"show_effect": func(L *lua.LState) int {
 			npc := luax.Check[Npc](L, 1)
 			action := L.CheckString(2)
+			if L.GetTop() >= 3 {
+				viewer := luax.Check[Character](L, 3)
+				viewer.listener.OnNpcEffect(viewer, npc, action)
+				return 0
+			}
 			npc.ShowEffect(action)
 			return 0
 		},

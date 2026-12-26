@@ -367,6 +367,11 @@ local scene_tests = {
         me:wear_field_costume(tonumber(args[2]))
         me:message("옷이 정해진 맵에서만 갈아입습니다. 코코넛 맵은 뒤에 팀(0 빨강, 1 파랑)을 적습니다.")
     end,
+    npcact = function(me, args)
+        run_on_nearest_npc(me, function(npc)
+            npc:show_effect(args[2] or "act1")
+        end)
+    end,
 }
 
 local function tournament_rounds(id, count)

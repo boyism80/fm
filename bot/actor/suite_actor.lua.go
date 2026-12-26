@@ -26,6 +26,7 @@ import (
 var requests = []outbound{
 	&request.NormalChat{},
 	&request.NpcClick{},
+	&request.NpcChat{},
 	&request.NpcShop{},
 	&request.Dialog{},
 	&request.Warp{},

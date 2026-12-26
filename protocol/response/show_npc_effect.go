@@ -20,4 +20,6 @@ func (p *ShowNpcEffect) Serialize(writer *stream.StreamWriter) error {
 }
 
 func (p *ShowNpcEffect) Deserialize(reader *stream.StreamReader) {
+	p.OID = reader.ReadU32()
+	p.Action = reader.ReadStr16()
 }

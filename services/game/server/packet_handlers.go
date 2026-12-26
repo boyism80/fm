@@ -26,6 +26,7 @@ func (gs *GameServer) registerPacketHandlers() {
 	gs.Bind[QuestAction]()
 	gs.Bind[Dialog]()
 	gs.Bind[NpcClick]()
+	gs.Bind[NpcChat]()
 	gs.Bind[MoveMob]()
 	gs.Bind[Damaged]()
 	gs.Bind[Warp]()
