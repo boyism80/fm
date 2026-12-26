@@ -278,6 +278,10 @@ func (l *CharacterListenerImpl) OnNpcAction(ch *game.Character, bytes []byte) {
 	}, types.SEND_POLICY_ENCRYPT)
 }
 
+func (l *CharacterListenerImpl) OnFieldCostume(ch *game.Character, team constant.CarnivalTeam) {
+	ch.Send(&response.FieldCostume{HasTeam: ch.GetMap().Wz().HasTeam(), Team: team}, types.SEND_POLICY_ENCRYPT)
+}
+
 func (l *CharacterListenerImpl) OnClassChange(ch *game.Character, oldClass constant.ClassType, newClass constant.ClassType, skillPoint uint16, abilityPoint uint16) {
 	stats := map[constant.Stat]int32{
 		constant.StatClass:       int32(newClass),

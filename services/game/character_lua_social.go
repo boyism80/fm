@@ -164,6 +164,11 @@ func (ch *Character) luaSocialFuncs() map[string]lua.LGFunction {
 			L.Push(lua.LNumber(ch.fieldTeam))
 			return 1
 		},
+		"wear_field_costume": func(L *lua.LState) int {
+			ch := luax.Check[Character](L, 1)
+			ch.WearFieldCostume(constant.CarnivalTeam(L.OptInt(2, int(ch.team()))))
+			return 0
+		},
 		"party": func(L *lua.LState) int {
 			ch := luax.Check[Character](L, 1)
 			if L.GetTop() != 1 {

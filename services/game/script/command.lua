@@ -363,6 +363,10 @@ local scene_tests = {
     pulley = function(me, args)
         me:map():lock_pulley(args[2] ~= "unlock")
     end,
+    costume = function(me, args)
+        me:wear_field_costume(tonumber(args[2]))
+        me:message("옷이 정해진 맵에서만 갈아입습니다. 코코넛 맵은 뒤에 팀(0 빨강, 1 파랑)을 적습니다.")
+    end,
 }
 
 local function tournament_rounds(id, count)

@@ -129,6 +129,21 @@ func (ch *Character) Is(typ constant.ObjectType) bool {
 	return ch.GetObjectType().Has(typ)
 }
 
+func (ch *Character) team() constant.CarnivalTeam {
+	if team := ch.carnival.Team(); team != nil {
+		return team.teamID
+	}
+	return ch.fieldTeam
+}
+
+// WearFieldCostume dresses the character in the clothes of the map on its own screen. The others see them by its spawn.
+func (ch *Character) WearFieldCostume(team constant.CarnivalTeam) {
+	if ch.GetMap() == nil {
+		return
+	}
+	ch.listener.OnFieldCostume(ch, team)
+}
+
 func (ch *Character) SendSpawnSyncToViewer(viewer *Character) {
 	if ch == nil || viewer == nil {
 		return
@@ -141,12 +156,6 @@ func (ch *Character) SendSpawnSyncToViewer(viewer *Character) {
 	}
 	spawnBuffData := ch.buffs.SpawnPlayerData()
 	diseaseReasons, poisonDamage := ch.debuffs.SpawnReasons()
-	carnivalTeam := constant.CarnivalTeamNone
-	if team := ch.carnival.Team(); team != nil {
-		carnivalTeam = team.teamID
-	} else if ch.fieldTeam != constant.CarnivalTeamNone {
-		carnivalTeam = ch.fieldTeam
-	}
 	spawnPacket := &response.SpawnPlayer{
 		Character:         ch.BuildS2C(),
 		BuffStates:        spawnBuffData.BuffStates,
@@ -169,7 +178,7 @@ func (ch *Character) SendSpawnSyncToViewer(viewer *Character) {
 		FriendshipRing:    ch.inventory.WornRing(ch.inventory.rings.mid),
 		MarriageRing:      ch.wedding.BuildRingS2C(),
 		HasTeam:           ch.GetMap() != nil && ch.GetMap().wz.HasTeam(),
-		Team:              carnivalTeam,
+		Team:              ch.team(),
 	}
 	switch room := ch.miniRoom.(type) {
 	case *PersonalShop:

@@ -208,6 +208,7 @@ type CharacterListener interface {
 	OnPartialMergeInventorySlot(ch *Character, inventoryType constant.InventoryType, source int16, dest int16, sourceCount uint16, destCount uint16)
 	OnUpdateCharacterLook(ch *Character)
 	OnNpcAction(ch *Character, bytes []byte)
+	OnFieldCostume(ch *Character, team constant.CarnivalTeam)
 	OnClassChange(ch *Character, oldClass constant.ClassType, newClass constant.ClassType, skillPoint uint16, abilityPoint uint16)
 	OnPartyMemberHP(recipient *Character, member *Character)
 	OnBuffAdded(ch *Character, buffID int32, remainingDuration time.Duration, values map[constant.BuffFlag]int32)

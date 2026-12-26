@@ -365,6 +365,9 @@ func (m *Map) AddPlayer(ctx actor.Context, playerID uint32, character *Character
 	m.LuaRoot(ctx)
 
 	m.listener.OnPlayerAdded(m, character, spawnPoint, init)
+	if character.fieldTeam != constant.CarnivalTeamNone {
+		character.WearFieldCostume(character.fieldTeam)
+	}
 	// The client has the field by now, so the quests started here show on it.
 	_ = m.gameWorld.Systems().Get[*DispatchSystem]().SetMapPID(character.GetID(), m.LogicActorPID())
 	m.gameWorld.Systems().Get[*PartySystem]().SendPartySilentAsync(ctx, character)
